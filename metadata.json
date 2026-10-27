@@ -1,0 +1,6 @@
+{
+  "name": "pornhub3.0 - Fast Multimedia Downloader",
+  "description": "Baixador multimídia ultrarrápido pornhub3.0 com suporte a vídeos e áudios em alta definição, sem login e 100% grátis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

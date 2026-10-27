@@ -1,0 +1,18 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // pornhub3.0 open access rules (No mandatory login required)
+    match /downloads/{downloadId} {
+      allow read, write: if true;
+    }
+
+    match /queue/{queueId} {
+      allow read, write: if true;
+    }
+
+    match /{document=**} {
+      allow read, write: if true;
+    }
+  }
+}
