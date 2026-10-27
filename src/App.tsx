@@ -33,6 +33,7 @@ import {
   deleteDownloadFromFirestore,
   type CloudDownloadRecord
 } from './lib/firebase.ts';
+import { resolveClientDirect } from './lib/clientResolver.ts';
 
 interface MediaQuality {
   quality: string;
@@ -57,6 +58,8 @@ interface ExtractedMedia {
   proxyAudioUrl?: string;
   qualities: MediaQuality[];
   views?: string;
+  youtubeId?: string;
+  embedUrl?: string;
   sourceUrl: string;
 }
 
@@ -75,7 +78,7 @@ interface HistoryItem {
 
 const POPULAR_PLATFORMS = [
   { name: 'Pornhub', color: 'from-amber-600 to-amber-500', sample: 'https://www.pornhub.com/view_video.php?viewkey=648f93630f9a2' },
-  { name: 'TikTok', color: 'from-pink-600 to-rose-500', sample: 'https://www.tiktok.com/@tiktok/video/7106594312292453678' },
+  { name: 'TikTok', color: 'from-pink-600 to-rose-500', sample: 'https://vt.tiktok.com/ZSgV5fY7m/' },
   { name: 'YouTube', color: 'from-red-600 to-red-500', sample: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' },
   { name: 'Twitter / X', color: 'from-blue-600 to-cyan-500', sample: 'https://x.com/NASA/status/1788647039578030219' },
   { name: 'Instagram', color: 'from-purple-600 to-pink-500', sample: 'https://www.instagram.com/reel/C7X3o4Xp5YQ/' },
@@ -175,7 +178,7 @@ export default function App() {
     return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
   };
 
-  // Handle single resolve
+  // Handle single resolve (Tier 1: Server /api/resolve, Tier 2: Client-side direct extractor for Vercel)
   const handleResolve = async (targetUrl?: string) => {
     const rawUrl = targetUrl || urlInput;
     if (!rawUrl.trim()) {
@@ -188,6 +191,9 @@ export default function App() {
     setActiveMedia(null);
     setIsPlaying(false);
 
+    let media: ExtractedMedia | null = null;
+
+    // 1. Attempt Server Backend /api/resolve
     try {
       const res = await fetch('/api/resolve', {
         method: 'POST',
@@ -198,53 +204,81 @@ export default function App() {
         })
       });
 
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Não foi possível extrair a mídia.');
+      const contentType = res.headers.get('content-type') || '';
+      // Guard against HTML pages on Vercel SPA (which throw SyntaxError on res.json())
+      if (res.ok && contentType.includes('application/json')) {
+        const data = await res.json();
+        if (data && data.success && data.media) {
+          media = data.media;
+        }
       }
-
-      const media: ExtractedMedia = data.media;
-      setActiveMedia(media);
-
-      // Add to history and sync with Firebase
-      const newHistoryItem: HistoryItem = {
-        id: media.id || Date.now().toString(),
-        title: media.title,
-        platform: media.platform,
-        platformLabel: media.platformLabel,
-        thumbnail: media.thumbnail,
-        url: media.sourceUrl,
-        downloadUrl: media.proxyVideoUrl || media.directVideoUrl,
-        timestamp: Date.now(),
-        format: downloadFormat,
-        cloudSynced: true
-      };
-
-      setHistory((prev) => [newHistoryItem, ...prev.filter((i) => i.url !== media.sourceUrl)].slice(0, 50));
-
-      // Asynchronously record to Firebase Firestore
-      saveDownloadToFirestore({
-        id: newHistoryItem.id,
-        title: newHistoryItem.title,
-        url: newHistoryItem.url,
-        downloadUrl: newHistoryItem.downloadUrl,
-        platform: newHistoryItem.platform,
-        platformLabel: newHistoryItem.platformLabel,
-        thumbnail: newHistoryItem.thumbnail,
-        duration: media.duration,
-        format: downloadFormat,
-        timestamp: newHistoryItem.timestamp
-      });
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Erro ao conectar ao servidor. Tente novamente.');
-    } finally {
-      setIsLoading(false);
+    } catch (apiErr) {
+      console.warn('[pornhub3.0] Backend route not available, failing over to client extractor:', apiErr);
     }
+
+    // 2. Attempt Client-Side Direct Extractor (Primary for Vercel deployments & static hosts)
+    if (!media) {
+      try {
+        const mode = downloadFormat === 'audio' ? 'audio' : 'auto';
+        const clientMedia = await resolveClientDirect(rawUrl.trim(), mode);
+        if (clientMedia) {
+          media = {
+            ...clientMedia,
+            proxyVideoUrl: clientMedia.proxyVideoUrl || clientMedia.directVideoUrl,
+            proxyAudioUrl: clientMedia.proxyAudioUrl || clientMedia.audioUrl
+          };
+        }
+      } catch (clientErr) {
+        console.warn('[pornhub3.0] Client direct resolve failed:', clientErr);
+      }
+    }
+
+    if (!media) {
+      setErrorMsg(
+        'Pedimos sinceras desculpas pelo transtorno! Não conseguimos extrair a mídia deste link no momento. Por favor, verifique se a postagem é pública e tente novamente.'
+      );
+      setIsLoading(false);
+      return;
+    }
+
+    setActiveMedia(media);
+
+    // Add to history and sync with Firebase
+    const newHistoryItem: HistoryItem = {
+      id: media.id || Date.now().toString(),
+      title: media.title,
+      platform: media.platform,
+      platformLabel: media.platformLabel,
+      thumbnail: media.thumbnail,
+      url: media.sourceUrl,
+      downloadUrl: media.proxyVideoUrl || media.directVideoUrl,
+      timestamp: Date.now(),
+      format: downloadFormat,
+      cloudSynced: true
+    };
+
+    setHistory((prev) => [newHistoryItem, ...prev.filter((i) => i.url !== media.sourceUrl)].slice(0, 50));
+
+    // Asynchronously record to Firebase Firestore
+    saveDownloadToFirestore({
+      id: newHistoryItem.id,
+      title: newHistoryItem.title,
+      url: newHistoryItem.url,
+      downloadUrl: newHistoryItem.downloadUrl,
+      platform: newHistoryItem.platform,
+      platformLabel: newHistoryItem.platformLabel,
+      thumbnail: newHistoryItem.thumbnail,
+      duration: media.duration,
+      format: downloadFormat,
+      timestamp: newHistoryItem.timestamp
+    });
+
+    setIsLoading(false);
   };
 
-  // High-performance robust download with multi-tier fallback (Blob fetch + streaming proxy)
+  // High-performance robust download with multi-tier fallback (Blob fetch + direct browser anchor)
   const triggerDownload = async (downloadUrl: string, filename: string) => {
-    const cleanFilename = filename.replace(/[^\w\s.-]/gi, '_').trim();
+    const cleanFilename = filename.replace(/[^\w\s.-]/gi, '_').trim() || 'pornhub3.0_media.mp4';
     setDownloadProgress(10);
     setDownloadStatusText('Conectando ao stream...');
 
@@ -262,40 +296,46 @@ export default function App() {
       proxyDownloadUrl = `/api/proxy?url=${encodeURIComponent(downloadUrl)}&download=true&filename=${encodeURIComponent(cleanFilename)}`;
     }
 
+    // 1. Try Blob fetch if server proxy is responsive
     try {
-      // 1. First attempt: Stream via fetch to guarantee completion and instant save
-      const res = await fetch(proxyDownloadUrl);
-      if (res.ok) {
-        setDownloadProgress(50);
-        setDownloadStatusText('Baixando dados de alta velocidade...');
-        const blob = await res.blob();
-        setDownloadProgress(95);
-        setDownloadStatusText('Salvando arquivo...');
+      if (proxyDownloadUrl.startsWith('/api/proxy')) {
+        const res = await fetch(proxyDownloadUrl);
+        const contentType = res.headers.get('content-type') || '';
+        if (res.ok && !contentType.includes('text/html')) {
+          setDownloadProgress(50);
+          setDownloadStatusText('Baixando dados de alta velocidade...');
+          const blob = await res.blob();
+          setDownloadProgress(95);
+          setDownloadStatusText('Salvando arquivo...');
 
-        const blobUrl = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = blobUrl;
-        a.download = cleanFilename;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        window.URL.revokeObjectURL(blobUrl);
+          const blobUrl = window.URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = blobUrl;
+          a.download = cleanFilename;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          window.URL.revokeObjectURL(blobUrl);
 
-        setDownloadProgress(100);
-        setDownloadStatusText('Download concluído com sucesso!');
-        setTimeout(() => setDownloadProgress(null), 1800);
-        return;
+          setDownloadProgress(100);
+          setDownloadStatusText('Download concluído com sucesso!');
+          setTimeout(() => setDownloadProgress(null), 1800);
+          return;
+        }
       }
-    } catch {
-      // Fallback to direct anchor download
-    }
+    } catch {}
 
-    // 2. Direct browser anchor fallback
+    // 2. Direct browser anchor fallback (Works on Vercel SPA without serverless)
     setDownloadStatusText('Iniciando transferência direta...');
+    const targetDirectUrl = downloadUrl.startsWith('/api/proxy')
+      ? (activeMedia?.directVideoUrl || proxyDownloadUrl)
+      : downloadUrl;
+
     const a = document.createElement('a');
-    a.href = proxyDownloadUrl;
+    a.href = targetDirectUrl;
     a.download = cleanFilename;
     a.target = '_blank';
+    a.rel = 'noopener noreferrer';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -310,7 +350,7 @@ export default function App() {
     deleteDownloadFromFirestore(item.id);
   };
 
-  // Batch resolve
+  // Batch resolve (with client-side fallback for Vercel)
   const handleBatchResolve = async () => {
     const urls = batchInput
       .split('\n')
@@ -326,23 +366,59 @@ export default function App() {
     setBatchResults([]);
     setErrorMsg(null);
 
+    let batchSuccess = false;
+
+    // 1. Try server batch
     try {
       const res = await fetch('/api/batch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ urls })
       });
-      const data = await res.json();
-      if (data.success && Array.isArray(data.items)) {
-        setBatchResults(data.items);
-      } else {
-        throw new Error(data.error || 'Erro no processamento em lote.');
+      const contentType = res.headers.get('content-type') || '';
+      if (res.ok && contentType.includes('application/json')) {
+        const data = await res.json();
+        if (data && data.success && Array.isArray(data.items)) {
+          setBatchResults(data.items);
+          batchSuccess = true;
+        }
       }
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Falha ao processar lote.');
-    } finally {
-      setIsBatchLoading(false);
+    } catch {}
+
+    // 2. Fallback: Client-side concurrent batch resolve (for Vercel)
+    if (!batchSuccess) {
+      const results = await Promise.allSettled(
+        urls.slice(0, 15).map(async (u) => {
+          const media = await resolveClientDirect(u);
+          if (!media) throw new Error('Não foi possível extrair');
+          return media;
+        })
+      );
+
+      const items = results.map((r, i) => {
+        if (r.status === 'fulfilled' && r.value) {
+          const media = r.value;
+          return {
+            url: urls[i],
+            success: true,
+            media: {
+              ...media,
+              proxyVideoUrl: media.directVideoUrl
+            }
+          };
+        } else {
+          return {
+            url: urls[i],
+            success: false,
+            error: 'Falha ao processar link'
+          };
+        }
+      });
+
+      setBatchResults(items);
     }
+
+    setIsBatchLoading(false);
   };
 
   // Clipboard paste helper
@@ -626,18 +702,28 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Embedded HTML5 Video Player Preview */}
+                {/* Video Player Preview: Embedded YouTube Player for YouTube, HTML5 video for direct/other platforms */}
                 <div className="relative rounded-xl overflow-hidden bg-black aspect-video border border-zinc-800 group shadow-inner">
-                  <video
-                    ref={videoRef}
-                    src={activeMedia.proxyVideoUrl || activeMedia.directVideoUrl}
-                    poster={activeMedia.thumbnail}
-                    controls
-                    playsInline
-                    className="w-full h-full object-contain"
-                    onPlay={() => setIsPlaying(true)}
-                    onPause={() => setIsPlaying(false)}
-                  />
+                  {activeMedia.platform === 'youtube' && activeMedia.youtubeId ? (
+                    <iframe
+                      src={`https://www.youtube-nocookie.com/embed/${activeMedia.youtubeId}?autoplay=0&rel=0&modestbranding=1`}
+                      title={activeMedia.title}
+                      className="w-full h-full border-0"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                    />
+                  ) : (
+                    <video
+                      ref={videoRef}
+                      src={activeMedia.proxyVideoUrl || activeMedia.directVideoUrl}
+                      poster={activeMedia.thumbnail}
+                      controls
+                      playsInline
+                      className="w-full h-full object-contain"
+                      onPlay={() => setIsPlaying(true)}
+                      onPause={() => setIsPlaying(false)}
+                    />
+                  )}
                 </div>
 
                 {/* Download Progress Bar if downloading */}

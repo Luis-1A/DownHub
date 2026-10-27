@@ -26,6 +26,8 @@ export interface ExtractedMedia {
   qualities: MediaQuality[];
   views?: string;
   description?: string;
+  youtubeId?: string;
+  embedUrl?: string;
   sourceUrl: string;
 }
 
@@ -209,7 +211,128 @@ export async function tryCobalt(url: string, mode: 'auto' | 'audio' = 'auto'): P
   return null;
 }
 
-// 4. yt-dlp Extractor (Ultimate fallback & supports Pornhub, XVideos, Redtube, SpankBang, YouTube, etc.)
+export function parseYouTubeId(url: string): string | null {
+  const match = url.match(/(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/|youtube\.com\/shorts\/)([^"&?\/\s]{11})/i);
+  return match ? match[1] : null;
+}
+
+// 4. Dedicated YouTube Extractor (Fast oEmbed + Piped progressive MP4s + Cobalt tunnels)
+export async function tryYouTube(url: string, mode: 'auto' | 'audio' = 'auto'): Promise<ExtractedMedia | null> {
+  const videoId = parseYouTubeId(url);
+  if (!videoId) return null;
+
+  let title = 'YouTube Video';
+  let author = 'YouTube Creator';
+  let thumbnail = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+
+  // Fetch oEmbed metadata (instant, reliable title & author)
+  try {
+    const oembedRes = await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      signal: AbortSignal.timeout(4000)
+    });
+    if (oembedRes.ok) {
+      const data = (await oembedRes.json()) as any;
+      if (data.title) title = data.title;
+      if (data.author_name) author = data.author_name;
+      if (data.thumbnail_url) thumbnail = data.thumbnail_url;
+    }
+  } catch {}
+
+  const qualities: MediaQuality[] = [];
+  let directVideoUrl = '';
+  let audioUrl = '';
+  let duration = 0;
+
+  // 1. Try Piped API for direct persistent MP4 stream
+  const pipedInstances = [
+    'https://api.piped.private.coffee',
+    'https://pipedapi.tokhmi.xyz',
+    'https://pipedapi.leptons.xyz'
+  ];
+
+  for (const pipedBase of pipedInstances) {
+    try {
+      const pRes = await fetch(`${pipedBase}/streams/${videoId}`, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(5000)
+      });
+      if (!pRes.ok) continue;
+      const pData = (await pRes.json()) as any;
+      if (pData.duration) duration = pData.duration;
+      if (pData.title && title === 'YouTube Video') title = pData.title;
+      if (pData.uploader && author === 'YouTube Creator') author = pData.uploader;
+
+      // Extract progressive MP4 streams
+      if (Array.isArray(pData.videoStreams)) {
+        const progressive = pData.videoStreams.filter((s: any) => !s.videoOnly && s.url && s.format === 'MP4');
+        for (const s of progressive) {
+          qualities.push({
+            quality: s.quality || 'HD',
+            label: `Direct MP4 (${s.quality || 'HD'})`,
+            url: s.url,
+            format: 'mp4'
+          });
+        }
+      }
+
+      // Extract audio stream
+      if (Array.isArray(pData.audioStreams) && pData.audioStreams.length > 0) {
+        audioUrl = pData.audioStreams[0].url;
+        qualities.push({
+          quality: 'mp3',
+          label: 'Áudio Original (High Bitrate)',
+          url: audioUrl,
+          format: 'mp3'
+        });
+      }
+
+      if (qualities.length > 0) {
+        directVideoUrl = qualities[0].url;
+        break;
+      }
+    } catch {
+      continue;
+    }
+  }
+
+  // 2. Try Cobalt API instances for high-speed tunnel
+  try {
+    const cobalt = await tryCobalt(url, mode);
+    if (cobalt && cobalt.directVideoUrl) {
+      if (!directVideoUrl) directVideoUrl = cobalt.directVideoUrl;
+      if (mode === 'audio') audioUrl = cobalt.directVideoUrl;
+      qualities.unshift({
+        quality: mode === 'audio' ? 'mp3-cobalt' : '1080p',
+        label: mode === 'audio' ? 'Áudio MP3 (320kbps)' : 'Full HD 1080p (Alta Velocidade)',
+        url: cobalt.directVideoUrl,
+        format: mode === 'audio' ? 'mp3' : 'mp4'
+      });
+    }
+  } catch {}
+
+  if (directVideoUrl || qualities.length > 0) {
+    return {
+      id: videoId,
+      title,
+      author,
+      duration,
+      thumbnail,
+      platform: 'youtube',
+      platformLabel: 'YouTube',
+      directVideoUrl: directVideoUrl || qualities[0]?.url,
+      audioUrl: audioUrl || undefined,
+      qualities: qualities.length > 0 ? qualities : [{ quality: 'hd', label: 'YouTube MP4', url: directVideoUrl }],
+      youtubeId: videoId,
+      embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}`,
+      sourceUrl: url
+    };
+  }
+
+  return null;
+}
+
+// 5. yt-dlp Extractor (Ultimate fallback & supports Pornhub, XVideos, Redtube, SpankBang, YouTube, etc.)
 export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
   try {
     const { stdout } = await execFileAsync(YTDLP_PATH, [
@@ -397,7 +520,13 @@ export async function resolveMediaUrl(rawUrl: string, requestedMode: 'auto' | 'a
     if (fx) return fx;
   }
 
-  // 3. Pornhub & Adult platforms: try direct HTML scraper first (gets flashvars/mediaDefinitions), then yt-dlp
+  // 3. YouTube: Dedicated multi-tiered resolver (oEmbed + Piped progressive MP4s + Cobalt tunnels)
+  if (platform.key === 'youtube') {
+    const yt = await tryYouTube(url, requestedMode);
+    if (yt) return yt;
+  }
+
+  // 4. Pornhub & Adult platforms: try direct HTML scraper first (gets flashvars/mediaDefinitions), then yt-dlp
   if (['pornhub', 'xvideos', 'redtube', 'spankbang', 'youporn'].includes(platform.key)) {
     const htmlScrape = await tryDirectHtmlScrape(url);
     if (htmlScrape) return htmlScrape;

@@ -186,8 +186,9 @@ app.all('/api/proxy', async (req, res) => {
       'Accept': '*/*'
     };
 
-    // Forward range header if present (crucial for video players seeking/scrubbing)
-    if (req.headers.range) {
+    // Forward range header for normal video streams (skip for one-shot streaming tunnels like cobalt)
+    const isTunnel = targetUrl.includes('/tunnel?') || targetUrl.includes('cobalt') || targetUrl.includes('otomir23.me');
+    if (req.headers.range && !isTunnel) {
       headers['Range'] = req.headers.range;
     }
 
@@ -197,11 +198,12 @@ app.all('/api/proxy', async (req, res) => {
       headers['Referer'] = `${u.protocol}//${u.hostname}/`;
     } catch {}
 
+    // Upstream fetch: always GET upstream because several CDNs reject HEAD requests with 401/405
     const upstream = await fetch(targetUrl, {
-      method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+      method: 'GET',
       headers,
       redirect: 'follow',
-      signal: AbortSignal.timeout(30000)
+      signal: AbortSignal.timeout(35000)
     });
 
     if (!upstream.ok && upstream.status !== 206) {
@@ -217,7 +219,7 @@ app.all('/api/proxy', async (req, res) => {
       : defaultContentType;
     res.setHeader('Content-Type', contentType);
 
-    const contentLength = upstream.headers.get('content-length');
+    const contentLength = upstream.headers.get('content-length') || upstream.headers.get('estimated-content-length');
     if (contentLength) res.setHeader('Content-Length', contentLength);
 
     const contentRange = upstream.headers.get('content-range');
@@ -243,6 +245,9 @@ app.all('/api/proxy', async (req, res) => {
       nodeStream.on('error', (err) => {
         console.warn('Stream pipe error:', err.message);
         if (!res.headersSent) res.status(500).end();
+      });
+      res.on('close', () => {
+        nodeStream.destroy();
       });
       nodeStream.pipe(res);
     } else {
