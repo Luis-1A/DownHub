@@ -1,4 +1,4 @@
-import { execFile } from 'child_process';
+import { execFile, execSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { promisify } from 'util';
@@ -24,7 +24,6 @@ export function ensureStandaloneYtDlp(): boolean {
     }
 
     console.warn('[pornhub3.0] Detected non-ELF python script for yt-dlp. Installing standalone Linux ELF binary...');
-    const { execSync } = require('child_process');
     execSync(`curl -sL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux -o "${YTDLP_PATH}" && chmod +x "${YTDLP_PATH}"`, { timeout: 35000 });
     return true;
   } catch (err) {
@@ -159,60 +158,263 @@ export async function tryTikTokTikWM(url: string): Promise<ExtractedMedia | null
   return null;
 }
 
-// 2. Twitter / X via FXTwitter API (Fast, structured, up to 1080p)
+// 2. Twitter / X via FXTwitter & VxTwitter API
 export async function tryTwitterFX(url: string): Promise<ExtractedMedia | null> {
   try {
-    const match = url.match(/(?:twitter|x)\.com\/[^/]+\/status\/(\d+)/i);
+    const match = url.match(/(?:twitter|x)\.com\/([^/]+)\/status\/(\d+)/i);
     if (!match) return null;
-    const tweetId = match[1];
-    
-    const res = await fetch(`https://api.fxtwitter.com/status/${tweetId}`, {
+    const username = match[1];
+    const tweetId = match[2];
+
+    const endpoints = [
+      `https://api.fxtwitter.com/${username}/status/${tweetId}`,
+      `https://api.fxtwitter.com/status/${tweetId}`,
+      `https://api.vxtwitter.com/Twitter/status/${tweetId}`
+    ];
+
+    for (const ep of endpoints) {
+      try {
+        const res = await fetch(ep, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+          },
+          signal: AbortSignal.timeout(5000)
+        });
+        if (!res.ok) continue;
+        const json = (await res.json()) as any;
+        const tweet = json?.tweet || json;
+
+        // Extract videos
+        const videoList = tweet?.media?.videos || (tweet?.media_extended && tweet.media_extended.filter((m: any) => m.type === 'video'));
+        if (Array.isArray(videoList) && videoList.length > 0) {
+          const vid = videoList[0];
+          const directUrl = vid.url;
+          const qualities: MediaQuality[] = [];
+
+          if (vid.variants && Array.isArray(vid.variants)) {
+            for (const variant of vid.variants) {
+              if (variant.content_type === 'video/mp4' && variant.url) {
+                const bitrateMatch = variant.url.match(/\/vid\/(\d+x\d+)\//);
+                const label = bitrateMatch ? bitrateMatch[1] : (variant.bitrate ? `${Math.round(variant.bitrate / 1000)}k` : 'MP4');
+                qualities.push({
+                  quality: label,
+                  label: `MP4 (${label})`,
+                  url: variant.url
+                });
+              }
+            }
+          }
+
+          return {
+            id: tweetId,
+            title: tweet.text || 'X / Twitter Video',
+            author: tweet.author?.name ? `@${tweet.author.screen_name} (${tweet.author.name})` : (username ? `@${username}` : 'Twitter User'),
+            duration: vid.duration ? Math.round(vid.duration / 1000) : 0,
+            thumbnail: vid.thumbnail_url || tweet.media?.photos?.[0]?.url || '',
+            platform: 'twitter',
+            platformLabel: 'X (Twitter)',
+            directVideoUrl: directUrl,
+            qualities: qualities.length > 0 ? sortQualitiesDescending(qualities) : [{ quality: 'hd', label: 'MP4 HD', url: directUrl }],
+            views: tweet.views ? `${Number(tweet.views).toLocaleString()} views` : undefined,
+            sourceUrl: url
+          };
+        }
+      } catch {
+        continue;
+      }
+    }
+  } catch (err) {
+    console.warn('Twitter extractor note:', err);
+  }
+  return null;
+}
+
+// 2.1 Dedicated Instagram Extractor (instagram-url-direct + public APIs + Cobalt)
+export async function tryInstagram(url: string): Promise<ExtractedMedia | null> {
+  // Strategy 1: instagram-url-direct
+  try {
+    const { instagramGetUrl } = await import('instagram-url-direct');
+    const result = await instagramGetUrl(url);
+    if (result && Array.isArray(result.url_list) && result.url_list.length > 0) {
+      const directVideo = result.url_list[0];
+      const title = result.post_info?.caption || 'Instagram Video';
+      const author = result.post_info?.owner_username ? `@${result.post_info.owner_username}` : 'Instagram Creator';
+      const qualities: MediaQuality[] = result.url_list.map((u: string, idx: number) => ({
+        quality: `item_${idx + 1}`,
+        label: `Mídia ${idx + 1} (Original)`,
+        url: u
+      }));
+
+      return {
+        id: Date.now().toString(),
+        title,
+        author,
+        duration: 0,
+        thumbnail: result.post_info?.thumbnail || '',
+        platform: 'instagram',
+        platformLabel: 'Instagram',
+        directVideoUrl: directVideo,
+        qualities,
+        sourceUrl: url
+      };
+    }
+  } catch (igErr) {
+    console.warn('[pornhub3.0] instagram-url-direct note:', igErr);
+  }
+
+  // Strategy 2: Fast Public Instagram API
+  try {
+    const res = await fetch(`https://api.vkrdown.com/web/insta?url=${encodeURIComponent(url)}`, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
       },
       signal: AbortSignal.timeout(6000)
     });
-    if (!res.ok) return null;
-    const json = (await res.json()) as any;
-    const tweet = json?.tweet;
-    if (tweet?.media?.videos && tweet.media.videos.length > 0) {
-      const vid = tweet.media.videos[0];
-      const directUrl = vid.url;
-      const qualities: MediaQuality[] = [];
+    if (res.ok) {
+      const data = (await res.json()) as any;
+      if (data?.data && Array.isArray(data.data) && data.data[0]?.url) {
+        const item = data.data[0];
+        return {
+          id: Date.now().toString(),
+          title: data.title || 'Instagram Reel',
+          author: data.author || 'Instagram User',
+          duration: 0,
+          thumbnail: item.thumbnail || '',
+          platform: 'instagram',
+          platformLabel: 'Instagram',
+          directVideoUrl: item.url,
+          qualities: [{ quality: 'hd', label: 'Alta Qualidade (HD)', url: item.url }],
+          sourceUrl: url
+        };
+      }
+    }
+  } catch {}
 
-      if (vid.variants && Array.isArray(vid.variants)) {
-        for (const variant of vid.variants) {
-          if (variant.content_type === 'video/mp4' && variant.url) {
-            const bitrateMatch = variant.url.match(/\/vid\/(\d+x\d+)\//);
-            const label = bitrateMatch ? bitrateMatch[1] : (variant.bitrate ? `${Math.round(variant.bitrate / 1000)}k` : 'MP4');
-            qualities.push({
-              quality: label,
-              label: `MP4 (${label})`,
-              url: variant.url
-            });
-          }
+  // Strategy 3: Cobalt instances
+  const cobalt = await tryCobalt(url);
+  if (cobalt && cobalt.directVideoUrl) return cobalt;
+
+  // Strategy 4: yt-dlp with mobile iOS user-agent
+  try {
+    const { stdout } = await execFileAsync(YTDLP_PATH, [
+      '-j',
+      '--no-warnings',
+      '--no-playlist',
+      '--socket-timeout', '15',
+      '--add-headers', 'User-Agent:Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1',
+      url
+    ], { timeout: 20000 });
+    if (stdout && stdout.trim()) {
+      const info = JSON.parse(stdout);
+      const videoUrl = info.url || (Array.isArray(info.formats) && info.formats[info.formats.length - 1]?.url);
+      if (videoUrl) {
+        return {
+          id: info.id || Date.now().toString(),
+          title: info.title || 'Instagram Video',
+          author: info.uploader || 'Instagram User',
+          duration: info.duration || 0,
+          thumbnail: info.thumbnail || '',
+          platform: 'instagram',
+          platformLabel: 'Instagram',
+          directVideoUrl: videoUrl,
+          qualities: [{ quality: 'hd', label: 'HD MP4', url: videoUrl }],
+          sourceUrl: url
+        };
+      }
+    }
+  } catch {}
+
+  return null;
+}
+
+// 2.2 Dedicated Reddit Extractor
+export async function tryReddit(url: string): Promise<ExtractedMedia | null> {
+  try {
+    const cleanUrl = url.split('?')[0].replace(/\/+$/, '');
+    const jsonUrl = `${cleanUrl}.json`;
+    const res = await fetch(jsonUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+      },
+      signal: AbortSignal.timeout(6000)
+    });
+    if (res.ok) {
+      const data = (await res.json()) as any;
+      const post = data?.[0]?.data?.children?.[0]?.data;
+      if (post) {
+        const title = post.title || 'Reddit Video';
+        const author = post.author ? `u/${post.author}` : 'Reddit User';
+        const thumbnail = post.thumbnail && post.thumbnail.startsWith('http') ? post.thumbnail : '';
+        const media = post.secure_media || post.media;
+        const redditVideo = media?.reddit_video;
+        if (redditVideo?.fallback_url) {
+          const videoUrl = redditVideo.fallback_url;
+          const height = redditVideo.height || 720;
+          return {
+            id: post.id || Date.now().toString(),
+            title,
+            author,
+            duration: redditVideo.duration || 0,
+            thumbnail,
+            platform: 'reddit',
+            platformLabel: 'Reddit',
+            directVideoUrl: videoUrl,
+            qualities: [
+              { quality: `${height}p`, label: `Reddit HD (${height}p)`, url: videoUrl }
+            ],
+            sourceUrl: url
+          };
         }
       }
-
-      return {
-        id: tweetId,
-        title: tweet.text || 'X / Twitter Video',
-        author: tweet.author?.name ? `@${tweet.author.screen_name} (${tweet.author.name})` : 'Twitter User',
-        duration: vid.duration ? Math.round(vid.duration / 1000) : 0,
-        thumbnail: vid.thumbnail_url || tweet.media?.photos?.[0]?.url || '',
-        platform: 'twitter',
-        platformLabel: 'X (Twitter)',
-        directVideoUrl: directUrl,
-        qualities: qualities.length > 0 ? qualities : [{ quality: 'hd', label: 'MP4 HD', url: directUrl }],
-        views: tweet.views ? `${Number(tweet.views).toLocaleString()} views` : undefined,
-        sourceUrl: url
-      };
     }
   } catch (err) {
-    console.warn('FXTwitter failed:', err);
+    console.warn('[pornhub3.0] Reddit JSON note:', err);
   }
   return null;
 }
+
+// 2.3 Dedicated Vimeo Extractor
+export async function tryVimeo(url: string): Promise<ExtractedMedia | null> {
+  const match = url.match(/vimeo\.com\/(?:channels\/(?:\w+\/)?|groups\/[^\/]*\/videos\/|album\/(?:\d+\/)?video\/|video\/|)(\d+)/);
+  if (match) {
+    const vimeoId = match[1];
+    try {
+      const res = await fetch(`https://player.vimeo.com/video/${vimeoId}/config`, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+        },
+        signal: AbortSignal.timeout(6000)
+      });
+      if (res.ok) {
+        const data = (await res.json()) as any;
+        const videoInfo = data?.video;
+        const files = data?.request?.files?.progressive;
+        if (Array.isArray(files) && files.length > 0) {
+          const qualities = files.map((f: any) => ({
+            quality: f.quality || 'hd',
+            label: `Vimeo MP4 (${f.quality || 'HD'})`,
+            url: f.url
+          }));
+          const sorted = sortQualitiesDescending(qualities);
+          return {
+            id: vimeoId,
+            title: videoInfo?.title || 'Vimeo Video',
+            author: videoInfo?.owner?.name || 'Vimeo Creator',
+            duration: videoInfo?.duration || 0,
+            thumbnail: videoInfo?.thumbs?.['640'] || videoInfo?.thumbs?.['1280'] || '',
+            platform: 'vimeo',
+            platformLabel: 'Vimeo',
+            directVideoUrl: sorted[0].url,
+            qualities: sorted,
+            sourceUrl: url
+          };
+        }
+      }
+    } catch {}
+  }
+  return null;
+}
+
 
 // 3. Cobalt API (Covers YouTube, Instagram, Twitter, TikTok, Reddit, Pinterest, Twitch, Vimeo, SoundCloud)
 export async function tryCobalt(url: string, mode: 'auto' | 'audio' = 'auto'): Promise<ExtractedMedia | null> {
@@ -351,15 +553,22 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
   let stdoutData = '';
 
   const runYtDlp = async (): Promise<string> => {
-    const { stdout } = await execFileAsync(YTDLP_PATH, [
+    const nodePath = process.execPath;
+    const args = [
       '-j',
       '--no-warnings',
       '--no-playlist',
       '--socket-timeout', '15',
-      '--js-runtimes', 'node:/usr/local/bin/node',
-      '--ffmpeg-location', '/usr/bin/ffmpeg',
-      url
-    ], { timeout: 25000 });
+    ];
+    if (nodePath && fs.existsSync(nodePath)) {
+      args.push('--js-runtimes', `node:${nodePath}`);
+    }
+    if (fs.existsSync('/usr/bin/ffmpeg')) {
+      args.push('--ffmpeg-location', '/usr/bin/ffmpeg');
+    }
+    args.push(url);
+
+    const { stdout } = await execFileAsync(YTDLP_PATH, args, { timeout: 25000 });
     return stdout || '';
   };
 
@@ -589,19 +798,43 @@ export async function resolveMediaUrl(rawUrl: string, requestedMode: 'auto' | 'a
     if (tikwm) return tikwm;
   }
 
-  // 2. Twitter / X: try FXTwitter first
+  // 2. Instagram: try dedicated Instagram engine (instagram-url-direct, APIs, Cobalt, yt-dlp)
+  if (platform.key === 'instagram') {
+    const insta = await tryInstagram(url);
+    if (insta) return insta;
+  }
+
+  // 3. Twitter / X: try FXTwitter / VxTwitter first, then yt-dlp
   if (platform.key === 'twitter') {
     const fx = await tryTwitterFX(url);
     if (fx) return fx;
+    const ytdl = await tryYtDlp(url);
+    if (ytdl) return ytdl;
   }
 
-  // 3. YouTube: Dedicated multi-tiered resolver (oEmbed + Piped progressive MP4s + Cobalt tunnels)
+  // 4. YouTube: Dedicated multi-tiered resolver (oEmbed + Piped progressive MP4s + Cobalt tunnels)
   if (platform.key === 'youtube') {
     const yt = await tryYouTube(url, requestedMode);
     if (yt) return yt;
   }
 
-  // 4. Pornhub & Adult platforms: try direct HTML scraper first (gets flashvars/mediaDefinitions), then yt-dlp
+  // 5. Reddit: Dedicated JSON extractor + yt-dlp
+  if (platform.key === 'reddit') {
+    const red = await tryReddit(url);
+    if (red) return red;
+    const ytdl = await tryYtDlp(url);
+    if (ytdl) return ytdl;
+  }
+
+  // 6. Vimeo: Dedicated player config + yt-dlp
+  if (platform.key === 'vimeo') {
+    const vim = await tryVimeo(url);
+    if (vim) return vim;
+    const ytdl = await tryYtDlp(url);
+    if (ytdl) return ytdl;
+  }
+
+  // 7. Pornhub & Adult platforms: direct HTML scraper first (gets flashvars/mediaDefinitions), then yt-dlp
   if (['pornhub', 'xvideos', 'redtube', 'spankbang', 'youporn'].includes(platform.key)) {
     const htmlScrape = await tryDirectHtmlScrape(url);
     if (htmlScrape) return htmlScrape;
@@ -609,18 +842,17 @@ export async function resolveMediaUrl(rawUrl: string, requestedMode: 'auto' | 'a
     if (ytdl) return ytdl;
   }
 
-  // 4. Cobalt (Great for YouTube, Reddit, Instagram, Pinterest, Vimeo, Twitch)
+  // 8. Cobalt (Great for YouTube, Reddit, Instagram, Pinterest, Vimeo, Twitch)
   const cobaltResult = await tryCobalt(url, requestedMode);
   if (cobaltResult) {
-    // If cobalt returned without thumbnail or metadata, try augmenting
     return cobaltResult;
   }
 
-  // 5. yt-dlp (Strong universal extractor)
+  // 9. yt-dlp (Strong universal extractor for 1000+ sites)
   const ytdlpResult = await tryYtDlp(url);
   if (ytdlpResult) return ytdlpResult;
 
-  // 6. Generic HTML OpenGraph fallback
+  // 10. Generic HTML OpenGraph fallback
   const htmlFallback = await tryDirectHtmlScrape(url);
   if (htmlFallback) return htmlFallback;
 
