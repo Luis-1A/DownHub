@@ -1,9 +1,19 @@
 import { execFile } from 'child_process';
+import fs from 'fs';
 import path from 'path';
 import { promisify } from 'util';
 
 const execFileAsync = promisify(execFile);
 const YTDLP_PATH = path.resolve(process.cwd(), 'bin/yt-dlp');
+
+// Ensure execution permissions on bundled binary
+try {
+  if (fs.existsSync(YTDLP_PATH)) {
+    fs.chmodSync(YTDLP_PATH, 0o755);
+  }
+} catch (e) {
+  console.warn('Could not set permissions on yt-dlp:', e);
+}
 
 export interface MediaQuality {
   quality: string;
