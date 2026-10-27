@@ -1,8 +1,18 @@
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { Readable } from 'stream';
-import { detectPlatform, resolveMediaUrl } from './server/extractors.ts';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
+import { detectPlatform, resolveMediaUrl, ensureStandaloneYtDlp } from './server/extractors.ts';
+
+const execFileAsync = promisify(execFile);
+
+// Verify yt-dlp is standalone ELF binary on server start
+try {
+  ensureStandaloneYtDlp();
+} catch {}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -85,10 +95,18 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
     }
 
     // Attach same-origin streaming proxy paths
-    const proxyVideoUrl = `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(media.title + '.mp4')}`;
-    const proxyAudioUrl = media.audioUrl
-      ? `/api/proxy?url=${encodeURIComponent(media.audioUrl)}&filename=${encodeURIComponent(media.title + '.mp3')}`
-      : `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(media.title + '.mp3')}&asAudio=true`;
+    const isYouTubeSource = cleanUrl.includes('youtube.com') || cleanUrl.includes('youtu.be') || media.platform === 'youtube';
+    const topQuality = (media.qualities && media.qualities.length > 0) ? media.qualities[0].quality : '1080p';
+
+    const proxyVideoUrl = isYouTubeSource
+      ? `/api/proxy?source=${encodeURIComponent(cleanUrl)}&quality=${encodeURIComponent(topQuality)}&filename=${encodeURIComponent(media.title + '.mp4')}&download=true`
+      : `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(media.title + '.mp4')}`;
+
+    const proxyAudioUrl = isYouTubeSource
+      ? `/api/proxy?source=${encodeURIComponent(cleanUrl)}&asAudio=true&filename=${encodeURIComponent(media.title + '.mp3')}&download=true`
+      : (media.audioUrl
+          ? `/api/proxy?url=${encodeURIComponent(media.audioUrl)}&filename=${encodeURIComponent(media.title + '.mp3')}`
+          : `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(media.title + '.mp3')}&asAudio=true`);
 
     return res.json({
       success: true,
@@ -98,7 +116,9 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
         proxyAudioUrl,
         qualities: (media.qualities || []).map((q) => ({
           ...q,
-          proxyUrl: `/api/proxy?url=${encodeURIComponent(q.url)}&filename=${encodeURIComponent(media.title + `_${q.quality}.mp4`)}`
+          proxyUrl: isYouTubeSource
+            ? `/api/proxy?source=${encodeURIComponent(cleanUrl)}&quality=${encodeURIComponent(q.quality)}&filename=${encodeURIComponent(media.title + `_${q.quality}.mp4`)}&download=true`
+            : `/api/proxy?url=${encodeURIComponent(q.url)}&filename=${encodeURIComponent(media.title + `_${q.quality}.mp4`)}`
         }))
       }
     });
@@ -154,16 +174,14 @@ app.post('/api/batch', async (req, res) => {
   }
 });
 
-// Streaming & Direct File Download Proxy (Supports Range requests and downloads)
+// Streaming & Direct File Download Proxy (Supports Range requests and high-definition yt-dlp downloads)
 app.all('/api/proxy', async (req, res) => {
   try {
-    // Safely extract single string targetUrl
+    const rawSource = Array.isArray(req.query.source) ? req.query.source[0] : req.query.source;
+    const sourceUrl = typeof rawSource === 'string' ? rawSource.trim() : '';
+
     const rawUrl = Array.isArray(req.query.url) ? req.query.url[0] : req.query.url;
     const targetUrl = typeof rawUrl === 'string' ? rawUrl.trim() : '';
-
-    if (!targetUrl) {
-      return res.status(400).send('URL necessária.');
-    }
 
     // Safely extract single string filename, handling arrays if parameter was repeated
     const rawFilename = Array.isArray(req.query.filename)
@@ -173,12 +191,63 @@ app.all('/api/proxy', async (req, res) => {
       ? rawFilename.trim()
       : 'pornhub3.0_video.mp4';
 
-    // Ensure filename is guaranteed to be a primitive string
     filename = String(filename);
 
     const isDownload = req.query.download === 'true' || req.query.download === '1';
     const isAudioParam = req.query.asAudio === 'true' || req.query.asAudio === '1';
     const isAudio = isAudioParam || filename.toLowerCase().endsWith('.mp3');
+
+    // 1. If sourceUrl is provided (e.g. YouTube or platform requiring high-definition server merge)
+    if (sourceUrl) {
+      const YTDLP_PATH = path.resolve(process.cwd(), 'bin/yt-dlp');
+      const ext = isAudio ? 'mp3' : 'mp4';
+      const tmpFile = path.resolve('/tmp', `ph3_${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${ext}`);
+      const rawQuality = Array.isArray(req.query.quality) ? req.query.quality[0] : req.query.quality;
+      const qualityStr = typeof rawQuality === 'string' ? rawQuality.toLowerCase() : '1080p';
+
+      const height = qualityStr.includes('720') ? 720 : qualityStr.includes('480') ? 480 : qualityStr.includes('360') ? 360 : 1080;
+
+      console.log(`[pornhub3.0] yt-dlp high-def stream: ${sourceUrl} (format: ${ext}, height: ${height})`);
+
+      const args = isAudio
+        ? [
+            '--js-runtimes', 'node:/usr/local/bin/node',
+            '--ffmpeg-location', '/usr/bin/ffmpeg',
+            '-x', '--audio-format', 'mp3',
+            '--audio-quality', '0',
+            '-o', tmpFile,
+            sourceUrl
+          ]
+        : [
+            '--js-runtimes', 'node:/usr/local/bin/node',
+            '--ffmpeg-location', '/usr/bin/ffmpeg',
+            '-f', `bv*[height<=${height}][ext=mp4]+ba[ext=m4a]/b[height<=${height}][ext=mp4]/b[height<=${height}]/best`,
+            '-o', tmpFile,
+            sourceUrl
+          ];
+
+      try {
+        await execFileAsync(YTDLP_PATH, args, { timeout: 45000 });
+        if (fs.existsSync(tmpFile)) {
+          const safeFilename = filename.replace(/["\r\n/\\]/g, '_').trim() || (isAudio ? 'pornhub3.0_audio.mp3' : 'pornhub3.0_video.mp4');
+          res.setHeader('Content-Type', isAudio ? 'audio/mpeg' : 'video/mp4');
+          res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(safeFilename)}"`);
+          return res.sendFile(tmpFile, () => {
+            try { fs.unlinkSync(tmpFile); } catch {}
+          });
+        }
+      } catch (err: any) {
+        console.warn('[pornhub3.0] yt-dlp proxy download failed, falling back:', err?.message || err);
+        try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch {}
+        if (sourceUrl.includes('youtube.com') || sourceUrl.includes('youtu.be')) {
+          return res.redirect(sourceUrl);
+        }
+      }
+    }
+
+    if (!targetUrl) {
+      return res.status(400).send('URL necessária.');
+    }
 
     const headers: Record<string, string> = {
       'User-Agent':

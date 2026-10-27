@@ -1,16 +1,16 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Download,
   Play,
   Pause,
   Film,
   Music,
-  Copy,
+  Link2,
+  Clipboard,
   Check,
   Trash2,
   History,
   Layers,
-  Sparkles,
   ExternalLink,
   RefreshCw,
   AlertCircle,
@@ -18,19 +18,49 @@ import {
   Volume2,
   VolumeX,
   CheckCircle2,
-  ArrowRight,
-  Flame,
-  Zap,
-  Maximize2,
-  Cloud,
+  ChevronDown,
+  ChevronUp,
   FileVideo,
-  Radio
+  ArrowRight,
+  Sparkles
 } from 'lucide-react';
+
+const REDES: Record<string, string> = {
+  'tiktok.com': 'TikTok',
+  'douyin.com': 'TikTok',
+  'youtube.com': 'YouTube',
+  'youtu.be': 'YouTube',
+  'instagram.com': 'Instagram',
+  'twitter.com': 'X (Twitter)',
+  'x.com': 'X (Twitter)',
+  'pornhub.com': 'Pornhub',
+  'xvideos.com': 'XVideos',
+  'redtube.com': 'RedTube',
+  'spankbang.com': 'SpankBang',
+  'youporn.com': 'YouPorn',
+  'reddit.com': 'Reddit',
+  'facebook.com': 'Facebook',
+  'vimeo.com': 'Vimeo',
+  'pinterest.com': 'Pinterest',
+  'twitch.tv': 'Twitch'
+};
+
+function detectarRede(url: string): string {
+  try {
+    const host = new URL(url).hostname.replace(/^(www|vt|vm|m)\./, '');
+    const chave = Object.keys(REDES).find((d) => host.endsWith(d));
+    return chave ? REDES[chave] : '';
+  } catch {
+    return '';
+  }
+}
 import {
   testFirebaseConnection,
   saveDownloadToFirestore,
   fetchDownloadsFromFirestore,
   deleteDownloadFromFirestore,
+  autoCleanupFirestore,
+  clearAllFirestoreDownloads,
   type CloudDownloadRecord
 } from './lib/firebase.ts';
 import { resolveClientDirect } from './lib/clientResolver.ts';
@@ -60,6 +90,7 @@ interface ExtractedMedia {
   views?: string;
   youtubeId?: string;
   embedUrl?: string;
+  botChallenge?: boolean;
   sourceUrl: string;
 }
 
@@ -76,15 +107,27 @@ interface HistoryItem {
   cloudSynced?: boolean;
 }
 
-const POPULAR_PLATFORMS = [
-  { name: 'Pornhub', color: 'from-amber-600 to-amber-500', sample: 'https://www.pornhub.com/view_video.php?viewkey=648f93630f9a2' },
-  { name: 'TikTok', color: 'from-pink-600 to-rose-500', sample: 'https://vt.tiktok.com/ZSgV5fY7m/' },
-  { name: 'YouTube', color: 'from-red-600 to-red-500', sample: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' },
-  { name: 'Twitter / X', color: 'from-blue-600 to-cyan-500', sample: 'https://x.com/NASA/status/1788647039578030219' },
-  { name: 'Instagram', color: 'from-purple-600 to-pink-500', sample: 'https://www.instagram.com/reel/C7X3o4Xp5YQ/' },
-  { name: 'Reddit', color: 'from-orange-600 to-red-500', sample: 'https://www.reddit.com/r/videos/comments/test/' },
-  { name: 'Direct MP4', color: 'from-emerald-600 to-teal-500', sample: 'https://www.w3schools.com/html/mov_bbb.mp4' },
-  { name: 'Direct HD', color: 'from-cyan-600 to-blue-500', sample: 'https://media.w3.org/2010/05/sintel/trailer.mp4' },
+// Supported platforms list with genuine engine support
+const PRIMARY_PLATFORMS = [
+  { name: 'Pornhub', key: 'pornhub', sample: 'https://www.pornhub.com/view_video.php?viewkey=648f93630f9a2', badge: 'PH' },
+  { name: 'TikTok', key: 'tiktok', sample: 'https://vt.tiktok.com/ZSgV5fY7m/', badge: 'TT' },
+  { name: 'YouTube', key: 'youtube', sample: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', badge: 'YT' },
+  { name: 'X / Twitter', key: 'twitter', sample: 'https://x.com/NASA/status/1788647039578030219', badge: 'X' },
+  { name: 'Instagram', key: 'instagram', sample: 'https://www.instagram.com/reel/C7X3o4Xp5YQ/', badge: 'IG' },
+  { name: 'Reddit', key: 'reddit', sample: 'https://www.reddit.com/r/videos/comments/test/', badge: 'RD' },
+  { name: 'Direct MP4', key: 'direct', sample: 'https://www.w3schools.com/html/mov_bbb.mp4', badge: 'MP4' },
+  { name: 'Vimeo', key: 'vimeo', sample: 'https://vimeo.com/76979871', badge: 'VM' },
+];
+
+const ADDITIONAL_PLATFORMS = [
+  { name: 'XVideos', key: 'xvideos' },
+  { name: 'RedTube', key: 'redtube' },
+  { name: 'SpankBang', key: 'spankbang' },
+  { name: 'YouPorn', key: 'youporn' },
+  { name: 'Pinterest', key: 'pinterest' },
+  { name: 'SoundCloud', key: 'soundcloud' },
+  { name: 'Facebook', key: 'facebook' },
+  { name: 'Twitch Clipes', key: 'twitch' },
 ];
 
 export default function App() {
@@ -93,10 +136,14 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [activeMedia, setActiveMedia] = useState<ExtractedMedia | null>(null);
-  const [firebaseActive, setFirebaseActive] = useState(false);
   
-  // Navigation tabs: 'single' | 'batch' | 'history'
-  const [activeTab, setActiveTab] = useState<'single' | 'batch' | 'history'>('single');
+  // Real-time detected network from input URL
+  const detectedPlatform = useMemo(() => detectarRede(urlInput.trim()), [urlInput]);
+
+  // Secondary views
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isBatchOpen, setIsBatchOpen] = useState(false);
+  const [showAllPlatforms, setShowAllPlatforms] = useState(false);
   
   // Batch states
   const [batchInput, setBatchInput] = useState('');
@@ -115,28 +162,35 @@ export default function App() {
 
   // Video preview player state
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [copiedLink, setCopiedLink] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
   const [downloadStatusText, setDownloadStatusText] = useState('');
+  const [activeDownloadUrl, setActiveDownloadUrl] = useState<string | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
 
-  // Initialize Firebase connection and sync cloud history
+  // Sync Firebase Firestore and run automatic database cleanup on boot
   useEffect(() => {
     let mounted = true;
     (async () => {
       try {
         await testFirebaseConnection();
-        if (mounted) setFirebaseActive(true);
 
+        // 1. Automatic database cleanup (removes items older than 48h or over 30 items)
+        await autoCleanupFirestore(48, 30);
+
+        // 2. Fetch active records
         const cloudItems = await fetchDownloadsFromFirestore();
         if (mounted && cloudItems && cloudItems.length > 0) {
           setHistory((prev) => {
             const map = new Map<string, HistoryItem>();
-            // Add local
-            for (const item of prev) map.set(item.url, item);
-            // Merge cloud
+            // Keep local items that are fresh (< 48h)
+            const cutoff = Date.now() - 48 * 60 * 60 * 1000;
+            for (const item of prev) {
+              if (item.timestamp >= cutoff) map.set(item.url, item);
+            }
             for (const c of cloudItems) {
-              if (!map.has(c.url)) {
+              if (!map.has(c.url) && c.timestamp >= cutoff) {
                 map.set(c.url, {
                   id: c.id,
                   title: c.title,
@@ -151,7 +205,7 @@ export default function App() {
                 });
               }
             }
-            return Array.from(map.values()).sort((a, b) => b.timestamp - a.timestamp).slice(0, 50);
+            return Array.from(map.values()).sort((a, b) => b.timestamp - a.timestamp).slice(0, 30);
           });
         }
       } catch (e) {
@@ -178,7 +232,19 @@ export default function App() {
     return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
   };
 
-  // Handle single resolve (Tier 1: Server /api/resolve, Tier 2: Client-side direct extractor for Vercel)
+  // Format relative time
+  const formatTimeAgo = (timestamp: number) => {
+    const diff = Date.now() - timestamp;
+    const mins = Math.floor(diff / 60000);
+    if (mins < 1) return 'Agora mesmo';
+    if (mins < 60) return `Há ${mins} min`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `Há ${hours} h`;
+    const days = Math.floor(hours / 24);
+    return `Há ${days} dias`;
+  };
+
+  // Handle single resolve (Server /api/resolve with client fallback)
   const handleResolve = async (targetUrl?: string) => {
     const rawUrl = targetUrl || urlInput;
     if (!rawUrl.trim()) {
@@ -205,7 +271,6 @@ export default function App() {
       });
 
       const contentType = res.headers.get('content-type') || '';
-      // Guard against HTML pages on Vercel SPA (which throw SyntaxError on res.json())
       if (res.ok && contentType.includes('application/json')) {
         const data = await res.json();
         if (data && data.success && data.media) {
@@ -213,10 +278,10 @@ export default function App() {
         }
       }
     } catch (apiErr) {
-      console.warn('[pornhub3.0] Backend route not available, failing over to client extractor:', apiErr);
+      console.warn('[pornhub3.0] Backend route unavailable, falling over to client resolver:', apiErr);
     }
 
-    // 2. Attempt Client-Side Direct Extractor (Primary for Vercel deployments & static hosts)
+    // 2. Client-side direct fallback
     if (!media) {
       try {
         const mode = downloadFormat === 'audio' ? 'audio' : 'auto';
@@ -235,7 +300,7 @@ export default function App() {
 
     if (!media) {
       setErrorMsg(
-        'Pedimos sinceras desculpas pelo transtorno! Não conseguimos extrair a mídia deste link no momento. Por favor, verifique se a postagem é pública e tente novamente.'
+        'Não foi possível extrair a mídia deste link no momento. Verifique se a postagem é pública e tente novamente.'
       );
       setIsLoading(false);
       return;
@@ -243,7 +308,7 @@ export default function App() {
 
     setActiveMedia(media);
 
-    // Add to history and sync with Firebase
+    // Record in history & Firebase Firestore
     const newHistoryItem: HistoryItem = {
       id: media.id || Date.now().toString(),
       title: media.title,
@@ -259,7 +324,6 @@ export default function App() {
 
     setHistory((prev) => [newHistoryItem, ...prev.filter((i) => i.url !== media.sourceUrl)].slice(0, 50));
 
-    // Asynchronously record to Firebase Firestore
     saveDownloadToFirestore({
       id: newHistoryItem.id,
       title: newHistoryItem.title,
@@ -276,11 +340,12 @@ export default function App() {
     setIsLoading(false);
   };
 
-  // High-performance robust download with multi-tier fallback (Blob fetch + direct browser anchor)
+  // High-performance robust download with multi-tier fallback
   const triggerDownload = async (downloadUrl: string, filename: string) => {
+    setActiveDownloadUrl(downloadUrl);
     const cleanFilename = filename.replace(/[^\w\s.-]/gi, '_').trim() || 'pornhub3.0_media.mp4';
-    setDownloadProgress(10);
-    setDownloadStatusText('Conectando ao stream...');
+    setDownloadProgress(15);
+    setDownloadStatusText('Conectando ao fluxo de alta velocidade...');
 
     let proxyDownloadUrl = downloadUrl;
     try {
@@ -302,11 +367,11 @@ export default function App() {
         const res = await fetch(proxyDownloadUrl);
         const contentType = res.headers.get('content-type') || '';
         if (res.ok && !contentType.includes('text/html')) {
-          setDownloadProgress(50);
-          setDownloadStatusText('Baixando dados de alta velocidade...');
+          setDownloadProgress(60);
+          setDownloadStatusText('Transferindo arquivo...');
           const blob = await res.blob();
           setDownloadProgress(95);
-          setDownloadStatusText('Salvando arquivo...');
+          setDownloadStatusText('Salvando...');
 
           const blobUrl = window.URL.createObjectURL(blob);
           const a = document.createElement('a');
@@ -319,13 +384,16 @@ export default function App() {
 
           setDownloadProgress(100);
           setDownloadStatusText('Download concluído com sucesso!');
-          setTimeout(() => setDownloadProgress(null), 1800);
+          setTimeout(() => {
+            setDownloadProgress(null);
+            setActiveDownloadUrl(null);
+          }, 1500);
           return;
         }
       }
     } catch {}
 
-    // 2. Direct browser anchor fallback (Works on Vercel SPA without serverless)
+    // 2. Direct browser anchor fallback
     setDownloadStatusText('Iniciando transferência direta...');
     const targetDirectUrl = downloadUrl.startsWith('/api/proxy')
       ? (activeMedia?.directVideoUrl || proxyDownloadUrl)
@@ -341,7 +409,10 @@ export default function App() {
     document.body.removeChild(a);
 
     setDownloadProgress(100);
-    setTimeout(() => setDownloadProgress(null), 1500);
+    setTimeout(() => {
+      setDownloadProgress(null);
+      setActiveDownloadUrl(null);
+    }, 1500);
   };
 
   // Delete from history
@@ -350,7 +421,54 @@ export default function App() {
     deleteDownloadFromFirestore(item.id);
   };
 
-  // Batch resolve (with client-side fallback for Vercel)
+  // Clear all history both locally and from Firestore
+  const handleClearAllHistory = async () => {
+    try {
+      await clearAllFirestoreDownloads();
+    } catch {}
+    setHistory([]);
+    try {
+      localStorage.removeItem('pornhub3_history');
+    } catch {}
+  };
+
+  // Clipboard paste handler (robust fallback for mobile, desktop, and restricted iframes)
+  const handlePasteClipboard = async () => {
+    let pastedText = '';
+
+    // 1. Try modern Async Clipboard API
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.readText) {
+      try {
+        pastedText = await navigator.clipboard.readText();
+      } catch (err) {
+        console.warn('Clipboard readText restricted:', err);
+      }
+    }
+
+    if (pastedText && pastedText.trim()) {
+      setUrlInput(pastedText.trim());
+      setErrorMsg(null);
+      return;
+    }
+
+    // 2. Fallback: focus and select input field
+    const el = document.getElementById('url-input-field') as HTMLInputElement | null;
+    if (el) {
+      el.focus();
+      el.select();
+    }
+
+    // 3. Prompt fallback if browser security blocks clipboard in iframe
+    try {
+      const promptText = window.prompt('Cole o link do vídeo aqui:');
+      if (promptText && promptText.trim()) {
+        setUrlInput(promptText.trim());
+        setErrorMsg(null);
+      }
+    } catch {}
+  };
+
+  // Batch download resolver
   const handleBatchResolve = async () => {
     const urls = batchInput
       .split('\n')
@@ -368,7 +486,6 @@ export default function App() {
 
     let batchSuccess = false;
 
-    // 1. Try server batch
     try {
       const res = await fetch('/api/batch', {
         method: 'POST',
@@ -385,12 +502,11 @@ export default function App() {
       }
     } catch {}
 
-    // 2. Fallback: Client-side concurrent batch resolve (for Vercel)
     if (!batchSuccess) {
       const results = await Promise.allSettled(
         urls.slice(0, 15).map(async (u) => {
           const media = await resolveClientDirect(u);
-          if (!media) throw new Error('Não foi possível extrair');
+          if (!media) throw new Error('Falha');
           return media;
         })
       );
@@ -421,87 +537,81 @@ export default function App() {
     setIsBatchLoading(false);
   };
 
-  // Clipboard paste helper
-  const handlePasteClipboard = async () => {
-    try {
-      const text = await navigator.clipboard.readText();
-      if (text) {
-        setUrlInput(text.trim());
-        handleResolve(text.trim());
-      }
-    } catch {
-      // Fallback
-    }
-  };
-
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 2000);
+  // Quick select sample
+  const handleSelectSample = (sampleUrl: string) => {
+    setUrlInput(sampleUrl);
+    setErrorMsg(null);
+    handleResolve(sampleUrl);
   };
 
   return (
-    <div className="min-h-screen bg-[#08080a] text-zinc-100 flex flex-col selection:bg-[#ff9900] selection:text-black">
-      {/* Top Navigation Bar */}
-      <header className="sticky top-0 z-50 bg-[#0e0e13]/90 backdrop-blur-md border-b border-zinc-800/80 px-4 lg:px-8 py-3">
-        <div className="max-w-6xl mx-auto flex items-center justify-between">
-          {/* pornhub3.0 Iconic Brand */}
-          <div className="flex items-center gap-3 cursor-pointer" onClick={() => setActiveTab('single')}>
-            <div className="flex items-center tracking-tight text-2xl font-black select-none">
-              <span className="text-white">pornhub</span>
-              <span className="bg-[#ff9900] text-black font-black px-2 py-0.5 rounded ml-1 text-xl shadow-[0_0_12px_rgba(255,153,0,0.5)]">
+    <div className="min-h-screen bg-[#070A12] text-[#F7F8FC] flex flex-col relative overflow-x-hidden selection:bg-[#FF9800] selection:text-black">
+      {/* Ambient background glows */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed top-0 left-1/2 -translate-x-1/2 w-full max-w-[1000px] h-[360px] opacity-70 blur-[100px] -z-10"
+        style={{
+          background: 'radial-gradient(ellipse 65% 55% at 50% 0%, rgba(52, 120, 255, 0.12), transparent 75%)'
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[800px] h-[320px] opacity-60 blur-[120px] -z-10"
+        style={{
+          background: 'radial-gradient(ellipse 60% 50% at 50% 100%, rgba(255, 152, 0, 0.05), transparent 75%)'
+        }}
+      />
+
+      {/* HEADER */}
+      <header className="sticky top-0 z-40 bg-[#070A12]/85 backdrop-blur-md border-b border-[#151A29]/60 px-5 sm:px-8 h-16 sm:h-[70px] flex items-center transition-colors">
+        <div className="w-full max-w-5xl mx-auto flex items-center justify-between">
+          {/* Brand */}
+          <div
+            onClick={() => {
+              setActiveMedia(null);
+              setErrorMsg(null);
+              setIsBatchOpen(false);
+            }}
+            className="flex items-center gap-2 cursor-pointer select-none group"
+            title="pornhub 3.0"
+          >
+            <div className="flex items-center tracking-tight text-xl sm:text-2xl font-black">
+              <span className="text-[#F7F8FC]">pornhub</span>
+              <span className="bg-[#FF9800] text-[#070A12] px-1.5 py-0.5 rounded ml-1 text-lg sm:text-xl font-black shadow-[0_0_14px_rgba(255,152,0,0.35)]">
                 3.0
               </span>
             </div>
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-zinc-800/80 text-amber-400 border border-amber-500/20">
-              <Zap className="w-3 h-3 fill-amber-400 text-amber-400" />
-              Ultra Fast Engine
+            <span className="hidden sm:inline-flex items-center text-[10px] uppercase font-mono tracking-wider px-2 py-0.5 rounded-full bg-[#101522] text-[#9AA4B8] border border-[#1F273D]">
+              Fast Multimedia
             </span>
-            {firebaseActive && (
-              <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-950/60 text-emerald-400 border border-emerald-800/40">
-                <Cloud className="w-3 h-3" />
-                Firebase Conectado
-              </span>
-            )}
           </div>
 
-          {/* Navigation Controls */}
+          {/* Right Controls */}
           <div className="flex items-center gap-2">
+            {/* Batch mode toggle */}
             <button
-              onClick={() => setActiveTab('single')}
-              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
-                activeTab === 'single'
-                  ? 'bg-[#ff9900] text-black font-bold shadow-md shadow-[#ff9900]/20'
-                  : 'text-zinc-400 hover:text-white hover:bg-zinc-800/60'
+              onClick={() => setIsBatchOpen((v) => !v)}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all ${
+                isBatchOpen
+                  ? 'bg-[#151A29] text-[#FF9800] border border-[#FF9800]/30'
+                  : 'text-[#9AA4B8] hover:text-[#F7F8FC] hover:bg-[#101522]'
               }`}
-            >
-              Baixador
-            </button>
-
-            <button
-              onClick={() => setActiveTab('batch')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
-                activeTab === 'batch'
-                  ? 'bg-[#ff9900] text-black font-bold shadow-md shadow-[#ff9900]/20'
-                  : 'text-zinc-400 hover:text-white hover:bg-zinc-800/60'
-              }`}
+              title="Baixar em lote (múltiplas URLs)"
             >
               <Layers className="w-4 h-4" />
-              <span className="hidden xs:inline">Em Lote</span>
+              <span className="hidden sm:inline">Em Lote</span>
             </button>
 
+            {/* History button */}
             <button
-              onClick={() => setActiveTab('history')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
-                activeTab === 'history'
-                  ? 'bg-[#ff9900] text-black font-bold shadow-md shadow-[#ff9900]/20'
-                  : 'text-zinc-400 hover:text-white hover:bg-zinc-800/60'
-              }`}
+              onClick={() => setIsHistoryOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium text-[#9AA4B8] hover:text-[#F7F8FC] hover:bg-[#101522] transition-colors relative"
+              title="Abrir histórico de downloads"
             >
               <History className="w-4 h-4" />
-              <span className="hidden xs:inline">Histórico</span>
+              <span className="hidden sm:inline">Histórico</span>
               {history.length > 0 && (
-                <span className="ml-1 px-1.5 py-0.2 bg-zinc-800 text-amber-400 text-xs rounded-full border border-zinc-700">
+                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold bg-[#151A29] text-[#FF9800] border border-[#1F273D] rounded-full">
                   {history.length}
                 </span>
               )}
@@ -510,560 +620,589 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content Area */}
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-8 flex flex-col items-center">
-        {/* SINGLE DOWNLOADER TAB */}
-        {activeTab === 'single' && (
-          <div className="w-full flex flex-col items-center space-y-6">
-            {/* Header Hero */}
-            <div className="text-center max-w-2xl space-y-2 pt-2 pb-1">
-              <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white flex items-center justify-center gap-2">
-                Download Multimídia Sem Limites
-              </h1>
-              <p className="text-sm sm:text-base text-zinc-400">
-                Baixe vídeos e áudios em Full HD (1080p, 720p, MP3) instantaneamente. Sem login, sem anúncios, 100% gratuito.
-              </p>
+      {/* MAIN CONTAINER */}
+      <main className="flex-1 w-full max-w-4xl mx-auto px-5 sm:px-6 pt-8 pb-16 flex flex-col items-center">
+        {/* BATCH DOWNLOAD MODAL / DRAWER IF OPEN */}
+        {isBatchOpen ? (
+          <div className="w-full max-w-2xl bg-[#101522] border border-[#1F273D] rounded-2xl p-6 sm:p-7 shadow-2xl animate-entrance space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-[#1F273D]">
+              <div className="flex items-center gap-2">
+                <Layers className="w-5 h-5 text-[#FF9800]" />
+                <h2 className="text-lg font-bold text-[#F7F8FC]">Download em Lote</h2>
+              </div>
+              <button
+                onClick={() => setIsBatchOpen(false)}
+                className="p-1.5 text-[#9AA4B8] hover:text-white rounded-lg hover:bg-[#151A29]"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            {/* Input Bar & Controls */}
-            <div className="w-full max-w-3xl bg-[#121218] p-3 sm:p-4 rounded-2xl border border-zinc-800/90 shadow-2xl shadow-black/80 space-y-3">
-              <div className="flex flex-col sm:flex-row gap-2">
-                <div className="relative flex-1">
-                  <input
-                    type="url"
-                    value={urlInput}
-                    onChange={(e) => setUrlInput(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && handleResolve()}
-                    placeholder="Cole o link do vídeo aqui (Pornhub, TikTok, YouTube, X, Instagram...)"
-                    className="w-full bg-[#181822] text-white placeholder-zinc-500 px-4 py-3.5 pr-20 rounded-xl border border-zinc-700/60 focus:border-[#ff9900] focus:ring-1 focus:ring-[#ff9900] outline-none transition-all text-sm sm:text-base"
-                  />
-                  <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
-                    {urlInput && (
-                      <button
-                        onClick={() => setUrlInput('')}
-                        className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-700/50"
-                        title="Limpar campo"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    )}
-                    <button
-                      onClick={handlePasteClipboard}
-                      className="px-2 py-1 text-xs font-semibold bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-amber-400 rounded-lg border border-zinc-700 transition-colors"
-                      title="Colar da área de transferência"
-                    >
-                      Colar
-                    </button>
-                  </div>
-                </div>
+            <p className="text-xs sm:text-sm text-[#9AA4B8]">
+              Cole uma lista de links (um por linha, até 15 URLs simultâneas):
+            </p>
 
-                {/* Primary Download Button */}
-                <button
-                  onClick={() => handleResolve()}
-                  disabled={isLoading}
-                  className="bg-[#ff9900] hover:bg-[#ffa726] text-black font-extrabold px-6 py-3.5 rounded-xl flex items-center justify-center gap-2 transition-all shadow-lg shadow-[#ff9900]/25 disabled:opacity-50 disabled:cursor-not-allowed hover:scale-[1.02] active:scale-[0.98]"
-                >
-                  {isLoading ? (
-                    <>
-                      <RefreshCw className="w-5 h-5 animate-spin" />
-                      <span>Processando...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Download className="w-5 h-5 stroke-[2.5]" />
-                      <span>BAIXAR</span>
-                    </>
-                  )}
-                </button>
-              </div>
+            <textarea
+              rows={4}
+              value={batchInput}
+              onChange={(e) => setBatchInput(e.target.value)}
+              placeholder="https://www.tiktok.com/...&#10;https://www.pornhub.com/...&#10;https://www.youtube.com/..."
+              className="w-full bg-[#070A12] text-sm text-[#F7F8FC] placeholder-[#5A657D] p-3.5 rounded-xl border border-[#1F273D] focus:border-[#3478FF] outline-none font-mono resize-none transition-colors"
+            />
 
-              {/* Format Switcher */}
-              <div className="flex items-center justify-between pt-1 border-t border-zinc-800/60 text-xs text-zinc-400">
-                <div className="flex items-center gap-3">
-                  <span className="font-medium text-zinc-400">Formato:</span>
-                  <div className="flex items-center bg-[#181822] p-1 rounded-lg border border-zinc-700/60">
-                    <button
-                      onClick={() => setDownloadFormat('video')}
-                      className={`flex items-center gap-1 px-3 py-1 rounded-md transition-all ${
-                        downloadFormat === 'video'
-                          ? 'bg-[#ff9900] text-black font-bold shadow'
-                          : 'text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      <Film className="w-3.5 h-3.5" />
-                      Vídeo (MP4)
-                    </button>
-                    <button
-                      onClick={() => setDownloadFormat('audio')}
-                      className={`flex items-center gap-1 px-3 py-1 rounded-md transition-all ${
-                        downloadFormat === 'audio'
-                          ? 'bg-[#ff9900] text-black font-bold shadow'
-                          : 'text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      <Music className="w-3.5 h-3.5" />
-                      Áudio (MP3)
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  {firebaseActive && (
-                    <span className="hidden sm:flex items-center gap-1 text-zinc-400">
-                      <Cloud className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Firestore Sync Ativo</span>
-                    </span>
-                  )}
-                  <div className="hidden sm:flex items-center gap-1 text-emerald-400">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Sem login obrigatório</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Error Message */}
-            {errorMsg && (
-              <div className="w-full max-w-3xl bg-red-950/40 border border-red-800/70 text-red-200 px-4 py-3 rounded-xl flex items-center justify-between gap-3 text-sm">
-                <div className="flex items-center gap-2">
-                  <AlertCircle className="w-5 h-5 text-red-400 shrink-0" />
-                  <span>{errorMsg}</span>
-                </div>
-                <button onClick={() => setErrorMsg(null)} className="text-red-400 hover:text-white">
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            )}
-
-            {/* Platform Quick-Test Chips */}
-            <div className="w-full max-w-3xl flex flex-wrap items-center justify-center gap-2 pt-1">
-              <span className="text-xs text-zinc-500 font-medium">Testar com 1 clique:</span>
-              {POPULAR_PLATFORMS.map((p) => (
-                <button
-                  key={p.name}
-                  onClick={() => {
-                    setUrlInput(p.sample);
-                    handleResolve(p.sample);
-                  }}
-                  className="px-2.5 py-1 rounded-lg text-xs bg-[#14141c] hover:bg-zinc-800 text-zinc-300 hover:text-amber-400 border border-zinc-800/90 transition-all flex items-center gap-1.5"
-                >
-                  <span className={`w-2 h-2 rounded-full bg-gradient-to-r ${p.color}`} />
-                  {p.name}
-                </button>
-              ))}
-            </div>
-
-            {/* RESOLVED MEDIA CARD */}
-            {activeMedia && (
-              <div className="w-full max-w-3xl bg-[#121218] border border-amber-500/30 rounded-2xl p-4 sm:p-6 shadow-2xl shadow-black space-y-5 animate-in fade-in duration-300">
-                {/* Media Header & Tag */}
-                <div className="flex items-start justify-between gap-4">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded text-xs font-black bg-[#ff9900] text-black">
-                        {activeMedia.platformLabel.toUpperCase()}
-                      </span>
-                      {activeMedia.duration > 0 && (
-                        <span className="text-xs text-zinc-400 font-medium">
-                          ⏱ {formatDuration(activeMedia.duration)}
-                        </span>
-                      )}
-                      {activeMedia.views && (
-                        <span className="text-xs text-zinc-400 font-medium">
-                          👁 {activeMedia.views}
-                        </span>
-                      )}
-                    </div>
-                    <h2 className="text-lg sm:text-xl font-bold text-white line-clamp-2 leading-snug">
-                      {activeMedia.title}
-                    </h2>
-                    <p className="text-xs text-zinc-400">
-                      Canal / Autor: <span className="text-zinc-200 font-semibold">{activeMedia.author}</span>
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => copyToClipboard(activeMedia.sourceUrl)}
-                      className="p-2 rounded-lg bg-zinc-800/80 hover:bg-zinc-700 text-zinc-300 hover:text-white transition-colors"
-                      title="Copiar link original"
-                    >
-                      {copiedLink ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-                    </button>
-                    <a
-                      href={activeMedia.directVideoUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="p-2 rounded-lg bg-zinc-800/80 hover:bg-zinc-700 text-zinc-300 hover:text-white transition-colors"
-                      title="Abrir URL direta da mídia"
-                    >
-                      <ExternalLink className="w-4 h-4" />
-                    </a>
-                  </div>
-                </div>
-
-                {/* Video Player Preview: Embedded YouTube Player for YouTube, HTML5 video for direct/other platforms */}
-                <div className="relative rounded-xl overflow-hidden bg-black aspect-video border border-zinc-800 group shadow-inner">
-                  {activeMedia.platform === 'youtube' && activeMedia.youtubeId ? (
-                    <iframe
-                      src={`https://www.youtube-nocookie.com/embed/${activeMedia.youtubeId}?autoplay=0&rel=0&modestbranding=1`}
-                      title={activeMedia.title}
-                      className="w-full h-full border-0"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                      allowFullScreen
-                    />
-                  ) : (
-                    <video
-                      ref={videoRef}
-                      src={activeMedia.proxyVideoUrl || activeMedia.directVideoUrl}
-                      poster={activeMedia.thumbnail}
-                      controls
-                      playsInline
-                      className="w-full h-full object-contain"
-                      onPlay={() => setIsPlaying(true)}
-                      onPause={() => setIsPlaying(false)}
-                    />
-                  )}
-                </div>
-
-                {/* Download Progress Bar if downloading */}
-                {downloadProgress !== null && (
-                  <div className="w-full space-y-2 bg-zinc-900 p-3.5 rounded-xl border border-amber-500/40">
-                    <div className="flex justify-between text-xs text-amber-400 font-semibold">
-                      <span>{downloadStatusText || 'Transferindo arquivo...'}</span>
-                      <span>{downloadProgress}%</span>
-                    </div>
-                    <div className="w-full h-2.5 bg-zinc-800 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-gradient-to-r from-amber-500 to-[#ff9900] transition-all duration-200"
-                        style={{ width: `${downloadProgress}%` }}
-                      />
-                    </div>
-                  </div>
+            <div className="flex items-center justify-between pt-1">
+              <span className="text-xs text-[#5A657D]">
+                Formatos serão convertidos conforme disponibilidade
+              </span>
+              <button
+                onClick={handleBatchResolve}
+                disabled={isBatchLoading || !batchInput.trim()}
+                className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold bg-gradient-to-r from-[#FFB21A] to-[#FF8500] text-[#070A12] shadow-md hover:brightness-105 active:scale-95 disabled:opacity-50 transition-all"
+              >
+                {isBatchLoading ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    Processando...
+                  </>
+                ) : (
+                  <>
+                    <Download className="w-4 h-4" />
+                    Baixar Lote
+                  </>
                 )}
-
-                {/* Quality & Format Download Options */}
-                <div className="space-y-3 pt-2 border-t border-zinc-800">
-                  <h3 className="text-sm font-semibold text-zinc-300 flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <Download className="w-4 h-4 text-[#ff9900]" />
-                      Opções de Download Disponíveis:
-                    </span>
-                    <span className="text-xs text-emerald-400 font-normal">
-                      ✓ Download Direto Ativo
-                    </span>
-                  </h3>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {/* Primary direct video */}
-                    <button
-                      onClick={() =>
-                        triggerDownload(
-                          activeMedia.proxyVideoUrl || activeMedia.directVideoUrl,
-                          `${activeMedia.title}.mp4`
-                        )
-                      }
-                      className="flex items-center justify-between p-3.5 rounded-xl bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-black font-extrabold transition-all shadow-md shadow-amber-500/20 hover:scale-[1.01]"
-                    >
-                      <div className="flex items-center gap-2">
-                        <Film className="w-4 h-4 stroke-[2.5]" />
-                        <span>Download MP4 (Melhor Qualidade)</span>
-                      </div>
-                      <span className="text-xs bg-black/20 px-2 py-0.5 rounded text-black font-black">
-                        HD MP4
-                      </span>
-                    </button>
-
-                    {/* Audio MP3 download */}
-                    <button
-                      onClick={() =>
-                        triggerDownload(
-                          activeMedia.proxyAudioUrl || activeMedia.directVideoUrl,
-                          `${activeMedia.title}.mp3`
-                        )
-                      }
-                      className="flex items-center justify-between p-3.5 rounded-xl bg-[#1c1c28] hover:bg-[#252536] text-white font-bold transition-all border border-zinc-700/80 hover:scale-[1.01]"
-                    >
-                      <div className="flex items-center gap-2">
-                        <Music className="w-4 h-4 text-amber-400" />
-                        <span>Download Áudio MP3 (320kbps)</span>
-                      </div>
-                      <span className="text-xs bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded font-bold">
-                        MP3
-                      </span>
-                    </button>
-
-                    {/* Additional available qualities */}
-                    {activeMedia.qualities &&
-                      activeMedia.qualities.slice(0, 4).map((q, idx) => (
-                        <button
-                          key={idx}
-                          onClick={() =>
-                            triggerDownload(
-                              q.proxyUrl || q.url,
-                              `${activeMedia.title}_${q.quality}.mp4`
-                            )
-                          }
-                          className="flex items-center justify-between p-3 rounded-xl bg-[#161622] hover:bg-zinc-800 text-zinc-200 font-semibold transition-all border border-zinc-700/50 text-sm"
-                        >
-                          <div className="flex items-center gap-2">
-                            <Download className="w-3.5 h-3.5 text-amber-400" />
-                            <span>{q.label}</span>
-                          </div>
-                          {q.size && (
-                            <span className="text-xs text-zinc-400 font-mono">
-                              {q.size}
-                            </span>
-                          )}
-                        </button>
-                      ))}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* BATCH DOWNLOAD TAB */}
-        {activeTab === 'batch' && (
-          <div className="w-full max-w-3xl space-y-6">
-            <div className="text-center space-y-2">
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-white flex items-center justify-center gap-2">
-                <Layers className="w-7 h-7 text-[#ff9900]" />
-                Download em Lote (Batch)
-              </h2>
-              <p className="text-sm text-zinc-400">
-                Cole vários links (um por linha). O pornhub3.0 processará todos simultaneamente para download rápido.
-              </p>
+              </button>
             </div>
 
-            <div className="bg-[#121218] p-4 sm:p-6 rounded-2xl border border-zinc-800 space-y-4">
-              <textarea
-                rows={6}
-                value={batchInput}
-                onChange={(e) => setBatchInput(e.target.value)}
-                placeholder="https://www.pornhub.com/view_video.php?viewkey=...&#10;https://www.tiktok.com/@...&#10;https://www.youtube.com/watch?v=...&#10;https://x.com/..."
-                className="w-full bg-[#181822] text-white placeholder-zinc-500 p-4 rounded-xl border border-zinc-700/60 focus:border-[#ff9900] outline-none font-mono text-sm leading-relaxed"
-              />
-
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-zinc-400">
-                  {batchInput.split('\n').filter((l) => l.trim()).length} links inseridos (máx. 15 por vez)
-                </span>
-                <button
-                  onClick={handleBatchResolve}
-                  disabled={isBatchLoading}
-                  className="bg-[#ff9900] hover:bg-[#ffa726] text-black font-extrabold px-6 py-2.5 rounded-xl flex items-center gap-2 transition-all shadow-md shadow-[#ff9900]/20 disabled:opacity-50"
-                >
-                  {isBatchLoading ? (
-                    <>
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                      <span>Processando Lote...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Download className="w-4 h-4 stroke-[2.5]" />
-                      <span>Processar Links</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {/* Batch Results List */}
+            {/* Batch results list */}
             {batchResults.length > 0 && (
-              <div className="space-y-3">
-                <h3 className="text-base font-bold text-white flex items-center gap-2">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                  Resultados do Lote ({batchResults.filter((r) => r.success).length}/{batchResults.length})
-                </h3>
-
-                <div className="space-y-2">
-                  {batchResults.map((item, index) => (
-                    <div
-                      key={index}
-                      className="bg-[#121218] border border-zinc-800 p-3 rounded-xl flex items-center justify-between gap-3 text-sm"
-                    >
-                      <div className="flex items-center gap-3 overflow-hidden">
-                        {item.media?.thumbnail ? (
-                          <img
-                            src={item.media.thumbnail}
-                            alt=""
-                            className="w-16 h-10 object-cover rounded bg-black shrink-0"
-                          />
-                        ) : (
-                          <div className="w-16 h-10 bg-zinc-800 rounded flex items-center justify-center shrink-0">
-                            <Film className="w-5 h-5 text-zinc-500" />
-                          </div>
-                        )}
-                        <div className="truncate">
-                          <p className="font-bold text-white truncate">
-                            {item.media?.title || item.url}
-                          </p>
-                          <p className="text-xs text-zinc-400">
-                            {item.media?.platformLabel || 'Vídeo'}
-                          </p>
-                        </div>
-                      </div>
-
-                      {item.success && item.media ? (
-                        <button
-                          onClick={() =>
-                            triggerDownload(
-                              item.media!.proxyVideoUrl || item.media!.directVideoUrl,
-                              `${item.media!.title}.mp4`
-                            )
-                          }
-                          className="px-3 py-1.5 bg-[#ff9900] hover:bg-[#ffa726] text-black font-bold text-xs rounded-lg shrink-0 flex items-center gap-1.5 shadow"
-                        >
-                          <Download className="w-3.5 h-3.5 stroke-[2.5]" />
-                          Baixar MP4
-                        </button>
-                      ) : (
-                        <span className="text-xs text-red-400 font-medium px-2 py-1 bg-red-950/40 rounded">
-                          Falha
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* HISTORY TAB */}
-        {activeTab === 'history' && (
-          <div className="w-full max-w-3xl space-y-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-2xl font-extrabold text-white flex items-center gap-2">
-                  <History className="w-6 h-6 text-[#ff9900]" />
-                  Histórico de Downloads
-                </h2>
-                <p className="text-xs text-zinc-400 flex items-center gap-1.5 mt-0.5">
-                  <span>Salvo localmente e sincronizado na Nuvem</span>
-                  {firebaseActive && (
-                    <span className="text-emerald-400 font-medium flex items-center gap-0.5">
-                      <Cloud className="w-3 h-3 inline" />
-                      (Firestore Ativo)
-                    </span>
-                  )}
-                </p>
-              </div>
-
-              {history.length > 0 && (
-                <button
-                  onClick={() => {
-                    setHistory([]);
-                    localStorage.removeItem('pornhub3_history');
-                  }}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-950/40 hover:bg-red-900/60 text-red-300 border border-red-800/60 flex items-center gap-1.5 transition-colors"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Limpar Histórico
-                </button>
-              )}
-            </div>
-
-            {history.length === 0 ? (
-              <div className="bg-[#121218] border border-zinc-800 rounded-2xl p-12 text-center space-y-3">
-                <History className="w-12 h-12 text-zinc-600 mx-auto stroke-1" />
-                <h3 className="text-base font-semibold text-zinc-300">
-                  Nenhum download recente ainda
-                </h3>
-                <p className="text-xs text-zinc-500 max-w-sm mx-auto">
-                  Os vídeos e áudios que você baixar aparecerão aqui para fácil acesso posterior.
-                </p>
-                <button
-                  onClick={() => setActiveTab('single')}
-                  className="px-4 py-2 bg-[#ff9900] text-black font-bold text-xs rounded-xl hover:bg-[#ffa726] transition-colors inline-flex items-center gap-1.5"
-                >
-                  Ir para o Baixador
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {history.map((item) => (
+              <div className="pt-3 border-t border-[#1F273D] space-y-2 max-h-60 overflow-y-auto">
+                {batchResults.map((item, idx) => (
                   <div
-                    key={item.id}
-                    className="bg-[#121218] border border-zinc-800/90 hover:border-zinc-700 p-3 rounded-xl flex items-center justify-between gap-3 transition-colors"
+                    key={idx}
+                    className="flex items-center justify-between p-3 rounded-xl bg-[#070A12] border border-[#1F273D] text-xs"
                   >
-                    <div className="flex items-center gap-3 overflow-hidden">
-                      {item.thumbnail ? (
-                        <img
-                          src={item.thumbnail}
-                          alt=""
-                          className="w-16 h-12 object-cover rounded-lg bg-black shrink-0"
-                        />
-                      ) : (
-                        <div className="w-16 h-12 bg-zinc-800 rounded-lg flex items-center justify-center shrink-0">
-                          <Film className="w-5 h-5 text-zinc-500" />
-                        </div>
-                      )}
-                      <div className="truncate">
-                        <h4 className="font-bold text-white text-sm truncate">
-                          {item.title}
-                        </h4>
-                        <div className="flex items-center gap-2 text-xs text-zinc-400">
-                          <span className="text-[#ff9900] font-semibold">{item.platformLabel}</span>
-                          <span>•</span>
-                          <span>{new Date(item.timestamp).toLocaleDateString()}</span>
-                        </div>
-                      </div>
+                    <div className="truncate flex-1 pr-3">
+                      <p className="font-medium text-[#F7F8FC] truncate">{item.media?.title || item.url}</p>
+                      <p className="text-[#9AA4B8] truncate">{item.url}</p>
                     </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
+                    {item.success && item.media ? (
                       <button
-                        onClick={() => {
-                          setUrlInput(item.url);
-                          setActiveTab('single');
-                          handleResolve(item.url);
-                        }}
-                        className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold rounded-lg transition-colors"
+                        onClick={() => triggerDownload(item.media!.directVideoUrl, `${item.media!.title}.mp4`)}
+                        className="px-3 py-1.5 bg-[#FF9800] text-[#070A12] font-bold rounded-lg hover:brightness-110 flex items-center gap-1 shrink-0"
                       >
-                        Reabrir
+                        <Download className="w-3.5 h-3.5" />
+                        Baixar
                       </button>
-                      <button
-                        onClick={() => triggerDownload(item.downloadUrl, `${item.title}.mp4`)}
-                        className="p-1.5 bg-[#ff9900] hover:bg-[#ffa726] text-black rounded-lg transition-colors"
-                        title="Baixar novamente"
-                      >
-                        <Download className="w-4 h-4 stroke-[2.5]" />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteHistoryItem(item)}
-                        className="p-1.5 text-zinc-500 hover:text-red-400 rounded-lg transition-colors"
-                        title="Remover do histórico"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
+                    ) : (
+                      <span className="text-rose-400 font-medium shrink-0">Indisponível</span>
+                    )}
                   </div>
                 ))}
               </div>
             )}
           </div>
+        ) : (
+          /* PRIMARY CORE FLOW */
+          <div className="w-full flex flex-col items-center animate-entrance">
+            {/* 1. VISUAL IDENTITY ELEMENT (Elemento visual de destaque) */}
+            <div className="mb-6 flex justify-center">
+              <div className="relative w-20 h-20 sm:w-24 sm:h-24 flex items-center justify-center rounded-3xl bg-[#101522] border border-[#1F273D] shadow-[0_0_35px_rgba(52,120,255,0.14)] group">
+                {/* Sleek subtle orange arc on top right representing speed & motion */}
+                <svg
+                  className="absolute -top-1 -right-1 w-10 h-10 pointer-events-none text-[#FF9800]/80"
+                  viewBox="0 0 40 40"
+                  fill="none"
+                >
+                  <path
+                    d="M 5 2 C 22 2 38 18 38 35"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                  />
+                </svg>
+
+                {/* Inner ambient glow */}
+                <div className="absolute inset-0 rounded-3xl bg-radial from-[#3478FF]/10 to-transparent pointer-events-none" />
+
+                {/* Central Play/Stream Graphic */}
+                <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#151A29] border border-[#3478FF]/30 flex items-center justify-center text-[#3478FF] shadow-[0_0_15px_rgba(52,120,255,0.25)]">
+                  <Play className="w-5 h-5 sm:w-6 sm:h-6 fill-[#3478FF] translate-x-0.5" />
+                </div>
+              </div>
+            </div>
+
+            {/* 2. MAIN TITLE */}
+            <h1 className="text-3xl sm:text-4xl md:text-5xl font-black tracking-tight text-center text-[#F7F8FC] max-w-2xl leading-tight">
+              Baixe Multimídia{' '}
+              <span className="bg-gradient-to-r from-[#FFB31A] to-[#FF8500] bg-clip-text text-transparent">
+                Sem Limites
+              </span>
+            </h1>
+
+            {/* 3. SHORT SUPPORTING DESCRIPTION */}
+            <p className="mt-3 text-center text-sm sm:text-base text-[#9AA4B8] max-w-md">
+              Baixe vídeos e áudios em alta qualidade, sem complicação.
+            </p>
+
+            {/* FORM CONTAINER */}
+            <div className="mt-8 w-full max-w-xl flex flex-col space-y-3.5">
+              {/* 4. LINK INPUT FIELD */}
+              <div className="relative group">
+                <div className="flex items-center h-14 sm:h-16 px-4 sm:px-5 rounded-2xl bg-[#101522] border border-[#1F273D] focus-within:border-[#3478FF] focus-within:ring-2 focus-within:ring-[#3478FF]/20 transition-all duration-200">
+                  {/* Link icon */}
+                  <Link2
+                    className={`w-5 h-5 shrink-0 transition-colors mr-3 ${
+                      urlInput.trim() ? 'text-[#3478FF]' : 'text-[#9AA4B8]'
+                    }`}
+                  />
+
+                  {/* Input */}
+                  <input
+                    id="url-input-field"
+                    type="url"
+                    value={urlInput}
+                    onChange={(e) => {
+                      setUrlInput(e.target.value);
+                      if (errorMsg) setErrorMsg(null);
+                    }}
+                    onKeyDown={(e) => e.key === 'Enter' && handleResolve()}
+                    placeholder="Cole o link do vídeo aqui..."
+                    className="w-full bg-transparent text-[#F7F8FC] placeholder-[#5A657D] text-sm sm:text-base outline-none tracking-normal truncate"
+                  />
+
+                  {/* Right side actions */}
+                  <div className="flex items-center gap-1.5 ml-2 shrink-0">
+                    {urlInput && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUrlInput('');
+                          setErrorMsg(null);
+                        }}
+                        className="p-1.5 text-[#5A657D] hover:text-[#F7F8FC] transition-colors rounded-lg hover:bg-[#151A29]"
+                        title="Limpar campo"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={handlePasteClipboard}
+                      className="px-3 sm:px-3.5 py-1.5 sm:py-2 text-xs sm:text-sm font-medium rounded-xl bg-[#151A29] hover:bg-[#1B2236] text-[#F7F8FC] border border-[#222B42] active:scale-95 transition-all flex items-center gap-1.5"
+                      title="Colar da área de transferência"
+                    >
+                      <Clipboard className="w-3.5 h-3.5 text-[#9AA4B8]" />
+                      Colar
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Inline error feedback if present */}
+              {errorMsg && (
+                <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-950/40 border border-rose-900/50 text-rose-300 text-xs sm:text-sm animate-entrance">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
+
+              {/* 5. MAIN SUBMIT LINK BUTTON (Passo 1: Enviar Link) */}
+              <button
+                type="button"
+                onClick={() => handleResolve()}
+                disabled={isLoading}
+                className="w-full h-14 sm:h-16 rounded-2xl font-black text-base sm:text-lg text-[#070A12] bg-gradient-to-r from-[#FFB21A] to-[#FF8500] shadow-[0_8px_24px_rgba(255,140,0,0.25)] hover:shadow-[0_10px_32px_rgba(255,140,0,0.36)] active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed transition-all duration-150 flex items-center justify-center gap-2.5 select-none"
+              >
+                {isLoading ? (
+                  <>
+                    <RefreshCw className="w-5 h-5 animate-spin text-[#070A12]" />
+                    <span>Analisando Link...</span>
+                  </>
+                ) : (
+                  <>
+                    <ArrowRight className="w-5 h-5 sm:w-6 sm:h-6 text-[#070A12] stroke-[2.8]" />
+                    <span>Enviar Link</span>
+                  </>
+                )}
+              </button>
+
+              {/* 6. FORMAT SELECTOR */}
+              <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-4">
+                <span className="text-xs font-medium text-[#9AA4B8] uppercase tracking-wider select-none">
+                  Formato preferido:
+                </span>
+
+                <div className="inline-flex p-1 rounded-2xl bg-[#101522] border border-[#1F273D] w-full sm:w-auto">
+                  <button
+                    type="button"
+                    onClick={() => setDownloadFormat('video')}
+                    className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-150 ${
+                      downloadFormat === 'video'
+                        ? 'bg-[#FF9800] text-[#070A12] shadow-sm'
+                        : 'text-[#9AA4B8] hover:text-[#F7F8FC] hover:bg-[#151A29]'
+                    }`}
+                  >
+                    <Film className="w-4 h-4" />
+                    <span>Vídeo (MP4)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDownloadFormat('audio')}
+                    className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-150 ${
+                      downloadFormat === 'audio'
+                        ? 'bg-[#FF9800] text-[#070A12] shadow-sm'
+                        : 'text-[#9AA4B8] hover:text-[#F7F8FC] hover:bg-[#151A29]'
+                    }`}
+                  >
+                    <Music className="w-4 h-4" />
+                    <span>Áudio (MP3)</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Active Download Progress Indicator */}
+              {downloadProgress !== null && (
+                <div className="p-4 rounded-2xl bg-[#101522] border border-[#3478FF]/40 space-y-2 animate-entrance">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-[#3478FF] font-medium">{downloadStatusText}</span>
+                    <span className="text-[#F7F8FC] font-mono font-bold">{downloadProgress}%</span>
+                  </div>
+                  <div className="w-full h-1.5 bg-[#151A29] rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-[#3478FF] to-[#FF9800] transition-all duration-300"
+                      style={{ width: `${downloadProgress}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* EXTRACTED MEDIA RESULT (Passo 2: Resultado e Download) */}
+            {activeMedia && (
+              <div className="mt-8 w-full max-w-xl bg-[#101522] border border-[#1F273D] rounded-2xl overflow-hidden shadow-2xl animate-entrance">
+                {/* Media Preview Player or Thumbnail */}
+                <div className="relative aspect-video bg-black flex items-center justify-center overflow-hidden">
+                  {isPlaying ? (
+                    activeMedia.embedUrl ? (
+                      <iframe
+                        src={`${activeMedia.embedUrl}?autoplay=1`}
+                        title={activeMedia.title}
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowFullScreen
+                        className="w-full h-full border-0"
+                      />
+                    ) : (
+                      <video
+                        ref={videoRef}
+                        src={activeMedia.proxyVideoUrl || activeMedia.directVideoUrl}
+                        controls
+                        autoPlay
+                        muted={isMuted}
+                        className="w-full h-full object-contain"
+                        onEnded={() => setIsPlaying(false)}
+                      />
+                    )
+                  ) : (
+                    <>
+                      {activeMedia.thumbnail ? (
+                        <img
+                          src={activeMedia.thumbnail}
+                          alt={activeMedia.title}
+                          className="w-full h-full object-cover opacity-85"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center bg-[#070A12] text-[#5A657D]">
+                          <FileVideo className="w-16 h-16" />
+                        </div>
+                      )}
+
+                      {/* Play Button Overlay */}
+                      <button
+                        onClick={() => setIsPlaying(true)}
+                        className="absolute inset-0 m-auto w-14 h-14 rounded-full bg-[#FF9800] text-[#070A12] flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 transition-transform"
+                        title="Pré-visualizar mídia"
+                      >
+                        <Play className="w-6 h-6 fill-[#070A12] translate-x-0.5" />
+                      </button>
+
+                      {/* Duration Tag */}
+                      {activeMedia.duration > 0 && (
+                        <span className="absolute bottom-3 right-3 px-2 py-1 bg-black/80 text-white text-xs font-mono rounded-md">
+                          {formatDuration(activeMedia.duration)}
+                        </span>
+                      )}
+
+                      {/* Platform Tag */}
+                      <span className="absolute top-3 left-3 px-2.5 py-1 bg-[#101522]/90 backdrop-blur-md text-[#FF9800] text-xs font-semibold rounded-md border border-[#1F273D]">
+                        {activeMedia.platformLabel}
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                {/* Media Details & Download Actions */}
+                <div className="p-5 space-y-4">
+                  <div>
+                    <h3 className="font-bold text-[#F7F8FC] text-base sm:text-lg line-clamp-2">
+                      {activeMedia.title}
+                    </h3>
+                    <p className="text-xs text-[#9AA4B8] mt-1">
+                      {activeMedia.author || activeMedia.platformLabel}
+                    </p>
+                  </div>
+
+                  {/* Available Download Qualities */}
+                  <div className="space-y-2">
+                    <span className="text-xs font-semibold text-[#9AA4B8] uppercase tracking-wider">
+                      Opções disponíveis:
+                    </span>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {/* Best MP4 / Direct */}
+                      <button
+                        onClick={() =>
+                          triggerDownload(
+                            activeMedia.proxyVideoUrl || activeMedia.directVideoUrl,
+                            `${activeMedia.title}.mp4`
+                          )
+                        }
+                        className="flex items-center justify-between px-4 py-3 rounded-xl bg-[#151A29] hover:bg-[#1C2438] border border-[#1F273D] text-xs sm:text-sm font-semibold text-[#F7F8FC] transition-colors"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Film className="w-4 h-4 text-[#FF9800]" />
+                          <span>Vídeo MP4 (Melhor)</span>
+                        </div>
+                        <Download className="w-4 h-4 text-[#9AA4B8]" />
+                      </button>
+
+                      {/* Audio MP3 */}
+                      <button
+                        onClick={() =>
+                          triggerDownload(
+                            activeMedia.proxyAudioUrl || activeMedia.audioUrl || activeMedia.directVideoUrl,
+                            `${activeMedia.title}.mp3`
+                          )
+                        }
+                        className="flex items-center justify-between px-4 py-3 rounded-xl bg-[#151A29] hover:bg-[#1C2438] border border-[#1F273D] text-xs sm:text-sm font-semibold text-[#F7F8FC] transition-colors"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Music className="w-4 h-4 text-[#3478FF]" />
+                          <span>Áudio MP3</span>
+                        </div>
+                        <Download className="w-4 h-4 text-[#9AA4B8]" />
+                      </button>
+                    </div>
+
+                    {/* Secondary qualities if available */}
+                    {activeMedia.qualities && activeMedia.qualities.length > 1 && (
+                      <div className="flex flex-wrap gap-1.5 pt-2">
+                        {activeMedia.qualities.slice(0, 4).map((q, i) => (
+                          <button
+                            key={i}
+                            onClick={() =>
+                              triggerDownload(
+                                q.proxyUrl || q.url,
+                                `${activeMedia.title}_${q.quality}.mp4`
+                              )
+                            }
+                            className="px-2.5 py-1.5 rounded-lg bg-[#070A12] border border-[#1F273D] text-xs text-[#9AA4B8] hover:text-[#F7F8FC] hover:border-[#3478FF] transition-colors flex items-center gap-1.5"
+                          >
+                            <Download className="w-3 h-3 text-[#3478FF]" />
+                            <span>{q.label || q.quality}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Reset action */}
+                  <div className="pt-2 border-t border-[#1F273D] flex justify-end">
+                    <button
+                      onClick={() => {
+                        setActiveMedia(null);
+                        setUrlInput('');
+                      }}
+                      className="text-xs text-[#9AA4B8] hover:text-[#F7F8FC] transition-colors"
+                    >
+                      Inserir outro link
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 7. COMPATIBILITY SECTION (Compatibilidade com plataformas) */}
+            <div className="mt-12 sm:mt-16 w-full max-w-xl flex flex-col items-center">
+              <span className="text-[11px] sm:text-xs font-semibold text-[#5A657D] uppercase tracking-wider text-center select-none">
+                Plataformas compatíveis
+              </span>
+
+              {/* Primary platform icon row */}
+              <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2 sm:gap-2.5">
+                {PRIMARY_PLATFORMS.map((plat) => (
+                  <button
+                    key={plat.key}
+                    onClick={() => handleSelectSample(plat.sample)}
+                    title={`Testar com link de exemplo do ${plat.name}`}
+                    className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#101522] border border-[#1F273D] hover:border-[#3478FF]/50 hover:bg-[#151A29] flex items-center justify-center text-[#9AA4B8] hover:text-[#F7F8FC] transition-all group relative active:scale-95"
+                  >
+                    <span className="text-[11px] font-mono font-bold group-hover:text-[#FF9800]">
+                      {plat.badge}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              {/* View all toggle */}
+              <button
+                type="button"
+                onClick={() => setShowAllPlatforms((v) => !v)}
+                className="mt-3 text-xs text-[#5A657D] hover:text-[#9AA4B8] transition-colors flex items-center gap-1"
+              >
+                <span>{showAllPlatforms ? 'Ocultar extras' : 'Ver todas (+8 plataformas)'}</span>
+                {showAllPlatforms ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+              </button>
+
+              {/* Extended platforms expanded */}
+              {showAllPlatforms && (
+                <div className="mt-3 flex flex-wrap justify-center gap-2 animate-entrance max-w-md">
+                  {ADDITIONAL_PLATFORMS.map((item) => (
+                    <span
+                      key={item.key}
+                      className="px-2.5 py-1 text-[11px] font-medium text-[#9AA4B8] bg-[#101522] border border-[#1F273D] rounded-lg"
+                    >
+                      {item.name}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         )}
       </main>
 
-      {/* Minimal, Clean Dark Footer */}
-      <footer className="mt-auto border-t border-zinc-800/80 bg-[#0a0a0e] py-6 px-4">
-        <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
-          <div className="flex items-center gap-2">
-            <span className="font-extrabold text-zinc-300">pornhub 3.0</span>
-            <span>—</span>
-            <span>Motor de Download Multimídia de Alta Velocidade</span>
-          </div>
+      {/* HISTORY SLIDE-OVER DRAWER */}
+      {isHistoryOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          {/* Backdrop */}
+          <div
+            onClick={() => setIsHistoryOpen(false)}
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
+          />
 
-          <div className="flex items-center gap-4">
-            <span className="text-emerald-400 font-medium">✓ Sem Autenticação Obrigatória</span>
-            <span>•</span>
-            <span className="text-zinc-400">100% Gratuito & Livre</span>
-            <span>•</span>
-            <span className="text-amber-400">🔥 Firebase Firestore Conectado</span>
+          {/* Drawer Panel */}
+          <div className="relative w-full max-w-md bg-[#101522] border-l border-[#1F273D] h-full flex flex-col shadow-2xl z-10 animate-entrance">
+            {/* Header */}
+            <div className="px-5 py-4 border-b border-[#1F273D] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <History className="w-5 h-5 text-[#FF9800]" />
+                <h3 className="font-bold text-[#F7F8FC] text-base">Histórico de Downloads</h3>
+              </div>
+              <button
+                onClick={() => setIsHistoryOpen(false)}
+                className="p-1.5 text-[#9AA4B8] hover:text-white rounded-lg hover:bg-[#151A29]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* List */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+              {history.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-center p-6 text-[#5A657D]">
+                  <History className="w-10 h-10 mb-2 opacity-50" />
+                  <p className="text-sm font-medium text-[#9AA4B8]">Nenhum download ainda</p>
+                  <p className="text-xs text-[#5A657D] mt-1">
+                    Os vídeos que você baixar aparecerão aqui para fácil acesso.
+                  </p>
+                </div>
+              ) : (
+                history.map((item) => (
+                  <div
+                    key={item.id}
+                    className="p-3 rounded-xl bg-[#070A12] border border-[#1F273D] flex items-center gap-3 group"
+                  >
+                    {item.thumbnail ? (
+                      <img
+                        src={item.thumbnail}
+                        alt=""
+                        className="w-12 h-12 rounded-lg object-cover bg-zinc-900 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-12 h-12 rounded-lg bg-[#151A29] flex items-center justify-center shrink-0 text-[#9AA4B8]">
+                        {item.format === 'audio' ? <Music className="w-5 h-5" /> : <Film className="w-5 h-5" />}
+                      </div>
+                    )}
+
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-semibold text-[#F7F8FC] truncate">{item.title}</p>
+                      <div className="flex items-center gap-2 mt-0.5 text-[11px] text-[#5A657D]">
+                        <span>{item.platformLabel}</span>
+                        <span>·</span>
+                        <span>{formatTimeAgo(item.timestamp)}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        onClick={() => triggerDownload(item.downloadUrl, `${item.title}.${item.format === 'audio' ? 'mp3' : 'mp4'}`)}
+                        className="p-2 rounded-lg text-[#9AA4B8] hover:text-[#FF9800] hover:bg-[#151A29]"
+                        title="Baixar novamente"
+                      >
+                        <Download className="w-4 h-4" />
+                      </button>
+
+                      <button
+                        onClick={() => handleDeleteHistoryItem(item)}
+                        className="p-2 rounded-lg text-[#5A657D] hover:text-rose-400 hover:bg-[#151A29]"
+                        title="Excluir do histórico"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Footer com Sistema de Limpeza Automática */}
+            <div className="p-4 border-t border-[#1F273D] bg-[#070A12]/50 flex flex-col gap-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-400 font-medium">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  Limpeza automática ativa (48h)
+                </span>
+                <span className="text-[#5A657D] text-[11px]">
+                  {history.length} {history.length === 1 ? 'item salvo' : 'itens salvos'}
+                </span>
+              </div>
+
+              {history.length > 0 && (
+                <div className="flex items-center justify-between pt-1 border-t border-[#1F273D]/60">
+                  <span className="text-[11px] text-[#5A657D]">
+                    Auto-limpa itens antigos
+                  </span>
+                  <button
+                    onClick={handleClearAllHistory}
+                    className="text-xs font-semibold text-rose-400 hover:text-rose-300 transition-colors flex items-center gap-1 hover:underline"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Limpar Banco de Dados
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
+      )}
+
+      {/* FOOTER */}
+      <footer className="w-full border-t border-[#151A29]/60 py-6 px-5 text-center">
+        <p className="text-xs sm:text-[13px] text-[#5A657D]">
+          pornhub 3.0 · Simples, rápido e prático.
+        </p>
       </footer>
     </div>
   );

@@ -83,3 +83,58 @@ export async function deleteDownloadFromFirestore(id: string): Promise<void> {
     console.warn('[pornhub3.0] Could not delete download from Firestore:', err);
   }
 }
+
+// Automatic cleanup system: removes records older than maxAgeHours or keeps maxItems records
+export async function autoCleanupFirestore(maxAgeHours: number = 48, maxItems: number = 30): Promise<number> {
+  try {
+    const colRef = collection(db, 'downloads');
+    const q = query(colRef, orderBy('timestamp', 'desc'));
+    const snap = await getDocs(q);
+
+    if (snap.empty) return 0;
+
+    const now = Date.now();
+    const cutoffTime = now - maxAgeHours * 60 * 60 * 1000;
+    let deletedCount = 0;
+
+    const deletePromises: Promise<void>[] = [];
+
+    snap.docs.forEach((docSnap, index) => {
+      const data = docSnap.data();
+      const isExpired = data.timestamp && data.timestamp < cutoffTime;
+      const isOverLimit = index >= maxItems;
+
+      if (isExpired || isOverLimit) {
+        deletePromises.push(
+          deleteDoc(docSnap.ref)
+            .then(() => {
+              deletedCount++;
+            })
+            .catch(() => {})
+        );
+      }
+    });
+
+    await Promise.all(deletePromises);
+    if (deletedCount > 0) {
+      console.log(`[pornhub3.0] Auto-cleanup: removidos ${deletedCount} registros antigos do Firestore.`);
+    }
+    return deletedCount;
+  } catch (err) {
+    console.warn('[pornhub3.0] Auto-cleanup failed or Firestore offline:', err);
+    return 0;
+  }
+}
+
+// Clear all records from Firestore database
+export async function clearAllFirestoreDownloads(): Promise<void> {
+  try {
+    const colRef = collection(db, 'downloads');
+    const snap = await getDocs(colRef);
+    const deletePromises = snap.docs.map((d) => deleteDoc(d.ref));
+    await Promise.all(deletePromises);
+    console.log('[pornhub3.0] Banco de dados Firestore limpo com sucesso.');
+  } catch (err) {
+    console.warn('[pornhub3.0] Could not clear all downloads from Firestore:', err);
+  }
+}
