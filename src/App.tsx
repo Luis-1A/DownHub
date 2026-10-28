@@ -1,30 +1,37 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   Download,
   Play,
   Pause,
-  Film,
-  Music,
-  Link2,
-  Clipboard,
-  Check,
-  Trash2,
-  History,
-  Layers,
-  ExternalLink,
-  RefreshCw,
-  AlertCircle,
-  X,
   Volume2,
   VolumeX,
-  CheckCircle2,
+  Maximize2,
+  Film,
+  Music,
+  Check,
+  Clipboard,
+  X,
+  Trash2,
+  ExternalLink,
   ChevronDown,
   ChevronUp,
-  FileVideo,
-  ArrowRight,
-  Sparkles
+  Sparkles,
+  RefreshCw,
+  Clock,
+  Layers,
+  ArrowRight
 } from 'lucide-react';
+import {
+  testFirebaseConnection,
+  saveDownloadToFirestore,
+  fetchDownloadsFromFirestore,
+  deleteDownloadFromFirestore,
+  autoCleanupFirestore,
+  clearAllFirestoreDownloads,
+  type CloudDownloadRecord
+} from './lib/firebase.ts';
 
+// Platform recognition map
 const REDES: Record<string, string> = {
   'tiktok.com': 'TikTok',
   'douyin.com': 'TikTok',
@@ -42,7 +49,8 @@ const REDES: Record<string, string> = {
   'facebook.com': 'Facebook',
   'vimeo.com': 'Vimeo',
   'pinterest.com': 'Pinterest',
-  'twitch.tv': 'Twitch'
+  'twitch.tv': 'Twitch',
+  'whatsapp.com': 'WhatsApp'
 };
 
 function detectarRede(url: string): string {
@@ -54,16 +62,6 @@ function detectarRede(url: string): string {
     return '';
   }
 }
-import {
-  testFirebaseConnection,
-  saveDownloadToFirestore,
-  fetchDownloadsFromFirestore,
-  deleteDownloadFromFirestore,
-  autoCleanupFirestore,
-  clearAllFirestoreDownloads,
-  type CloudDownloadRecord
-} from './lib/firebase.ts';
-import { resolveClientDirect } from './lib/clientResolver.ts';
 
 interface MediaQuality {
   quality: string;
@@ -99,7 +97,7 @@ interface HistoryItem {
   title: string;
   platform: string;
   platformLabel: string;
-  thumbnail: string;
+  thumbnail?: string;
   url: string;
   downloadUrl: string;
   timestamp: number;
@@ -107,1001 +105,998 @@ interface HistoryItem {
   cloudSynced?: boolean;
 }
 
-// Supported platforms list with genuine engine support
 const PRIMARY_PLATFORMS = [
-  { name: 'Pornhub', key: 'pornhub', sample: 'https://www.pornhub.com/view_video.php?viewkey=6ac55fc0d74e3', badge: 'PH' },
-  { name: 'XVideos', key: 'xvideos', sample: 'https://www.xvideos.com/video.omiiaic590f/sneaky_quiet_sex_with_sister_s_best_friend', badge: 'XV' },
-  { name: 'TikTok', key: 'tiktok', sample: 'https://vt.tiktok.com/ZSgV5fY7m/', badge: 'TT' },
-  { name: 'YouTube', key: 'youtube', sample: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', badge: 'YT' },
-  { name: 'Instagram', key: 'instagram', sample: 'https://www.instagram.com/reels/', badge: 'IG' },
-  { name: 'Direct MP4', key: 'direct', sample: 'https://www.w3schools.com/html/mov_bbb.mp4', badge: 'MP4' },
-  { name: 'Vimeo', key: 'vimeo', sample: 'https://vimeo.com/76979871', badge: 'VM' },
-  { name: 'X / Twitter', key: 'twitter', sample: 'https://x.com/elonmusk', badge: 'X' },
+  { name: 'YouTube', sample: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', badge: 'YT' },
+  { name: 'TikTok', sample: 'https://vt.tiktok.com/ZSgV5fY7m/', badge: 'TT' },
+  { name: 'Instagram', sample: 'https://www.instagram.com/reels/', badge: 'IG' },
+  { name: 'Pornhub', sample: 'https://www.pornhub.com/view_video.php?viewkey=6ac55fc0d74e3', badge: 'PH' },
+  { name: 'XVideos', sample: 'https://www.xvideos.com/video.omiiaic590f/sneaky_quiet_sex_with_sister_s_best_friend', badge: 'XV' },
+  { name: 'Direct MP4', sample: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4', badge: 'MP4' },
+  { name: 'Vimeo', sample: 'https://vimeo.com/76979871', badge: 'VM' },
+  { name: 'X / Twitter', sample: 'https://x.com/elonmusk', badge: 'X' },
 ];
 
-const ADDITIONAL_PLATFORMS = [
-  { name: 'XVideos', key: 'xvideos' },
-  { name: 'RedTube', key: 'redtube' },
-  { name: 'SpankBang', key: 'spankbang' },
-  { name: 'YouPorn', key: 'youporn' },
-  { name: 'Pinterest', key: 'pinterest' },
-  { name: 'SoundCloud', key: 'soundcloud' },
-  { name: 'Facebook', key: 'facebook' },
-  { name: 'Twitch Clipes', key: 'twitch' },
-];
+export function App() {
+  const [url, setUrl] = useState('');
+  const [formato, setFormato] = useState<'mp4' | 'mp3'>('mp4');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [media, setMedia] = useState<ExtractedMedia | null>(null);
+  const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [showAllQualities, setShowAllQualities] = useState(false);
+  const [copied, setCopied] = useState(false);
 
-export default function App() {
-  const [urlInput, setUrlInput] = useState('');
-  const [downloadFormat, setDownloadFormat] = useState<'video' | 'audio'>('video');
-  const [isLoading, setIsLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [activeMedia, setActiveMedia] = useState<ExtractedMedia | null>(null);
-  
-  // Real-time detected network from input URL
-  const detectedPlatform = useMemo(() => detectarRede(urlInput.trim()), [urlInput]);
-
-  // Secondary views
-  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
-  const [isBatchOpen, setIsBatchOpen] = useState(false);
-  const [showAllPlatforms, setShowAllPlatforms] = useState(false);
-  
-  // Batch states
-  const [batchInput, setBatchInput] = useState('');
-  const [batchResults, setBatchResults] = useState<Array<{ url: string; success: boolean; media?: ExtractedMedia; error?: string }>>([]);
-  const [isBatchLoading, setIsBatchLoading] = useState(false);
-
-  // History state
-  const [history, setHistory] = useState<HistoryItem[]>(() => {
-    try {
-      const saved = localStorage.getItem('pornhub3_history');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  // Video preview player state
+  // Video Player state & adaptive aspect ratio
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
-  const [downloadStatusText, setDownloadStatusText] = useState('');
-  const [activeDownloadUrl, setActiveDownloadUrl] = useState<string | null>(null);
-  const [copiedLink, setCopiedLink] = useState(false);
+  const [volume, setVolume] = useState(1);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [videoDims, setVideoDims] = useState<{ width: number; height: number } | null>(null);
+  const [aspectRatio, setAspectRatio] = useState<number | null>(null); // width / height
 
-  // Sync Firebase Firestore and run automatic database cleanup on boot
-  useEffect(() => {
-    let mounted = true;
-    (async () => {
-      try {
-        await testFirebaseConnection();
+  // Bear interactive emotional state
+  const [humor, setHumor] = useState<'normal' | 'feliz' | 'festa' | 'cocegas' | 'pensando' | 'atento' | 'surpreso' | 'confuso' | 'triste' | 'sono' | 'tonto'>('normal');
+  const [balaoFala, setBalaoFala] = useState<string | null>(null);
+  const humorTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const sleepTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const tapTimesRef = useRef<number[]>([]);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const playerContainerRef = useRef<HTMLDivElement>(null);
 
-        // 1. Automatic database cleanup (removes items older than 48h or over 30 items)
-        await autoCleanupFirestore(48, 30);
-
-        // 2. Fetch active records
-        const cloudItems = await fetchDownloadsFromFirestore();
-        if (mounted && cloudItems && cloudItems.length > 0) {
-          setHistory((prev) => {
-            const map = new Map<string, HistoryItem>();
-            // Keep local items that are fresh (< 48h)
-            const cutoff = Date.now() - 48 * 60 * 60 * 1000;
-            for (const item of prev) {
-              if (item.timestamp >= cutoff) map.set(item.url, item);
-            }
-            for (const c of cloudItems) {
-              if (!map.has(c.url) && c.timestamp >= cutoff) {
-                map.set(c.url, {
-                  id: c.id,
-                  title: c.title,
-                  platform: c.platform,
-                  platformLabel: c.platformLabel,
-                  thumbnail: c.thumbnail || '',
-                  url: c.url,
-                  downloadUrl: c.downloadUrl,
-                  timestamp: c.timestamp,
-                  format: c.format,
-                  cloudSynced: true
-                });
-              }
-            }
-            return Array.from(map.values()).sort((a, b) => b.timestamp - a.timestamp).slice(0, 30);
-          });
-        }
-      } catch (e) {
-        console.warn('Firebase init:', e);
-      }
-    })();
-    return () => {
-      mounted = false;
-    };
+  // Helper to trigger bear emotional reactions
+  const dispararHumor = useCallback((novoHumor: typeof humor, fala?: string, duracaoMs: number = 0) => {
+    if (humorTimerRef.current) clearTimeout(humorTimerRef.current);
+    setHumor(novoHumor);
+    if (fala) {
+      setBalaoFala(fala);
+    } else {
+      setBalaoFala(null);
+    }
+    if (duracaoMs > 0) {
+      humorTimerRef.current = setTimeout(() => {
+        setHumor('normal');
+        setBalaoFala(null);
+      }, duracaoMs);
+    }
   }, []);
 
-  // Save history to localStorage
+  // Pupil tracking logic: follow pointer or look at specific target
+  const olharPara = useCallback((x: number, y: number) => {
+    const pupilas = document.querySelectorAll<HTMLElement>('.pupila');
+    pupilas.forEach((p) => {
+      const parent = p.parentElement;
+      if (!parent) return;
+      const rect = parent.getBoundingClientRect();
+      const dx = x - (rect.left + rect.width / 2);
+      const dy = y - (rect.top + rect.height / 2);
+      const dist = Math.hypot(dx, dy) || 1;
+      const maxMove = Math.min(7, dist / 12);
+      p.style.transform = `translate(${(dx / dist) * maxMove}px, ${(dy / dist) * maxMove}px)`;
+    });
+  }, []);
+
+  const olharParaInput = useCallback(() => {
+    if (inputRef.current) {
+      const r = inputRef.current.getBoundingClientRect();
+      olharPara(r.left + r.width / 2, r.top + r.height / 2);
+    }
+  }, [olharPara]);
+
+  // Inactivity tracking (sleep after 20s)
+  const registrarAtividade = useCallback(() => {
+    if (sleepTimerRef.current) clearTimeout(sleepTimerRef.current);
+    if (humor === 'sono') {
+      dispararHumor('surpreso', 'Ah! Tô acordado!', 1800);
+    }
+    sleepTimerRef.current = setTimeout(() => {
+      dispararHumor('sono', 'Zzz…');
+    }, 20000);
+  }, [dispararHumor, humor]);
+
+  // Global pointer tracking
   useEffect(() => {
+    const handlePointerMove = (e: PointerEvent) => {
+      olharPara(e.clientX, e.clientY);
+      registrarAtividade();
+    };
+    const handleKeyDown = () => registrarAtividade();
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('keydown', handleKeyDown);
+
+    // Initial greeting
+    setTimeout(() => {
+      olharPara(window.innerWidth / 2, window.innerHeight * 0.45);
+      dispararHumor('feliz', 'Oi! Cole um link aqui 👇', 3500);
+    }, 500);
+
+    registrarAtividade();
+
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('keydown', handleKeyDown);
+      if (humorTimerRef.current) clearTimeout(humorTimerRef.current);
+      if (sleepTimerRef.current) clearTimeout(sleepTimerRef.current);
+    };
+  }, [olharPara, registrarAtividade, dispararHumor]);
+
+  // Bear click interaction (tickles and dizziness)
+  const handleUrsoClick = () => {
+    const now = Date.now();
+    tapTimesRef.current = tapTimesRef.current.filter((t) => now - t < 2500).concat(now);
+    if (tapTimesRef.current.length >= 5) {
+      tapTimesRef.current = [];
+      dispararHumor('tonto', 'Tô tonto… 😵', 3000);
+    } else {
+      dispararHumor('cocegas', 'Hihi! Cócegas!', 1200);
+    }
+  };
+
+  // Firebase initialization and history loading
+  useEffect(() => {
+    testFirebaseConnection();
+
+    // Auto cleanup of items older than 48 hours
+    autoCleanupFirestore(48, 30).catch(() => {});
+
+    // Load from Firestore with LocalStorage fallback
+    const carregarHistorico = async () => {
+      try {
+        const cloudItems = await fetchDownloadsFromFirestore();
+        if (cloudItems && cloudItems.length > 0) {
+          const mapped: HistoryItem[] = cloudItems.map((c) => ({
+            id: c.id,
+            title: c.title,
+            platform: c.platform,
+            platformLabel: c.platformLabel,
+            thumbnail: c.thumbnail,
+            url: c.url,
+            downloadUrl: c.downloadUrl,
+            timestamp: c.timestamp,
+            format: c.format,
+            cloudSynced: true
+          }));
+          setHistory(mapped);
+          localStorage.setItem('pornhub3.0:history', JSON.stringify(mapped));
+          return;
+        }
+      } catch {}
+
+      try {
+        const local = localStorage.getItem('pornhub3.0:history');
+        if (local) setHistory(JSON.parse(local));
+      } catch {}
+    };
+
+    carregarHistorico();
+  }, []);
+
+  // Save history item locally and sync with Firestore
+  const salvarNoHistorico = (item: HistoryItem) => {
+    setHistory((prev) => {
+      const filtered = prev.filter((h) => h.url !== item.url);
+      const updated = [item, ...filtered].slice(0, 30);
+      try {
+        localStorage.setItem('pornhub3.0:history', JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+
+    const cloudRecord: CloudDownloadRecord = {
+      id: item.id,
+      title: item.title,
+      url: item.url,
+      downloadUrl: item.downloadUrl,
+      platform: item.platform,
+      platformLabel: item.platformLabel,
+      thumbnail: item.thumbnail,
+      format: item.format,
+      timestamp: item.timestamp
+    };
+    saveDownloadToFirestore(cloudRecord).catch(() => {});
+  };
+
+  const limparHistoricoTotal = async () => {
+    setHistory([]);
     try {
-      localStorage.setItem('pornhub3_history', JSON.stringify(history));
+      localStorage.removeItem('pornhub3.0:history');
     } catch {}
-  }, [history]);
-
-  // Format seconds to mm:ss
-  const formatDuration = (seconds: number) => {
-    if (!seconds || seconds <= 0) return 'Duração Indefinida';
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+    await clearAllFirestoreDownloads();
+    dispararHumor('feliz', 'Banco de dados limpo!', 2500);
   };
 
-  // Format relative time
-  const formatTimeAgo = (timestamp: number) => {
-    const diff = Date.now() - timestamp;
-    const mins = Math.floor(diff / 60000);
-    if (mins < 1) return 'Agora mesmo';
-    if (mins < 60) return `Há ${mins} min`;
-    const hours = Math.floor(mins / 60);
-    if (hours < 24) return `Há ${hours} h`;
-    const days = Math.floor(hours / 24);
-    return `Há ${days} dias`;
+  // Detect network label for badge
+  const redeDetectada = useMemo(() => detectarRede(url.trim()), [url]);
+
+  // Handle URL change
+  const handleUrlChange = (val: string) => {
+    setUrl(val);
+    setError(null);
+    olharParaInput();
+
+    const rede = detectarRede(val.trim());
+    if (!val.trim()) {
+      setHumor('normal');
+      setBalaoFala(null);
+    } else if (rede) {
+      dispararHumor('feliz', `Ah, ${rede}! Conheço bem!`, 3000);
+    } else if (/^https?:\/\/\S+\.\S+/.test(val.trim())) {
+      dispararHumor('atento', 'Esse site eu não conheço, mas posso tentar!', 3500);
+    }
   };
 
-  // Handle single resolve (Server /api/resolve with client fallback)
-  const handleResolve = async (targetUrl?: string) => {
-    const rawUrl = targetUrl || urlInput;
-    if (!rawUrl.trim()) {
-      setErrorMsg('Por favor, cole ou digite uma URL de vídeo ou áudio.');
+  // Clipboard Paste handler
+  const handleColar = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text && text.trim()) {
+        const clean = text.trim();
+        setUrl(clean);
+        handleUrlChange(clean);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+        dispararHumor('feliz', 'Colou! Agora é só baixar 👇', 3000);
+      }
+    } catch {
+      setError('Não foi possível acessar a área de transferência. Cole o link manualmente no campo.');
+      dispararHumor('confuso', 'Toque no campo e cole o link', 3500);
+    }
+  };
+
+  // Format Switcher handler
+  const handleFormatoChange = (novoFormato: 'mp4' | 'mp3') => {
+    setFormato(novoFormato);
+    if (novoFormato === 'mp3') {
+      dispararHumor('feliz', 'Só o som! 🎧', 2500);
+    } else {
+      dispararHumor('feliz', 'Vídeo, bora! 🎬', 2500);
+    }
+  };
+
+  // Automatic & manual resolve execution
+  const processarLink = async (targetUrl?: string) => {
+    const rawUrl = (targetUrl || url).trim();
+    if (!rawUrl) {
+      setError('Por favor, cole um link para processar.');
+      dispararHumor('confuso', 'Hmm… cadê o link?', 3000);
       return;
     }
 
-    setIsLoading(true);
-    setErrorMsg(null);
-    setActiveMedia(null);
-    setIsPlaying(false);
+    if (!/^https?:\/\//i.test(rawUrl)) {
+      setError('Cole um link válido começando com http:// ou https://');
+      dispararHumor('confuso', 'Hmm… isso não parece um link', 3500);
+      return;
+    }
 
-    let media: ExtractedMedia | null = null;
+    setLoading(true);
+    setError(null);
+    setMedia(null);
+    setVideoDims(null);
+    setAspectRatio(null);
+    dispararHumor('pensando', 'Procurando… 🔍');
 
-    // 1. Attempt Server Backend /api/resolve
     try {
       const res = await fetch('/api/resolve', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          url: rawUrl.trim(),
-          format: downloadFormat
-        })
+        body: JSON.stringify({ url: rawUrl, mode: formato === 'mp3' ? 'audio' : 'auto' })
       });
 
-      const contentType = res.headers.get('content-type') || '';
-      if (res.ok && contentType.includes('application/json')) {
-        const data = await res.json();
-        if (data && data.success && data.media) {
-          media = data.media;
-        }
-      }
-    } catch (apiErr) {
-      console.warn('[pornhub3.0] Backend route unavailable, falling over to client resolver:', apiErr);
-    }
-
-    // 2. Client-side direct fallback
-    if (!media) {
+      const text = await res.text();
+      let data: any;
       try {
-        const mode = downloadFormat === 'audio' ? 'audio' : 'auto';
-        const clientMedia = await resolveClientDirect(rawUrl.trim(), mode);
-        if (clientMedia) {
-          media = {
-            ...clientMedia,
-            proxyVideoUrl: clientMedia.proxyVideoUrl || clientMedia.directVideoUrl,
-            proxyAudioUrl: clientMedia.proxyAudioUrl || clientMedia.audioUrl
-          };
-        }
-      } catch (clientErr) {
-        console.warn('[pornhub3.0] Client direct resolve failed:', clientErr);
+        data = JSON.parse(text);
+      } catch {
+        throw new Error('O servidor respondeu com formato inesperado. Tente novamente.');
       }
-    }
 
-    if (!media) {
-      setErrorMsg(
-        'Não foi possível extrair a mídia deste link no momento. Verifique se a postagem é pública e tente novamente.'
-      );
-      setIsLoading(false);
-      return;
-    }
+      if (!res.ok || !data.success || !data.media) {
+        throw new Error(data.error || 'Não foi possível encontrar a mídia para este link. Verifique se a postagem é pública.');
+      }
 
-    setActiveMedia(media);
+      const item: ExtractedMedia = data.media;
+      setMedia(item);
 
-    // Record in history & Firebase Firestore
-    const newHistoryItem: HistoryItem = {
-      id: media.id || Date.now().toString(),
-      title: media.title,
-      platform: media.platform,
-      platformLabel: media.platformLabel,
-      thumbnail: media.thumbnail,
-      url: media.sourceUrl,
-      downloadUrl: media.proxyVideoUrl || media.directVideoUrl,
-      timestamp: Date.now(),
-      format: downloadFormat,
-      cloudSynced: true
-    };
-
-    setHistory((prev) => [newHistoryItem, ...prev.filter((i) => i.url !== media.sourceUrl)].slice(0, 50));
-
-    saveDownloadToFirestore({
-      id: newHistoryItem.id,
-      title: newHistoryItem.title,
-      url: newHistoryItem.url,
-      downloadUrl: newHistoryItem.downloadUrl,
-      platform: newHistoryItem.platform,
-      platformLabel: newHistoryItem.platformLabel,
-      thumbnail: newHistoryItem.thumbnail,
-      duration: media.duration,
-      format: downloadFormat,
-      timestamp: newHistoryItem.timestamp
-    });
-
-    setIsLoading(false);
-  };
-
-  // High-performance robust download with multi-tier fallback
-  const triggerDownload = async (downloadUrl: string, filename: string) => {
-    setActiveDownloadUrl(downloadUrl);
-    const cleanFilename = filename.replace(/[^\w\s.-]/gi, '_').trim() || 'pornhub3.0_media.mp4';
-    setDownloadProgress(15);
-    setDownloadStatusText('Conectando ao fluxo de alta velocidade...');
-
-    let proxyDownloadUrl = downloadUrl;
-    try {
-      if (downloadUrl.startsWith('/api/proxy') || downloadUrl.includes('/api/proxy?')) {
-        const parsed = new URL(downloadUrl, window.location.origin);
-        parsed.searchParams.set('filename', cleanFilename);
-        parsed.searchParams.set('download', 'true');
-        proxyDownloadUrl = parsed.pathname + parsed.search;
+      // Pre-estimate aspect ratio if platform is known vertical
+      if (item.platform === 'tiktok' || rawUrl.includes('/reel/') || rawUrl.includes('/shorts/')) {
+        setAspectRatio(9 / 16);
       } else {
-        proxyDownloadUrl = `/api/proxy?url=${encodeURIComponent(downloadUrl)}&download=true&filename=${encodeURIComponent(cleanFilename)}`;
+        setAspectRatio(16 / 9);
       }
-    } catch {
-      proxyDownloadUrl = `/api/proxy?url=${encodeURIComponent(downloadUrl)}&download=true&filename=${encodeURIComponent(cleanFilename)}`;
-    }
 
-    // 1. Try Blob fetch if server proxy is responsive
-    try {
-      if (proxyDownloadUrl.startsWith('/api/proxy')) {
-        const res = await fetch(proxyDownloadUrl);
-        const contentType = res.headers.get('content-type') || '';
-        if (res.ok && !contentType.includes('text/html')) {
-          setDownloadProgress(60);
-          setDownloadStatusText('Transferindo arquivo...');
-          const blob = await res.blob();
-          setDownloadProgress(95);
-          setDownloadStatusText('Salvando...');
-
-          const blobUrl = window.URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = blobUrl;
-          a.download = cleanFilename;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          window.URL.revokeObjectURL(blobUrl);
-
-          setDownloadProgress(100);
-          setDownloadStatusText('Download concluído com sucesso!');
-          setTimeout(() => {
-            setDownloadProgress(null);
-            setActiveDownloadUrl(null);
-          }, 1500);
-          return;
-        }
-      }
-    } catch {}
-
-    // 2. Direct browser anchor fallback
-    setDownloadStatusText('Iniciando transferência direta...');
-    const targetDirectUrl = downloadUrl.startsWith('/api/proxy')
-      ? (activeMedia?.directVideoUrl || proxyDownloadUrl)
-      : downloadUrl;
-
-    const a = document.createElement('a');
-    a.href = targetDirectUrl;
-    a.download = cleanFilename;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-
-    setDownloadProgress(100);
-    setTimeout(() => {
-      setDownloadProgress(null);
-      setActiveDownloadUrl(null);
-    }, 1500);
-  };
-
-  // Delete from history
-  const handleDeleteHistoryItem = (item: HistoryItem) => {
-    setHistory((prev) => prev.filter((i) => i.id !== item.id));
-    deleteDownloadFromFirestore(item.id);
-  };
-
-  // Clear all history both locally and from Firestore
-  const handleClearAllHistory = async () => {
-    try {
-      await clearAllFirestoreDownloads();
-    } catch {}
-    setHistory([]);
-    try {
-      localStorage.removeItem('pornhub3_history');
-    } catch {}
-  };
-
-  // Clipboard paste handler (robust fallback for mobile, desktop, and restricted iframes)
-  const handlePasteClipboard = async () => {
-    let pastedText = '';
-
-    // 1. Try modern Async Clipboard API
-    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.readText) {
-      try {
-        pastedText = await navigator.clipboard.readText();
-      } catch (err) {
-        console.warn('Clipboard readText restricted:', err);
-      }
-    }
-
-    if (pastedText && pastedText.trim()) {
-      setUrlInput(pastedText.trim());
-      setErrorMsg(null);
-      return;
-    }
-
-    // 2. Fallback: focus and select input field
-    const el = document.getElementById('url-input-field') as HTMLInputElement | null;
-    if (el) {
-      el.focus();
-      el.select();
-    }
-
-    // 3. Prompt fallback if browser security blocks clipboard in iframe
-    try {
-      const promptText = window.prompt('Cole o link do vídeo aqui:');
-      if (promptText && promptText.trim()) {
-        setUrlInput(promptText.trim());
-        setErrorMsg(null);
-      }
-    } catch {}
-  };
-
-  // Batch download resolver
-  const handleBatchResolve = async () => {
-    const urls = batchInput
-      .split('\n')
-      .map((s) => s.trim())
-      .filter((s) => s.startsWith('http://') || s.startsWith('https://'));
-
-    if (urls.length === 0) {
-      setErrorMsg('Cole ao menos um link válido (um por linha).');
-      return;
-    }
-
-    setIsBatchLoading(true);
-    setBatchResults([]);
-    setErrorMsg(null);
-
-    let batchSuccess = false;
-
-    try {
-      const res = await fetch('/api/batch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ urls })
-      });
-      const contentType = res.headers.get('content-type') || '';
-      if (res.ok && contentType.includes('application/json')) {
-        const data = await res.json();
-        if (data && data.success && Array.isArray(data.items)) {
-          setBatchResults(data.items);
-          batchSuccess = true;
-        }
-      }
-    } catch {}
-
-    if (!batchSuccess) {
-      const results = await Promise.allSettled(
-        urls.slice(0, 15).map(async (u) => {
-          const media = await resolveClientDirect(u);
-          if (!media) throw new Error('Falha');
-          return media;
-        })
-      );
-
-      const items = results.map((r, i) => {
-        if (r.status === 'fulfilled' && r.value) {
-          const media = r.value;
-          return {
-            url: urls[i],
-            success: true,
-            media: {
-              ...media,
-              proxyVideoUrl: media.directVideoUrl
-            }
-          };
-        } else {
-          return {
-            url: urls[i],
-            success: false,
-            error: 'Falha ao processar link'
-          };
-        }
+      // Add to history
+      salvarNoHistorico({
+        id: item.id || Date.now().toString(),
+        title: item.title,
+        platform: item.platform,
+        platformLabel: item.platformLabel,
+        thumbnail: item.thumbnail,
+        url: rawUrl,
+        downloadUrl: item.proxyVideoUrl || item.directVideoUrl,
+        timestamp: Date.now(),
+        format: formato === 'mp3' ? 'audio' : 'video'
       });
 
-      setBatchResults(items);
+      dispararHumor('festa', 'Prontinho! 🎉', 4500);
+
+      // Scroll smoothly to player
+      setTimeout(() => {
+        playerContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 150);
+    } catch (err: any) {
+      setError(err?.message || 'Falha ao processar o link. Tente outro endereço.');
+      dispararHumor('triste', 'Ops… deu ruim 😢', 4500);
+    } finally {
+      setLoading(false);
     }
-
-    setIsBatchLoading(false);
   };
 
-  // Quick select sample
-  const handleSelectSample = (sampleUrl: string) => {
-    setUrlInput(sampleUrl);
-    setErrorMsg(null);
-    handleResolve(sampleUrl);
+  // Video loaded metadata -> calculate true original aspect ratio
+  const handleVideoMetadata = (e: React.SyntheticEvent<HTMLVideoElement, Event>) => {
+    const v = e.currentTarget;
+    if (v.videoWidth && v.videoHeight) {
+      const ratio = v.videoWidth / v.videoHeight;
+      setVideoDims({ width: v.videoWidth, height: v.videoHeight });
+      setAspectRatio(ratio);
+    }
+    setDuration(v.duration || 0);
   };
+
+  // Video playback controls
+  const togglePlay = () => {
+    if (!videoRef.current) return;
+    if (videoRef.current.paused) {
+      videoRef.current.play();
+      setIsPlaying(true);
+    } else {
+      videoRef.current.pause();
+      setIsPlaying(false);
+    }
+  };
+
+  const toggleMute = () => {
+    if (!videoRef.current) return;
+    const nextMute = !isMuted;
+    videoRef.current.muted = nextMute;
+    setIsMuted(nextMute);
+  };
+
+  const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const time = parseFloat(e.target.value);
+    if (videoRef.current) {
+      videoRef.current.currentTime = time;
+      setCurrentTime(time);
+    }
+  };
+
+  const toggleFullscreen = () => {
+    if (!playerContainerRef.current) return;
+    if (!document.fullscreenElement) {
+      playerContainerRef.current.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen().catch(() => {});
+    }
+  };
+
+  // Best video & audio download targets
+  const bestVideoUrl = useMemo(() => {
+    if (!media) return '';
+    return media.proxyVideoUrl || media.directVideoUrl || (media.qualities && media.qualities[0]?.url) || '';
+  }, [media]);
+
+  const bestAudioUrl = useMemo(() => {
+    if (!media) return '';
+    return media.proxyAudioUrl || media.audioUrl || media.proxyVideoUrl || media.directVideoUrl || '';
+  }, [media]);
+
+  const topQualityLabel = useMemo(() => {
+    if (!media?.qualities || media.qualities.length === 0) return 'Melhor Qualidade';
+    return media.qualities[0].label;
+  }, [media]);
+
+  // Format seconds to mm:ss
+  const formatTime = (secs: number) => {
+    if (!secs || isNaN(secs)) return '0:00';
+    const m = Math.floor(secs / 60);
+    const s = Math.floor(secs % 60);
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
+  };
+
+  // Determine dynamic container style based on original video aspect ratio
+  const playerStyle = useMemo(() => {
+    if (!aspectRatio) {
+      return { width: '100%', maxHeight: '420px', aspectRatio: '16/9' };
+    }
+    // Vertical video (e.g. 9:16 Shorts/Reels/TikTok)
+    if (aspectRatio < 0.8) {
+      return {
+        width: '100%',
+        maxWidth: '360px',
+        maxHeight: 'min(72vh, 600px)',
+        aspectRatio: `${videoDims?.width || 9} / ${videoDims?.height || 16}`,
+        margin: '0 auto'
+      };
+    }
+    // Square video (1:1)
+    if (aspectRatio >= 0.8 && aspectRatio <= 1.2) {
+      return {
+        width: '100%',
+        maxWidth: '440px',
+        maxHeight: '440px',
+        aspectRatio: '1 / 1',
+        margin: '0 auto'
+      };
+    }
+    // Horizontal widescreen (16:9, 21:9)
+    return {
+      width: '100%',
+      maxHeight: '460px',
+      aspectRatio: `${videoDims?.width || 16} / ${videoDims?.height || 9}`
+    };
+  }, [aspectRatio, videoDims]);
 
   return (
-    <div className="min-h-screen text-[#f6f2ff] flex flex-col relative overflow-x-hidden selection:bg-[#ffb38a] selection:text-[#3a1a0a]">
-      {/* Animated Aurora Background */}
+    <div className="min-h-screen text-[var(--ink)] flex flex-col justify-between selection:bg-[var(--lilac)] selection:text-[#10201b]">
+      {/* Dynamic Aurora background orbs */}
       <div className="aurora" aria-hidden="true">
-        <i></i>
-        <i></i>
+        <i />
+        <i />
       </div>
 
-      {/* TOP BAR */}
-      <header className="fixed top-0 left-0 right-0 z-40 px-5 pt-5 pb-3 flex justify-between items-center max-w-[660px] mx-auto pointer-events-none">
-        <div
-          onClick={() => {
-            setActiveMedia(null);
-            setErrorMsg(null);
-            setIsBatchOpen(false);
-          }}
-          className="flex items-center gap-2 cursor-pointer pointer-events-auto select-none group"
-          title="pornhub 3.0 - Fast Multimedia Downloader"
-        >
-          <div className="flex items-center tracking-tight text-xl sm:text-2xl font-black">
-            <span className="text-[#f6f2ff]">pornhub</span>
-            <span className="bg-[#ffb38a] text-[#21184d] px-1.5 py-0.5 rounded-md ml-1 text-base sm:text-lg font-black shadow-[0_0_12px_rgba(255,179,138,0.35)]">
-              3.0
-            </span>
-          </div>
-          <span className="hidden sm:inline-flex items-center text-[10px] uppercase font-mono tracking-wider px-2 py-0.5 rounded-full bg-[rgba(255,255,255,0.06)] text-[#a69dc6] border border-[rgba(255,255,255,0.12)]">
+      {/* Forest silhouette footer scenery */}
+      <svg className="floresta" viewBox="0 0 400 120" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+        <path d="M0 120V92C60 74 120 98 200 88S340 72 400 90V120Z" fill="#0d1a16" />
+        <g fill="#09130f">
+          <path d="M-7 120L10 48L27 120Z" />
+          <path d="M-3 97.5L10 30L23 97.5Z" />
+          <path d="M27 120L44 60L61 120Z" />
+          <path d="M31 102.9L44 42L57 102.9Z" />
+          <path d="M69 120L86 42L103 120Z" />
+          <path d="M73 94.8L86 24L99 94.8Z" />
+          <path d="M113 120L130 58L147 120Z" />
+          <path d="M117 102.0L130 40L143 102.0Z" />
+          <path d="M159 120L176 68L193 120Z" />
+          <path d="M163 106.5L176 50L189 106.5Z" />
+          <path d="M219 120L236 64L253 120Z" />
+          <path d="M223 104.7L236 46L249 104.7Z" />
+          <path d="M265 120L282 46L299 120Z" />
+          <path d="M269 96.6L282 28L295 96.6Z" />
+          <path d="M309 120L326 60L343 120Z" />
+          <path d="M313 102.9L326 42L339 102.9Z" />
+          <path d="M349 120L366 42L383 120Z" />
+          <path d="M353 94.8L366 24L379 94.8Z" />
+          <path d="M379 120L396 56L413 120Z" />
+          <path d="M383 101.1L396 38L409 101.1Z" />
+        </g>
+      </svg>
+
+      {/* Floating fireflies */}
+      <i className="vaga" style={{ left: '12%', top: '58%' }} />
+      <i className="vaga" style={{ left: '80%', top: '44%', animationDelay: '2s' }} />
+      <i className="vaga" style={{ left: '62%', top: '72%', animationDelay: '4s' }} />
+      <i className="vaga" style={{ left: '30%', top: '80%', animationDelay: '1s' }} />
+
+      {/* TOP HEADER */}
+      <header className="w-full max-w-[620px] mx-auto pt-6 px-5 flex justify-between items-center z-10">
+        <div className="font-extrabold text-[1.2rem] tracking-tight flex items-center gap-2">
+          <span>pornhub 3.0</span>
+          <span className="text-[var(--peach)]">.</span>
+          <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--glass)] border border-[var(--line)] text-[var(--muted)] font-medium">
             Fast Multimedia
           </span>
         </div>
 
-        <div className="flex items-center gap-2 pointer-events-auto">
-          <button
-            type="button"
-            onClick={() => setIsBatchOpen((v) => !v)}
-            className="flex items-center gap-1.5 bg-[rgba(255,255,255,0.07)] border border-[rgba(255,255,255,0.12)] text-[#f6f2ff] text-xs sm:text-sm px-3.5 py-2 rounded-full cursor-pointer backdrop-blur-md hover:bg-white/10 transition-colors"
-            title="Download de várias URLs"
-          >
-            <Layers className="w-3.5 h-3.5 text-[#ffb38a]" />
-            <span className="hidden sm:inline">Em Lote</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsHistoryOpen(true)}
-            className="flex items-center gap-2 bg-[rgba(255,255,255,0.07)] border border-[rgba(255,255,255,0.12)] text-[#f6f2ff] text-xs sm:text-sm px-3.5 py-2 rounded-full cursor-pointer backdrop-blur-md hover:bg-white/10 transition-colors"
-            aria-label="Abrir histórico"
-          >
-            <span>Histórico</span>
-            <b className="bg-[#b9a6ff] text-[#21184d] rounded-full min-w-[20px] h-[20px] flex items-center justify-center text-[0.75rem] px-1 font-bold">
-              {history.length}
-            </b>
-          </button>
-        </div>
+        <button
+          onClick={() => {
+            setHistoryOpen(true);
+            dispararHumor('atento', 'Vamos ver o que você já baixou…', 3000);
+          }}
+          className="flex items-center gap-2 bg-[var(--glass)] border border-[var(--line)] text-[var(--ink)] text-sm px-3.5 py-1.5 rounded-full cursor-pointer backdrop-blur-md hover:bg-white/10 transition-colors"
+          aria-label="Abrir histórico"
+        >
+          <span>Histórico</span>
+          <b className="bg-[var(--lilac)] text-[#14301f] rounded-full min-w-[20px] h-5 grid place-items-center text-xs px-1.5 font-bold">
+            {history.length}
+          </b>
+        </button>
       </header>
 
-      {/* MAIN CONTENT AREA */}
-      <main className="max-w-[620px] mx-auto w-full min-h-screen flex flex-col justify-center px-4 pt-24 pb-16">
-        {isBatchOpen ? (
-          /* BATCH CONTAINER */
-          <div className="w-full bg-[rgba(255,255,255,0.07)] border border-[rgba(255,255,255,0.12)] rounded-3xl p-6 sm:p-7 backdrop-blur-md animate-entrance space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-[rgba(255,255,255,0.12)]">
-              <div className="flex items-center gap-2">
-                <Layers className="w-5 h-5 text-[#ffb38a]" />
-                <h2 className="text-lg font-bold text-[#f6f2ff]">Download em Lote</h2>
-              </div>
-              <button
-                onClick={() => setIsBatchOpen(false)}
-                className="mini-btn p-1.5"
-                title="Fechar"
-              >
-                <X className="w-4 h-4" />
-              </button>
+      {/* MAIN CONTAINER */}
+      <main className="w-full max-w-[620px] mx-auto px-5 pt-8 pb-16 flex-1 flex flex-col justify-start">
+        {/* INTERACTIVE CSS BEAR + SPEECH BUBBLE */}
+        <div className="palco">
+          <div
+            className={`urso ${formato === 'mp3' ? 'fones' : ''} ${historyOpen ? 'oculos' : ''}`}
+            data-humor={humor}
+            onClick={handleUrsoClick}
+            aria-hidden="true"
+            title="Toque no urso para fazer carinho!"
+          >
+            <div className="orelha e" />
+            <div className="orelha d" />
+            <div className="corpo" />
+            <div className="cachecol" />
+            <div className="braco e" />
+            <div className="braco d" />
+            <div className="cabeca">
+              <div className="olho e"><div className="pupila" /></div>
+              <div className="olho d"><div className="pupila" /></div>
+              <div className="sobr e" />
+              <div className="sobr d" />
+              <div className="bochecha e" />
+              <div className="bochecha d" />
+              <div className="focinho" />
+              <div className="nariz" />
+              <div className="boca" />
+              <div className="lagrima" />
+              <div className="lente e" />
+              <div className="lente d" />
+              <div className="ponte" />
             </div>
+            <div className="fone arco" />
+            <div className="fone e" />
+            <div className="fone d" />
+            <div className="fx" style={{ left: '4px', top: '30px', '--d': '0s' } as any}>✦</div>
+            <div className="fx" style={{ left: '160px', top: '24px', '--d': '0.3s' } as any}>✦</div>
+            <div className="fx" style={{ left: '28px', top: '2px', '--d': '0.6s' } as any}>✦</div>
+            <div className="fx" style={{ left: '138px', top: '2px', '--d': '0.9s' } as any}>✦</div>
+          </div>
 
-            <p className="text-xs sm:text-sm text-[#a69dc6]">
-              Cole uma lista de links (um por linha, até 15 links simultâneos):
-            </p>
+          {/* Speech bubble */}
+          <div className={`balao ${balaoFala ? 'on' : ''}`} role="status" aria-live="polite">
+            {balaoFala}
+          </div>
+        </div>
 
-            <textarea
-              rows={4}
-              value={batchInput}
-              onChange={(e) => setBatchInput(e.target.value)}
-              placeholder="https://www.youtube.com/...&#10;https://www.tiktok.com/...&#10;https://www.instagram.com/..."
-              className="w-full bg-[#14102b]/60 text-sm text-[#f6f2ff] placeholder-[#a69dc6]/60 p-3.5 rounded-2xl border border-[rgba(255,255,255,0.12)] focus:border-[#b9a6ff] outline-none font-mono resize-none transition-colors"
-            />
+        {/* HERO TITLE */}
+        <h1 className="text-[clamp(2.3rem,8.5vw,3.6rem)] leading-none font-extrabold tracking-tight mb-7 text-balance">
+          Cole o link.<br />Leve o vídeo.
+        </h1>
 
-            <div className="flex items-center justify-between pt-1">
-              <span className="text-xs text-[#a69dc6]">
-                Detecção inteligente de formato
-              </span>
-              <button
-                onClick={handleBatchResolve}
-                disabled={isBatchLoading || !batchInput.trim()}
-                className="go-btn"
-              >
-                {isBatchLoading ? (
-                  <>
-                    <span className="spin-loader" />
-                    <span>Processando...</span>
-                  </>
-                ) : (
-                  <>
-                    <Download className="w-4 h-4" />
-                    <span>Baixar Lote</span>
-                  </>
-                )}
-              </button>
-            </div>
+        {/* CAPSULE INPUT (Link, Colar, Limpar, Baixar) */}
+        <div className="pilula">
+          <input
+            ref={inputRef}
+            id="link"
+            type="url"
+            inputMode="url"
+            value={url}
+            onChange={(e) => handleUrlChange(e.target.value)}
+            onFocus={() => {
+              olharParaInput();
+              if (!url) dispararHumor('atento', 'Pode colar aqui!', 2500);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') processarLink();
+            }}
+            placeholder="https://..."
+            autoComplete="off"
+            aria-label="Link do vídeo ou áudio"
+          />
 
-            {batchResults.length > 0 && (
-              <div className="pt-3 border-t border-[rgba(255,255,255,0.12)] space-y-2 max-h-60 overflow-y-auto">
-                {batchResults.map((item, idx) => (
-                  <div
-                    key={idx}
-                    className="flex items-center justify-between p-3 rounded-xl bg-[rgba(255,255,255,0.04)] border border-[rgba(255,255,255,0.08)] text-xs"
-                  >
-                    <div className="truncate flex-1 pr-3">
-                      <p className="font-medium text-[#f6f2ff] truncate">{item.media?.title || item.url}</p>
-                      <p className="text-[#a69dc6] truncate">{item.url}</p>
-                    </div>
-                    {item.success && item.media ? (
-                      <button
-                        onClick={() => triggerDownload(item.media!.directVideoUrl, `${item.media!.title}.mp4`)}
-                        className="px-3 py-1.5 bg-[#b9a6ff] text-[#21184d] font-bold rounded-lg hover:brightness-110 flex items-center gap-1 shrink-0"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        Baixar
-                      </button>
-                    ) : (
-                      <span className="text-[#ff8fa3] font-medium shrink-0">Indisponível</span>
-                    )}
-                  </div>
-                ))}
-              </div>
+          {url.trim() && (
+            <button
+              type="button"
+              onClick={() => {
+                setUrl('');
+                setError(null);
+                dispararHumor('normal');
+              }}
+              className="mini-btn text-xs text-[var(--muted)] hover:text-white"
+              title="Limpar campo"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleColar}
+            className="mini-btn flex items-center gap-1.5"
+            title="Colar da área de transferência"
+          >
+            {copied ? <Check className="w-4 h-4 text-[var(--ok)]" /> : <Clipboard className="w-4 h-4" />}
+            <span>Colar</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => processarLink()}
+            disabled={loading}
+            className="go-btn"
+          >
+            {loading ? (
+              <>
+                <span className="spin-loader" />
+                <span>Buscando</span>
+              </>
+            ) : (
+              <>
+                <Download className="w-4 h-4" />
+                <span>Baixar</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* FORMAT SELECTOR & RECOGNIZED NETWORK */}
+        <div className="flex items-center justify-between gap-3 mt-4 flex-wrap">
+          <div className="seg-box" role="group" aria-label="Formato de saída">
+            <button
+              type="button"
+              data-fmt="mp4"
+              aria-pressed={formato === 'mp4'}
+              onClick={() => handleFormatoChange('mp4')}
+              className="flex items-center gap-1.5"
+            >
+              <Film className="w-3.5 h-3.5" />
+              <span>Vídeo</span>
+            </button>
+            <button
+              type="button"
+              data-fmt="mp3"
+              aria-pressed={formato === 'mp3'}
+              onClick={() => handleFormatoChange('mp3')}
+              className="flex items-center gap-1.5"
+            >
+              <Music className="w-3.5 h-3.5" />
+              <span>Áudio</span>
+            </button>
+          </div>
+
+          <div className="text-sm text-[var(--muted)] min-h-[1.4em] flex items-center gap-1.5">
+            {redeDetectada ? (
+              <>
+                <span className="w-2 h-2 rounded-full bg-[var(--ok)] animate-pulse" />
+                <span><b className="text-[var(--ok)] font-semibold">{redeDetectada}</b> reconhecido</span>
+              </>
+            ) : (
+              <span>Compatível com YouTube, TikTok, Instagram e mais</span>
             )}
           </div>
-        ) : (
-          /* CORE MAIN VIEW */
-          <div className="w-full flex flex-col animate-entrance">
-            <div className="flex items-center gap-2 mb-2">
-              <span className="px-2.5 py-1 rounded-full text-[11px] font-bold tracking-wide uppercase bg-[rgba(255,179,138,0.15)] text-[#ffb38a] border border-[rgba(255,179,138,0.3)]">
-                pornhub 3.0
-              </span>
-              <span className="text-xs text-[#a69dc6]">Universal Downloader</span>
-            </div>
-            <h1 className="text-[clamp(2.4rem,8.5vw,3.8rem)] leading-none font-extrabold tracking-[-0.035em] text-[#f6f2ff]">
-              Cole o link.<br />Leve o vídeo.
-            </h1>
-            <p className="text-[#a69dc6] mt-4 mb-8 text-base leading-snug max-w-[42ch]">
-              Baixe vídeos e áudios do YouTube, Instagram, TikTok, Pornhub, XVideos, X/Twitter e mais de 1000 plataformas com velocidade máxima.
-            </p>
+        </div>
 
-            {/* A PÍLULA: INPUT + COLAR + ENVIAR LINK */}
-            <div className="pilula">
-              <input
-                id="url-input-field"
-                type="url"
-                inputMode="url"
-                value={urlInput}
-                onChange={(e) => {
-                  setUrlInput(e.target.value);
-                  if (errorMsg) setErrorMsg(null);
-                }}
-                onKeyDown={(e) => e.key === 'Enter' && handleResolve()}
-                placeholder="https://..."
-                autoComplete="off"
-                aria-label="Link do vídeo"
-              />
+        {/* QUICK PLATFORM PILLS FOR TESTING */}
+        <div className="mt-4 flex flex-wrap gap-1.5 items-center">
+          <span className="text-xs text-[var(--muted)] mr-1">Exemplos rápidos:</span>
+          {PRIMARY_PLATFORMS.map((p) => (
+            <button
+              key={p.name}
+              type="button"
+              onClick={() => {
+                setUrl(p.sample);
+                handleUrlChange(p.sample);
+                processarLink(p.sample);
+              }}
+              className="text-xs px-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)] transition-colors"
+            >
+              {p.name}
+            </button>
+          ))}
+        </div>
 
-              {urlInput && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUrlInput('');
-                    setErrorMsg(null);
-                  }}
-                  className="mini-btn text-xs"
-                  title="Limpar link"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
+        {/* ERROR MESSAGE DISPLAY */}
+        {error && (
+          <div className="mt-5 p-4 rounded-2xl border border-[rgba(255,143,163,0.4)] bg-[rgba(255,143,163,0.1)] text-[var(--bad)] text-sm leading-relaxed flex items-start gap-3 animate-entrance">
+            <div className="mt-0.5">⚠️</div>
+            <div className="flex-1">{error}</div>
+          </div>
+        )}
 
-              <button
-                type="button"
-                onClick={handlePasteClipboard}
-                className="mini-btn font-semibold text-xs sm:text-sm"
-                title="Colar da área de transferência"
+        {/* ============================================================
+           RESULT CARD & ADAPTIVE VIDEO PLAYER
+           ============================================================ */}
+        {media && (
+          <section
+            ref={playerContainerRef}
+            className="mt-7 bg-[var(--glass)] border border-[var(--line)] rounded-3xl overflow-hidden backdrop-blur-xl animate-entrance"
+          >
+            {/* ADAPTIVE IN-SITE VIDEO PLAYER */}
+            <div className="relative bg-black flex items-center justify-center overflow-hidden p-2">
+              <div
+                className="player-adaptive relative w-full"
+                style={playerStyle}
               >
-                Colar
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleResolve()}
-                disabled={isLoading}
-                className="go-btn"
-              >
-                {isLoading && <span className="spin-loader" />}
-                <span>{isLoading ? 'Buscando' : 'Enviar Link'}</span>
-              </button>
-            </div>
-
-            {/* FORMATO + REDE RECONHECIDA */}
-            <div className="flex items-center justify-between gap-3 mt-4 flex-wrap text-sm">
-              <div className="seg-box" role="group" aria-label="Formato">
-                <button
-                  type="button"
-                  aria-pressed={downloadFormat === 'video'}
-                  onClick={() => setDownloadFormat('video')}
-                >
-                  Vídeo
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={downloadFormat === 'audio'}
-                  onClick={() => setDownloadFormat('audio')}
-                >
-                  Áudio
-                </button>
-              </div>
-
-              <div className="text-xs sm:text-sm text-[#a69dc6] min-h-[1.5em] flex items-center">
-                {detectedPlatform ? (
-                  <span>
-                    <b className="text-[#8fe3c0] font-semibold">{detectedPlatform}</b> reconhecido
-                  </span>
-                ) : null}
-              </div>
-            </div>
-
-            {/* MENSAGEM DE ERRO SE HOUVER */}
-            {errorMsg && (
-              <div className="mt-4 p-4 rounded-2xl border border-[rgba(255,143,163,0.4)] bg-[rgba(255,143,163,0.1)] text-[#ff8fa3] text-sm leading-relaxed animate-entrance">
-                {errorMsg}
-              </div>
-            )}
-
-            {/* BARRA DE PROGRESSO DE DOWNLOAD */}
-            {downloadProgress !== null && (
-              <div className="mt-4 p-4 rounded-2xl bg-[rgba(255,255,255,0.06)] border border-[rgba(255,255,255,0.12)] space-y-2 animate-entrance">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-[#b9a6ff] font-medium">{downloadStatusText}</span>
-                  <span className="text-[#f6f2ff] font-mono font-bold">{downloadProgress}%</span>
-                </div>
-                <div className="w-full h-1.5 bg-[#14102b] rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-[#b9a6ff] to-[#ffb38a] transition-all duration-300"
-                    style={{ width: `${downloadProgress}%` }}
+                {media.botChallenge || media.embedUrl ? (
+                  // Embedded player iframe with responsive proportions
+                  <iframe
+                    src={media.embedUrl || media.directVideoUrl}
+                    className="w-full h-full border-0"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowFullScreen
+                    title={media.title}
                   />
-                </div>
-              </div>
-            )}
+                ) : media.directVideoUrl ? (
+                  // HTML5 video player with dynamic aspect ratio and custom controls
+                  <div className="relative w-full h-full group flex items-center justify-center bg-black">
+                    <video
+                      ref={videoRef}
+                      src={media.directVideoUrl}
+                      poster={media.thumbnail}
+                      onLoadedMetadata={handleVideoMetadata}
+                      onTimeUpdate={() => {
+                        if (videoRef.current) setCurrentTime(videoRef.current.currentTime);
+                      }}
+                      onEnded={() => setIsPlaying(false)}
+                      playsInline
+                      className="w-full h-full object-contain cursor-pointer"
+                      onClick={togglePlay}
+                    />
 
-            {/* RESULTADO (PREVIEW + OPÇÕES DE DOWNLOAD) */}
-            {activeMedia && (
-              <section className="mt-6 bg-[rgba(255,255,255,0.07)] border border-[rgba(255,255,255,0.12)] rounded-[26px] overflow-hidden backdrop-blur-md animate-entrance">
-                {/* Visualizador / Player */}
-                <div className="relative aspect-video bg-black flex items-center justify-center overflow-hidden">
-                  {isPlaying ? (
-                    activeMedia.embedUrl ? (
-                      <iframe
-                        src={`${activeMedia.embedUrl}?autoplay=1`}
-                        title={activeMedia.title}
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowFullScreen
-                        className="w-full h-full border-0"
-                      />
-                    ) : (
-                      <video
-                        ref={videoRef}
-                        src={activeMedia.proxyVideoUrl || activeMedia.directVideoUrl}
-                        controls
-                        autoPlay
-                        muted={isMuted}
-                        className="w-full h-full object-contain"
-                        onEnded={() => setIsPlaying(false)}
-                      />
-                    )
-                  ) : (
-                    <>
-                      {activeMedia.thumbnail ? (
-                        <img
-                          src={activeMedia.thumbnail}
-                          alt={activeMedia.title}
-                          className="w-full h-full object-cover opacity-90"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center bg-[#14102b] text-[#a69dc6]">
-                          <Film className="w-16 h-16" />
-                        </div>
-                      )}
-
+                    {/* Quick overlay play/pause button when paused */}
+                    {!isPlaying && (
                       <button
-                        onClick={() => setIsPlaying(true)}
-                        className="absolute inset-0 m-auto w-14 h-14 rounded-full bg-[#ffb38a] text-[#3a1a0a] flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 transition-transform"
-                        title="Pré-visualizar vídeo"
+                        onClick={togglePlay}
+                        className="absolute inset-0 m-auto w-16 h-16 rounded-full bg-black/60 backdrop-blur-md border border-white/20 text-white grid place-items-center cursor-pointer hover:scale-105 active:scale-95 transition-transform"
+                        aria-label="Reproduzir vídeo"
                       >
-                        <Play className="w-6 h-6 fill-[#3a1a0a] translate-x-0.5" />
+                        <Play className="w-8 h-8 fill-current ml-1" />
                       </button>
+                    )}
 
-                      {activeMedia.duration > 0 && (
-                        <span className="absolute bottom-3 right-3 px-2 py-1 bg-black/80 text-white text-xs font-mono rounded-md">
-                          {formatDuration(activeMedia.duration)}
-                        </span>
-                      )}
+                    {/* Sleek bottom controls bar */}
+                    <div className="absolute bottom-0 inset-x-0 p-3 bg-gradient-to-t from-black/90 via-black/50 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col gap-1.5 z-10">
+                      {/* Seek slider */}
+                      <input
+                        type="range"
+                        min={0}
+                        max={duration || 100}
+                        value={currentTime}
+                        onChange={handleSeek}
+                        className="w-full h-1 bg-white/20 accent-[var(--lilac)] rounded-lg cursor-pointer"
+                      />
 
-                      <span className="absolute top-3 left-3 px-2.5 py-1 bg-[#1e1840]/90 backdrop-blur-md text-[#ffb38a] text-xs font-semibold rounded-md border border-[rgba(255,255,255,0.12)]">
-                        {activeMedia.platformLabel}
-                      </span>
-                    </>
-                  )}
+                      <div className="flex items-center justify-between text-xs text-white/90">
+                        <div className="flex items-center gap-3">
+                          <button onClick={togglePlay} className="hover:text-[var(--lilac)]">
+                            {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
+                          </button>
+                          <button onClick={toggleMute} className="hover:text-[var(--lilac)]">
+                            {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                          </button>
+                          <span>{formatTime(currentTime)} / {formatTime(duration)}</span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          {videoDims && (
+                            <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] uppercase font-mono">
+                              {videoDims.width}x{videoDims.height}
+                            </span>
+                          )}
+                          <button onClick={toggleFullscreen} className="hover:text-[var(--lilac)]">
+                            <Maximize2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  // Fallback poster image
+                  <img
+                    src={media.thumbnail || 'https://images.unsplash.com/photo-1536240478700-b869070f9279?w=800&auto=format&fit=crop&q=80'}
+                    alt={media.title}
+                    className="w-full h-full object-contain"
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* MEDIA INFORMATION */}
+            <div className="p-5 pb-3">
+              <div className="flex items-center gap-2 flex-wrap mb-1.5">
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[var(--lilac)] text-[#14301f]">
+                  {media.platformLabel}
+                </span>
+
+                {aspectRatio && (
+                  <span className="px-2 py-0.5 rounded-full text-xs bg-white/10 text-[var(--muted)] font-mono">
+                    {aspectRatio < 0.8 ? 'Vertical (9:16)' : (aspectRatio <= 1.2 ? 'Quadrado (1:1)' : 'Horizontal (16:9)')}
+                  </span>
+                )}
+
+                {media.duration > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-xs bg-white/10 text-[var(--muted)] flex items-center gap-1 font-mono">
+                    <Clock className="w-3 h-3" />
+                    {formatTime(media.duration)}
+                  </span>
+                )}
+              </div>
+
+              <h2 className="text-lg font-bold leading-snug tracking-tight text-balance">
+                {media.title}
+              </h2>
+
+              <p className="text-sm text-[var(--muted)] mt-1">
+                {[media.platformLabel, media.author].filter(Boolean).join(' • ')}
+              </p>
+            </div>
+
+            {/* DOWNLOAD BUTTONS (BEST VIDEO & BEST AUDIO) */}
+            <div className="p-5 pt-2 grid gap-2.5">
+              {/* Primary Video Download */}
+              <a
+                href={bestVideoUrl}
+                download={`${media.title || 'video'}.mp4`}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => dispararHumor('festa', 'Baixando seu vídeo! 🎉', 3500)}
+                className="flex items-center justify-between gap-3 bg-[var(--lilac)] hover:bg-[#c3e8ae] text-[#14301f] p-4 rounded-2xl font-bold transition-all shadow-md active:scale-[0.99]"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-full bg-[#14301f]/10 grid place-items-center">
+                    <Film className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="leading-tight">Baixar Vídeo MP4</div>
+                    <div className="text-xs opacity-75 font-medium">{topQualityLabel} • Resolução Máxima</div>
+                  </div>
                 </div>
-
-                {/* Informações */}
-                <div className="p-5 pb-2">
-                  <h2 className="text-lg font-bold leading-snug tracking-tight text-[#f6f2ff]">{activeMedia.title}</h2>
-                  <p className="text-sm text-[#a69dc6] mt-1">
-                    {[activeMedia.platformLabel, activeMedia.author].filter(Boolean).join(' • ')}
-                  </p>
+                <div className="flex items-center gap-1 text-xs uppercase tracking-wider bg-[#14301f]/15 px-2.5 py-1 rounded-full">
+                  <Download className="w-3.5 h-3.5" />
+                  <span>HD</span>
                 </div>
+              </a>
 
-                {/* Opções de Download */}
-                <div className="p-5 pt-3 grid gap-2.5">
-                  {/* Botão Principal Lilás */}
-                  {downloadFormat === 'video' ? (
-                    <button
-                      onClick={() => triggerDownload(activeMedia.proxyVideoUrl || activeMedia.directVideoUrl, `${activeMedia.title}.mp4`)}
-                      className="flex justify-between items-center gap-2 p-3.5 px-4 rounded-2xl bg-[#b9a6ff] hover:bg-[#cbbcff] text-[#21184d] font-bold text-sm transition-all shadow-sm active:scale-[0.99]"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Download className="w-4 h-4" />
-                        Baixar Vídeo MP4 (Melhor Qualidade)
-                      </span>
-                      <small className="opacity-80 font-mono text-xs">HD</small>
-                    </button>
-                  ) : (
-                    <button
-                      onClick={() => triggerDownload(activeMedia.proxyAudioUrl || activeMedia.audioUrl || activeMedia.directVideoUrl, `${activeMedia.title}.mp3`)}
-                      className="flex justify-between items-center gap-2 p-3.5 px-4 rounded-2xl bg-[#b9a6ff] hover:bg-[#cbbcff] text-[#21184d] font-bold text-sm transition-all shadow-sm active:scale-[0.99]"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Download className="w-4 h-4" />
-                        Baixar Áudio MP3
-                      </span>
-                      <small className="opacity-80 font-mono text-xs">MP3</small>
-                    </button>
-                  )}
+              {/* Primary Audio Download */}
+              <a
+                href={bestAudioUrl}
+                download={`${media.title || 'audio'}.mp3`}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => dispararHumor('festa', 'Baixando seu áudio! 🎧', 3500)}
+                className="flex items-center justify-between gap-3 bg-white/10 hover:bg-white/15 border border-[var(--line)] text-[var(--ink)] p-4 rounded-2xl font-bold transition-all active:scale-[0.99]"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-full bg-white/10 grid place-items-center text-[var(--peach)]">
+                    <Music className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="leading-tight">Baixar Áudio MP3</div>
+                    <div className="text-xs text-[var(--muted)] font-normal">Áudio original cristalino</div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 text-xs uppercase tracking-wider bg-white/10 px-2.5 py-1 rounded-full text-[var(--muted)]">
+                  <Download className="w-3.5 h-3.5" />
+                  <span>MP3</span>
+                </div>
+              </a>
 
-                  {/* Formato Alternativo */}
-                  {downloadFormat === 'video' ? (
-                    <button
-                      onClick={() => triggerDownload(activeMedia.proxyAudioUrl || activeMedia.audioUrl || activeMedia.directVideoUrl, `${activeMedia.title}.mp3`)}
-                      className="flex justify-between items-center gap-2 p-3 px-4 rounded-2xl bg-[rgba(255,255,255,0.08)] hover:bg-[rgba(255,255,255,0.14)] border border-[rgba(255,255,255,0.12)] text-[#f6f2ff] font-medium text-xs sm:text-sm transition-all"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Music className="w-4 h-4 text-[#b9a6ff]" />
-                        Baixar como Áudio MP3
-                      </span>
-                      <small className="text-[#a69dc6] font-mono text-xs">Áudio</small>
-                    </button>
-                  ) : (
-                    <button
-                      onClick={() => triggerDownload(activeMedia.proxyVideoUrl || activeMedia.directVideoUrl, `${activeMedia.title}.mp4`)}
-                      className="flex justify-between items-center gap-2 p-3 px-4 rounded-2xl bg-[rgba(255,255,255,0.08)] hover:bg-[rgba(255,255,255,0.14)] border border-[rgba(255,255,255,0.12)] text-[#f6f2ff] font-medium text-xs sm:text-sm transition-all"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Film className="w-4 h-4 text-[#ffb38a]" />
-                        Baixar como Vídeo MP4
-                      </span>
-                      <small className="text-[#a69dc6] font-mono text-xs">Vídeo</small>
-                    </button>
-                  )}
+              {/* Secondary Available Qualities Toggle */}
+              {media.qualities && media.qualities.length > 1 && (
+                <div className="mt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowAllQualities(!showAllQualities)}
+                    className="w-full flex items-center justify-center gap-1.5 text-xs text-[var(--muted)] hover:text-white py-2"
+                  >
+                    <span>{showAllQualities ? 'Ocultar outras qualidades' : `Ver todas as ${media.qualities.length} resoluções disponíveis`}</span>
+                    {showAllQualities ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  </button>
 
-                  {/* Qualidades adicionais */}
-                  {activeMedia.qualities && activeMedia.qualities.length > 1 && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {activeMedia.qualities.slice(0, 4).map((q, i) => (
-                        <button
-                          key={i}
-                          onClick={() => triggerDownload(q.proxyUrl || q.url, `${activeMedia.title}_${q.quality}.mp4`)}
-                          className="px-3 py-1.5 rounded-xl bg-[rgba(255,255,255,0.05)] hover:bg-[rgba(255,255,255,0.1)] border border-[rgba(255,255,255,0.1)] text-xs text-[#a69dc6] hover:text-[#f6f2ff] transition-all flex items-center gap-1.5"
+                  {showAllQualities && (
+                    <div className="grid gap-1.5 mt-2 pt-2 border-t border-[var(--line)]">
+                      {media.qualities.map((q, idx) => (
+                        <a
+                          key={`${q.quality}-${idx}`}
+                          href={q.proxyUrl || q.url}
+                          download={`${media.title}_${q.quality}.mp4`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center justify-between text-xs p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-[var(--line)] text-[var(--ink)]"
                         >
-                          <Download className="w-3 h-3 text-[#b9a6ff]" />
-                          <span>{q.label || q.quality}</span>
-                        </button>
+                          <span className="font-semibold">{q.label}</span>
+                          <span className="text-[var(--muted)] flex items-center gap-1">
+                            <Download className="w-3 h-3" /> Baixar
+                          </span>
+                        </a>
                       ))}
                     </div>
                   )}
-
-                  <div className="pt-2 flex justify-end">
-                    <button
-                      onClick={() => {
-                        setActiveMedia(null);
-                        setUrlInput('');
-                      }}
-                      className="text-xs text-[#a69dc6] hover:text-[#f6f2ff] transition-colors"
-                    >
-                      Inserir outro link
-                    </button>
-                  </div>
-                </div>
-              </section>
-            )}
-
-            {/* PLATAFORMAS COMPATÍVEIS */}
-            <div className="mt-12 flex flex-col items-center">
-              <span className="text-[11px] sm:text-xs font-semibold text-[#a69dc6]/80 uppercase tracking-wider mb-3">
-                Plataformas suportadas
-              </span>
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                {PRIMARY_PLATFORMS.map((plat) => (
-                  <button
-                    key={plat.key}
-                    onClick={() => handleSelectSample(plat.sample)}
-                    title={`Testar link do ${plat.name}`}
-                    className="px-3 py-1.5 rounded-xl bg-[rgba(255,255,255,0.06)] hover:bg-[rgba(255,255,255,0.12)] border border-[rgba(255,255,255,0.1)] text-xs font-medium text-[#f6f2ff] transition-all active:scale-95"
-                  >
-                    {plat.name}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowAllPlatforms((v) => !v)}
-                className="mt-3 text-xs text-[#a69dc6] hover:text-[#f6f2ff] transition-colors flex items-center gap-1"
-              >
-                <span>{showAllPlatforms ? 'Ocultar extras' : 'Ver todas (+8 plataformas)'}</span>
-                {showAllPlatforms ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-              </button>
-
-              {showAllPlatforms && (
-                <div className="mt-3 flex flex-wrap justify-center gap-2 animate-entrance max-w-md">
-                  {ADDITIONAL_PLATFORMS.map((item) => (
-                    <span
-                      key={item.key}
-                      className="px-2.5 py-1 text-[11px] font-medium text-[#a69dc6] bg-[rgba(255,255,255,0.05)] border border-[rgba(255,255,255,0.1)] rounded-lg"
-                    >
-                      {item.name}
-                    </span>
-                  ))}
                 </div>
               )}
             </div>
-          </div>
+          </section>
         )}
       </main>
 
-      {/* HISTÓRICO DRAWER (Inspirado no painel do Baixador) */}
-      {isHistoryOpen && (
-        <div
-          onClick={() => setIsHistoryOpen(false)}
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 transition-opacity"
-        />
-      )}
+      {/* ============================================================
+         HISTORY DRAWER (Sliding panel with Firestore & LocalStorage)
+         ============================================================ */}
+      <aside className={`painel-drawer ${historyOpen ? 'aberto' : ''}`} aria-label="Histórico de downloads">
+        <header className="flex justify-between items-center mb-4 pb-2 border-b border-[var(--line)]">
+          <div className="flex items-center gap-2">
+            <h3 className="font-bold text-lg">Histórico de Downloads</h3>
+            <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--lilac)] text-[#14301f] font-bold">
+              {history.length}
+            </span>
+          </div>
 
-      <aside className={`painel-drawer ${isHistoryOpen ? 'aberto' : ''}`} aria-label="Histórico">
-        <header className="flex justify-between items-center mb-4 pb-2 border-b border-[rgba(255,255,255,0.12)]">
-          <h3 className="font-bold text-lg text-[#f6f2ff]">Histórico de Downloads</h3>
-          <button className="mini-btn font-medium text-xs" onClick={() => setIsHistoryOpen(false)}>
+          <button
+            type="button"
+            onClick={() => {
+              setHistoryOpen(false);
+              dispararHumor('normal');
+            }}
+            className="mini-btn text-xs text-[var(--muted)] hover:text-white"
+          >
             Fechar
           </button>
         </header>
 
-        <div className="space-y-2 max-h-[46vh] overflow-y-auto pr-1">
+        {/* Database cleanup button */}
+        <div className="flex items-center justify-between mb-4 px-1">
+          <span className="text-xs text-[var(--muted)]">
+            Itens sincronizados com Firestore (expurgo automático de 48h ativo).
+          </span>
+          {history.length > 0 && (
+            <button
+              type="button"
+              onClick={limparHistoricoTotal}
+              className="text-xs text-[var(--bad)] hover:underline flex items-center gap-1 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Limpar Banco de Dados</span>
+            </button>
+          )}
+        </div>
+
+        {/* List of items */}
+        <div className="space-y-2">
           {history.length === 0 ? (
-            <p className="text-center text-sm text-[#a69dc6] py-8">
-              Seus downloads aparecerão aqui.
+            <p className="text-sm text-[var(--muted)] py-8 text-center">
+              Seus downloads e links analisados aparecerão aqui.
             </p>
           ) : (
             history.map((item) => (
               <div
                 key={item.id}
-                className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[rgba(255,255,255,0.05)] border border-[rgba(255,255,255,0.08)] text-sm"
+                className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white/5 border border-[var(--line)]"
               >
-                {item.thumbnail ? (
-                  <img
-                    src={item.thumbnail}
-                    alt=""
-                    className="w-12 h-12 rounded-xl object-cover bg-black/50 shrink-0"
-                  />
-                ) : (
-                  <div className="w-12 h-12 rounded-xl bg-[#2a2254] flex items-center justify-center shrink-0 text-[#b9a6ff]">
-                    {item.format === 'audio' ? <Music className="w-5 h-5" /> : <Film className="w-5 h-5" />}
-                  </div>
-                )}
-
                 <div className="flex-1 min-w-0">
-                  <span className="font-medium text-[#f6f2ff] truncate block">{item.title}</span>
-                  <div className="flex items-center gap-2 mt-0.5 text-xs text-[#a69dc6]">
-                    <span>{item.platformLabel}</span>
+                  <div className="flex items-center gap-1.5 text-[11px] text-[var(--muted)] mb-0.5">
+                    <span className="font-semibold text-[var(--lilac)]">{item.platformLabel}</span>
                     <span>•</span>
-                    <span>{formatTimeAgo(item.timestamp)}</span>
+                    <span>{new Date(item.timestamp).toLocaleDateString('pt-BR')}</span>
+                  </div>
+                  <div className="text-sm font-medium truncate text-[var(--ink)]">
+                    {item.title}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-1.5 flex-none">
                   <button
+                    type="button"
                     onClick={() => {
-                      setUrlInput(item.url);
-                      setIsHistoryOpen(false);
+                      setUrl(item.url);
+                      setHistoryOpen(false);
+                      handleUrlChange(item.url);
+                      processarLink(item.url);
                     }}
-                    className="px-2.5 py-1 rounded-lg text-xs font-semibold text-[#b9a6ff] hover:bg-[#b9a6ff]/10"
-                    title="Usar link novamente"
+                    className="text-xs px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[var(--ink)]"
                   >
                     Usar de novo
                   </button>
 
-                  <button
-                    onClick={() => triggerDownload(item.downloadUrl, `${item.title}.${item.format === 'audio' ? 'mp3' : 'mp4'}`)}
-                    className="p-1.5 rounded-lg text-[#f6f2ff] hover:text-[#ffb38a] hover:bg-white/5"
+                  <a
+                    href={item.downloadUrl}
+                    download
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="p-1.5 rounded-xl bg-[var(--lilac)] text-[#14301f] hover:bg-[#c3e8ae]"
                     title="Baixar novamente"
                   >
                     <Download className="w-4 h-4" />
-                  </button>
-
-                  <button
-                    onClick={() => handleDeleteHistoryItem(item)}
-                    className="p-1.5 rounded-lg text-[#a69dc6] hover:text-[#ff8fa3] hover:bg-white/5"
-                    title="Excluir"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  </a>
                 </div>
               </div>
             ))
-          )}
-        </div>
-
-        {/* LIMPEZA AUTOMÁTICA & PURGA DO BANCO DE DADOS */}
-        <div className="mt-4 pt-3 border-t border-[rgba(255,255,255,0.12)] flex flex-col gap-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="inline-flex items-center gap-1.5 text-[#8fe3c0] font-medium">
-              <span className="w-2 h-2 rounded-full bg-[#8fe3c0] animate-pulse" />
-              Limpeza automática ativa (48h)
-            </span>
-            <span className="text-[#a69dc6]">
-              {history.length} {history.length === 1 ? 'item' : 'itens'}
-            </span>
-          </div>
-
-          {history.length > 0 && (
-            <div className="flex justify-between items-center pt-1">
-              <span className="text-[11px] text-[#a69dc6]">
-                Auto-limpa registros antigos
-              </span>
-              <button
-                onClick={handleClearAllHistory}
-                className="text-xs font-semibold text-[#ff8fa3] hover:underline flex items-center gap-1"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Limpar Banco de Dados
-              </button>
-            </div>
           )}
         </div>
       </aside>
     </div>
   );
 }
+export default App;

@@ -2,16 +2,16 @@
 
 @layer base {
   :root {
-    --bg: #14102b;
-    --ink: #f6f2ff;
-    --muted: #a69dc6;
+    --bg: #10201b;          /* fundo floresta à noite */
+    --ink: #fbf3e4;         /* texto principal */
+    --muted: #b4bfa9;       /* texto secundário */
     --line: rgba(255, 255, 255, 0.12);
     --glass: rgba(255, 255, 255, 0.07);
-    --lilac: #b9a6ff;
-    --peach: #ffb38a;
-    --bad: #ff8fa3;
-    --ok: #8fe3c0;
-    --font: "Bricolage Grotesque", system-ui, -apple-system, sans-serif;
+    --lilac: #a8d98f;       /* verde folha (destaque) */
+    --peach: #ffbd59;       /* mel (botão principal e cachecol) */
+    --bad: #ff8fa3;         /* erros */
+    --ok: #8fe3c0;          /* sucesso */
+    --font: "Bricolage Grotesque", system-ui, -apple-system, "Segoe UI", sans-serif;
   }
 
   body {
@@ -24,46 +24,48 @@
   }
 }
 
-/* Custom sleek dark scrollbar */
+/* Custom sleek forest scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #14102b;
+  background: #10201b;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.15);
   border-radius: 99px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #b9a6ff;
+  background: var(--lilac);
 }
 
-/* Aurora background */
+/* ============================================================
+   FUNDO AURORA
+   ============================================================ */
 .aurora {
   position: fixed;
   inset: 0;
-  z-index: 0;
-  pointer-events: none;
+  z-index: -1;
   overflow: hidden;
+  pointer-events: none;
 }
 .aurora i {
   position: absolute;
   width: 70vmax;
   height: 70vmax;
   border-radius: 50%;
-  filter: blur(95px);
-  opacity: 0.42;
+  filter: blur(90px);
+  opacity: 0.45;
 }
 .aurora i:nth-child(1) {
-  background: #6d4aff;
+  background: #2f8f6b;
   top: -35vmax;
   left: -25vmax;
   animation: flutua 22s ease-in-out infinite alternate;
 }
 .aurora i:nth-child(2) {
-  background: #ff7a59;
+  background: #e8913a;
   bottom: -45vmax;
   right: -30vmax;
   opacity: 0.28;
@@ -75,29 +77,532 @@
     transform: translate(12vmax, 8vmax) scale(1.15);
   }
 }
-
 @media (prefers-reduced-motion: reduce) {
   .aurora i {
     animation: none;
   }
 }
 
-@keyframes entra {
-  from {
+/* ============================================================
+   CENÁRIO: FLORESTA E VAGA-LUMES
+   ============================================================ */
+.floresta {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 24vh;
+  min-height: 120px;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.vaga {
+  position: fixed;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--peach);
+  box-shadow: 0 0 10px 3px rgba(255, 189, 89, 0.55);
+  z-index: -1;
+  opacity: 0;
+  animation: vaga 7s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes vaga {
+  0%, 100% {
     opacity: 0;
-    transform: translateY(14px);
+    transform: translate(0, 0);
   }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+  50% {
+    opacity: 0.9;
+    transform: translate(16px, -20px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vaga {
+    animation: none;
+    opacity: 0.5;
   }
 }
 
-.animate-entrance {
-  animation: entra 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+/* ============================================================
+   URSO AMIGO (desenhado com CSS)
+   ============================================================ */
+.palco {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 0 14px -6px;
 }
 
-/* Specific component classes matching Baixador design */
+.urso {
+  --pelo: #b98259;
+  --pelo2: #98653f;
+  --foc: #f3d9bd;
+  --esc: #3a2218;
+  position: relative;
+  flex: none;
+  width: 190px;
+  height: 168px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  filter: drop-shadow(0 14px 22px rgba(0, 0, 0, 0.4));
+  animation: respira 4s ease-in-out infinite;
+  user-select: none;
+}
+.urso div {
+  position: absolute;
+}
+@keyframes respira {
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+/* Orelhas */
+.orelha {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--pelo);
+  top: 8px;
+  transition: transform 0.3s;
+}
+.orelha::after {
+  content: "";
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--foc);
+  left: 13px;
+  top: 14px;
+}
+.orelha.e { left: 24px; }
+.orelha.d { left: 114px; }
+
+/* Corpo e cachecol */
+.corpo {
+  width: 160px;
+  height: 50px;
+  border-radius: 80px 80px 0 0;
+  background: var(--pelo2);
+  left: 15px;
+  top: 118px;
+}
+.cachecol {
+  width: 100px;
+  height: 20px;
+  border-radius: 12px;
+  background: var(--peach);
+  left: 45px;
+  top: 138px;
+}
+
+/* Braços */
+.braco {
+  width: 28px;
+  height: 60px;
+  border-radius: 14px;
+  background: var(--pelo);
+  top: 112px;
+  transform-origin: 50% 16px;
+  transition: transform 0.35s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.braco::after {
+  content: "";
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--foc);
+  left: 7px;
+  bottom: 7px;
+}
+.braco.e {
+  left: 8px;
+  transform: rotate(10deg);
+  animation: acenaE 3.6s ease-in-out infinite;
+}
+.braco.d {
+  left: 154px;
+  transform: rotate(-10deg);
+  animation: acenaD 3.6s ease-in-out infinite;
+}
+@keyframes acenaD {
+  0%, 55%, 100% { transform: rotate(-10deg); }
+  63% { transform: rotate(-125deg); }
+  71% { transform: rotate(-100deg); }
+  79% { transform: rotate(-125deg); }
+  87% { transform: rotate(-100deg); }
+  93% { transform: rotate(-10deg); }
+}
+@keyframes acenaE {
+  0%, 55%, 100% { transform: rotate(10deg); }
+  63% { transform: rotate(125deg); }
+  71% { transform: rotate(100deg); }
+  79% { transform: rotate(125deg); }
+  87% { transform: rotate(100deg); }
+  93% { transform: rotate(10deg); }
+}
+
+/* Cabeça e rosto */
+.cabeca {
+  width: 140px;
+  height: 122px;
+  border-radius: 50% 50% 46% 46%;
+  background: var(--pelo);
+  left: 25px;
+  top: 24px;
+  transition: transform 0.3s;
+}
+.cabeca div {
+  position: absolute;
+}
+.olho {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #fff;
+  top: 42px;
+  animation: pisca 5s infinite;
+  transition: transform 0.2s;
+}
+.olho.e { left: 26px; }
+.olho.d { left: 84px; }
+.pupila {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--esc);
+  left: 7px;
+  top: 7px;
+  transition: transform 0.12s ease-out;
+}
+.pupila::after {
+  content: "";
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #fff;
+  left: 3px;
+  top: 3px;
+}
+@keyframes pisca {
+  0%, 94%, 100% { transform: scaleY(1); }
+  97% { transform: scaleY(0.08); }
+}
+.sobr {
+  width: 22px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--esc);
+  top: 30px;
+  opacity: 0;
+  transition: transform 0.25s, opacity 0.25s;
+}
+.sobr.e { left: 24px; }
+.sobr.d { left: 86px; }
+.bochecha {
+  width: 18px;
+  height: 11px;
+  border-radius: 50%;
+  background: rgba(255, 125, 110, 0.45);
+  top: 82px;
+}
+.bochecha.e { left: 10px; }
+.bochecha.d { left: 112px; }
+.focinho {
+  width: 64px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--foc);
+  left: 38px;
+  top: 66px;
+}
+.nariz {
+  width: 24px;
+  height: 16px;
+  border-radius: 50% 50% 60% 60%;
+  background: var(--esc);
+  left: 58px;
+  top: 70px;
+}
+.boca {
+  width: 24px;
+  height: 12px;
+  border-bottom: 3px solid var(--esc);
+  border-radius: 0 0 24px 24px;
+  left: 58px;
+  top: 88px;
+  transition: all 0.2s;
+}
+.lagrima {
+  width: 9px;
+  height: 13px;
+  border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+  background: #8fd3ff;
+  left: 34px;
+  top: 74px;
+  opacity: 0;
+}
+
+/* Acessórios */
+.lente, .ponte, .fone, .fx {
+  display: none;
+}
+.lente {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 4px solid var(--esc);
+  background: rgba(255, 255, 255, 0.14);
+  top: 38px;
+}
+.lente.e { left: 22px; }
+.lente.d { left: 80px; }
+.ponte {
+  width: 20px;
+  height: 4px;
+  background: var(--esc);
+  left: 60px;
+  top: 55px;
+}
+.urso.oculos .lente,
+.urso.oculos .ponte {
+  display: block;
+}
+.fone.arco {
+  width: 146px;
+  height: 78px;
+  left: 22px;
+  top: 20px;
+  border: 8px solid #2f3a4a;
+  border-bottom: 0;
+  border-radius: 74px 74px 0 0;
+}
+.fone.e, .fone.d {
+  width: 22px;
+  height: 42px;
+  border-radius: 11px;
+  background: #2f3a4a;
+  top: 64px;
+  box-shadow: inset 0 0 0 4px #2f3a4a, inset 0 0 0 8px var(--peach);
+}
+.fone.e { left: 10px; }
+.fone.d { left: 158px; }
+.urso.fones .fone {
+  display: block;
+}
+.fx {
+  color: var(--peach);
+  font-size: 18px;
+  opacity: 0;
+}
+
+/* BALÃO DE FALA */
+.balao {
+  margin-top: 22px;
+  max-width: 168px;
+  padding: 10px 14px;
+  border-radius: 18px 18px 18px 4px;
+  background: var(--glass);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(10px);
+  font-size: 0.92rem;
+  line-height: 1.3;
+  opacity: 0;
+  transform: scale(0.85) translateX(-6px);
+  transform-origin: left bottom;
+  transition: opacity 0.25s, transform 0.3s cubic-bezier(0.3, 1.5, 0.5, 1);
+  pointer-events: none;
+}
+.balao.on {
+  opacity: 1;
+  transform: none;
+}
+
+/* ---------- REAÇÕES (data-humor) ---------- */
+.urso:is([data-humor=feliz], [data-humor=festa], [data-humor=cocegas]) .olho {
+  background: none;
+  height: 15px;
+  top: 50px;
+  border-top: 5px solid var(--esc);
+  border-radius: 50% 50% 0 0;
+  animation: none;
+}
+.urso:is([data-humor=feliz], [data-humor=festa], [data-humor=cocegas], [data-humor=sono]) .pupila {
+  display: none;
+}
+.urso:is([data-humor=feliz], [data-humor=festa], [data-humor=cocegas]) .boca {
+  width: 30px;
+  height: 16px;
+  left: 55px;
+  border: 0;
+  border-radius: 0 0 30px 30px;
+  background: #8a2f35;
+}
+
+/* festa */
+.urso[data-humor=festa] {
+  animation: salta 0.5s ease-in-out infinite alternate;
+}
+@keyframes salta {
+  to { transform: translateY(-14px); }
+}
+.urso[data-humor=festa] .braco {
+  animation: none;
+  z-index: 3;
+}
+.urso[data-humor=festa] .braco.d { transform: rotate(-160deg); }
+.urso[data-humor=festa] .braco.e { transform: rotate(160deg); }
+.urso[data-humor=festa] .fx {
+  display: block;
+  animation: sobe 1.2s ease-out infinite var(--d, 0s);
+}
+@keyframes sobe {
+  0% { opacity: 0; transform: translateY(20px) scale(0.5); }
+  30% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-34px) scale(1.15); }
+}
+
+/* cócegas */
+.urso[data-humor=cocegas] {
+  animation: treme 0.12s linear infinite alternate;
+}
+@keyframes treme {
+  from { transform: rotate(-3deg); }
+  to { transform: rotate(3deg); }
+}
+
+/* pensando */
+.urso[data-humor=pensando] {
+  animation: balanca 1.4s ease-in-out infinite alternate;
+}
+@keyframes balanca {
+  from { transform: rotate(-2deg); }
+  to { transform: rotate(2deg) translateY(-4px); }
+}
+.urso[data-humor=pensando] .pupila {
+  transform: translate(-4px, -6px) !important;
+}
+.urso[data-humor=pensando] .braco.d {
+  animation: none;
+  z-index: 3;
+  transform: rotate(58deg);
+}
+.urso[data-humor=pensando] .boca {
+  width: 14px;
+  left: 63px;
+  height: 6px;
+}
+
+/* atento / surpreso / confuso / triste */
+.urso:is([data-humor=atento], [data-humor=surpreso], [data-humor=confuso], [data-humor=triste]) .sobr {
+  opacity: 1;
+}
+.urso[data-humor=atento] .sobr {
+  transform: translateY(-4px);
+}
+.urso[data-humor=surpreso] .sobr {
+  transform: translateY(-10px);
+}
+.urso[data-humor=surpreso] .olho {
+  transform: scale(1.2);
+  animation: none;
+}
+.urso[data-humor=surpreso] .boca {
+  width: 14px;
+  height: 16px;
+  left: 63px;
+  border: 3px solid var(--esc);
+  border-radius: 50%;
+}
+.urso[data-humor=confuso] .sobr.e {
+  transform: translateY(-6px) rotate(-8deg);
+}
+.urso[data-humor=confuso] .sobr.d {
+  transform: rotate(10deg);
+}
+.urso[data-humor=confuso] .boca {
+  width: 18px;
+  left: 61px;
+  transform: rotate(-8deg);
+}
+.urso[data-humor=confuso] {
+  animation: inclina 2s ease-in-out infinite alternate;
+}
+@keyframes inclina {
+  from { transform: rotate(-3deg); }
+  to { transform: rotate(3deg); }
+}
+
+/* triste */
+.urso[data-humor=triste] .sobr.e { transform: rotate(-18deg); }
+.urso[data-humor=triste] .sobr.d { transform: rotate(18deg); }
+.urso[data-humor=triste] .boca {
+  border-bottom: 0;
+  border-top: 3px solid var(--esc);
+  border-radius: 24px 24px 0 0;
+  top: 92px;
+}
+.urso[data-humor=triste] .lagrima {
+  animation: cai 1.5s ease-in infinite;
+}
+@keyframes cai {
+  0% { opacity: 0; transform: translateY(0); }
+  20% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(22px); }
+}
+.urso[data-humor=triste] .orelha.e { transform: rotate(-30deg) translateY(4px); }
+.urso[data-humor=triste] .orelha.d { transform: rotate(30deg) translateY(4px); }
+.urso[data-humor=triste] .braco { animation: none; }
+
+/* sono */
+.urso[data-humor=sono] {
+  animation: respira 6s ease-in-out infinite;
+}
+.urso[data-humor=sono] .olho {
+  background: var(--esc);
+  height: 5px;
+  top: 57px;
+  border-radius: 5px;
+  animation: none;
+}
+.urso[data-humor=sono] .cabeca { transform: rotate(-6deg); }
+.urso[data-humor=sono] .braco { animation: none; }
+.urso[data-humor=sono] .boca {
+  width: 12px;
+  height: 12px;
+  left: 64px;
+  border: 3px solid var(--esc);
+  border-radius: 50%;
+}
+
+/* tonto */
+.urso[data-humor=tonto] {
+  animation: inclina 0.5s ease-in-out infinite alternate;
+}
+.urso[data-humor=tonto] .pupila {
+  animation: roda 0.6s linear infinite;
+}
+@keyframes roda {
+  from { transform: rotate(0) translateX(6px); }
+  to { transform: rotate(360deg) translateX(6px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .urso, .urso * {
+    animation: none !important;
+  }
+}
+
+/* ============================================================
+   COMPONENTES DE ENTRADA E CONTROLES
+   ============================================================ */
 .pilula {
   display: flex;
   align-items: center;
@@ -111,7 +616,7 @@
 }
 .pilula:focus-within {
   border-color: var(--lilac);
-  box-shadow: 0 0 0 4px rgba(185, 166, 255, 0.18);
+  box-shadow: 0 0 0 4px rgba(168, 217, 143, 0.22);
 }
 .pilula input {
   flex: 1;
@@ -179,6 +684,7 @@
 @keyframes gira {
   to { transform: rotate(360deg); }
 }
+
 .seg-box {
   display: inline-flex;
   background: var(--glass);
@@ -199,9 +705,10 @@
 }
 .seg-box button[aria-pressed="true"] {
   background: var(--lilac);
-  color: #21184d;
+  color: #14301f;
   font-weight: 700;
 }
+
 .painel-drawer {
   position: fixed;
   left: 0;
@@ -209,7 +716,7 @@
   bottom: 0;
   max-height: 80vh;
   overflow: auto;
-  background: #1e1840;
+  background: #1a2e27;
   border-top: 1px solid var(--line);
   border-radius: 26px 26px 0 0;
   padding: 22px 20px calc(env(safe-area-inset-bottom, 0px) + 24px);
@@ -223,3 +730,20 @@
   transform: none;
 }
 
+/* Video Player container transitions */
+.player-adaptive {
+  transition: max-height 0.3s ease, aspect-ratio 0.3s ease, width 0.3s ease;
+  background: #000;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.player-adaptive video,
+.player-adaptive iframe {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}

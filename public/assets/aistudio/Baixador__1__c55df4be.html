@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<!-- viewport-fit=cover: usa a tela inteira no celular -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Baixador</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&display=swap">
+
+<style>
+/* ============================================================
+   1. TOKENS DE COR E FONTE
+   Mude aqui e o site inteiro muda de visual.
+   ============================================================ */
+:root{
+  --bg:#10201b;          /* fundo floresta à noite */
+  --ink:#fbf3e4;         /* texto principal */
+  --muted:#b4bfa9;       /* texto secundário */
+  --line:rgba(255,255,255,.12);
+  --glass:rgba(255,255,255,.07);
+  --lilac:#a8d98f;       /* verde folha (destaque frio) */
+  --peach:#ffbd59;       /* mel (botão principal e cachecol) */
+  --bad:#ff8fa3;         /* erros */
+  --ok:#8fe3c0;          /* sucesso */
+  --font:"Bricolage Grotesque",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{
+  font-family:var(--font);color:var(--ink);background:var(--bg);
+  /* safe-area: evita que o conteúdo fique atrás da barra do celular */
+  padding:env(safe-area-inset-top) 20px env(safe-area-inset-bottom);
+  overflow-x:hidden;
+}
+
+/* ============================================================
+   2. FUNDO "AURORA"
+   Duas manchas de luz que se movem devagar. É o único efeito
+   animado da página — o resto fica quieto de propósito.
+   ============================================================ */
+.aurora{position:fixed;inset:0;z-index:-1;overflow:hidden}
+.aurora i{position:absolute;width:70vmax;height:70vmax;border-radius:50%;filter:blur(90px);opacity:.45}
+.aurora i:nth-child(1){background:#2f8f6b;top:-35vmax;left:-25vmax;animation:flutua 22s ease-in-out infinite alternate}
+.aurora i:nth-child(2){background:#e8913a;bottom:-45vmax;right:-30vmax;opacity:.28;animation:flutua 28s ease-in-out infinite alternate-reverse}
+@keyframes flutua{to{transform:translate(12vmax,8vmax) scale(1.15)}}
+/* Respeita quem desativa animações no celular */
+@media (prefers-reduced-motion:reduce){.aurora i{animation:none}}
+
+/* ============================================================
+   3. LAYOUT
+   Uma coluna central, no máximo 620px. Pouca coisa na tela.
+   ============================================================ */
+main{max-width:620px;margin:0 auto;min-height:100%;display:flex;flex-direction:column;justify-content:flex-start;padding:100px 0 48px}
+
+/* Topo: nome do site + botão do histórico */
+.topo{position:absolute;top:calc(env(safe-area-inset-top) + 18px);left:20px;right:20px;display:flex;justify-content:space-between;align-items:center;max-width:620px;margin:0 auto}
+.marca{font-weight:800;font-size:1.15rem;letter-spacing:-.02em}
+.marca span{color:var(--peach)}
+.btn-hist{display:flex;align-items:center;gap:8px;background:var(--glass);border:1px solid var(--line);color:var(--ink);font:inherit;font-size:.9rem;padding:8px 14px;border-radius:99px;cursor:pointer;backdrop-filter:blur(10px)}
+.btn-hist b{background:var(--lilac);color:#14301f;border-radius:99px;min-width:20px;height:20px;display:grid;place-items:center;font-size:.75rem;padding:0 6px}
+
+/* Título grande: é o primeiro que a pessoa lê */
+h1{font-size:clamp(2.4rem,9vw,3.8rem);line-height:1;letter-spacing:-.035em;font-weight:800;text-wrap:balance}
+h1{margin-bottom:30px}
+
+/* ============================================================
+   19. CENÁRIO: FLORESTA
+   Silhueta de pinheiros no rodapé + vaga-lumes. Tudo no fundo
+   (z-index -1), sem atrapalhar cliques.
+   ============================================================ */
+.floresta{position:fixed;left:0;right:0;bottom:0;width:100%;height:24vh;min-height:120px;z-index:-1;pointer-events:none}
+.vaga{position:fixed;width:5px;height:5px;border-radius:50%;background:var(--peach);box-shadow:0 0 10px 3px rgba(255,189,89,.55);z-index:-1;opacity:0;animation:vaga 7s ease-in-out infinite}
+@keyframes vaga{0%,100%{opacity:0;transform:translate(0,0)}50%{opacity:.9;transform:translate(16px,-20px)}}
+
+/* ============================================================
+   20. URSO AMIGO (desenhado só com CSS)
+   Cada peça é uma <div> arredondada. A ordem no HTML define
+   quem fica na frente. A expressão é controlada pelo atributo
+   data-humor (normal, feliz, festa, triste, ...), e os
+   acessórios por classes (.fones, .oculos).
+   ============================================================ */
+.palco{display:flex;align-items:flex-start;gap:6px;margin:0 0 14px -6px}
+.urso{--pelo:#b98259;--pelo2:#98653f;--foc:#f3d9bd;--esc:#3a2218;position:relative;flex:none;width:190px;height:168px;cursor:pointer;-webkit-tap-highlight-color:transparent;filter:drop-shadow(0 14px 22px rgba(0,0,0,.4));animation:respira 4s ease-in-out infinite}
+.urso div{position:absolute}
+@keyframes respira{50%{transform:translateY(-4px)}}
+/* Orelhas */
+.orelha{width:52px;height:52px;border-radius:50%;background:var(--pelo);top:8px;transition:transform .3s}
+.orelha::after{content:"";position:absolute;width:26px;height:26px;border-radius:50%;background:var(--foc);left:13px;top:14px}
+.orelha.e{left:24px}.orelha.d{left:114px}
+/* Corpo e cachecol (mesma cor do botão Baixar) */
+.corpo{width:160px;height:50px;border-radius:80px 80px 0 0;background:var(--pelo2);left:15px;top:118px}
+.cachecol{width:100px;height:20px;border-radius:12px;background:var(--peach);left:45px;top:138px}
+/* BRAÇOS: os dois giram pelo "ombro" (transform-origin) e usam o
+   mesmo tempo de animação, então acenam juntos, em espelho. */
+.braco{width:28px;height:60px;border-radius:14px;background:var(--pelo);top:112px;transform-origin:50% 16px;transition:transform .35s cubic-bezier(.3,1.5,.5,1)}
+.braco::after{content:"";position:absolute;width:14px;height:14px;border-radius:50%;background:var(--foc);left:7px;bottom:7px}
+.braco.e{left:8px;transform:rotate(10deg);animation:acenaE 3.6s ease-in-out infinite}
+.braco.d{left:154px;transform:rotate(-10deg);animation:acenaD 3.6s ease-in-out infinite}
+@keyframes acenaD{0%,55%,100%{transform:rotate(-10deg)}63%{transform:rotate(-125deg)}71%{transform:rotate(-100deg)}79%{transform:rotate(-125deg)}87%{transform:rotate(-100deg)}93%{transform:rotate(-10deg)}}
+@keyframes acenaE{0%,55%,100%{transform:rotate(10deg)}63%{transform:rotate(125deg)}71%{transform:rotate(100deg)}79%{transform:rotate(125deg)}87%{transform:rotate(100deg)}93%{transform:rotate(10deg)}}
+/* Cabeça e rosto */
+.cabeca{width:140px;height:122px;border-radius:50% 50% 46% 46%;background:var(--pelo);left:25px;top:24px;transition:transform .3s}
+.cabeca div{position:absolute}
+.olho{width:30px;height:30px;border-radius:50%;background:#fff;top:42px;animation:pisca 5s infinite;transition:transform .2s}
+.olho.e{left:26px}.olho.d{left:84px}
+.pupila{width:16px;height:16px;border-radius:50%;background:var(--esc);left:7px;top:7px;transition:transform .12s ease-out}
+.pupila::after{content:"";position:absolute;width:5px;height:5px;border-radius:50%;background:#fff;left:3px;top:3px}
+@keyframes pisca{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.08)}}
+.sobr{width:22px;height:5px;border-radius:3px;background:var(--esc);top:30px;opacity:0;transition:transform .25s,opacity .25s}
+.sobr.e{left:24px}.sobr.d{left:86px}
+.bochecha{width:18px;height:11px;border-radius:50%;background:rgba(255,125,110,.45);top:82px}
+.bochecha.e{left:10px}.bochecha.d{left:112px}
+.focinho{width:64px;height:46px;border-radius:50%;background:var(--foc);left:38px;top:66px}
+.nariz{width:24px;height:16px;border-radius:50% 50% 60% 60%;background:var(--esc);left:58px;top:70px}
+.boca{width:24px;height:12px;border-bottom:3px solid var(--esc);border-radius:0 0 24px 24px;left:58px;top:88px;transition:all .2s}
+.lagrima{width:9px;height:13px;border-radius:50% 50% 50% 50%/60% 60% 40% 40%;background:#8fd3ff;left:34px;top:74px;opacity:0}
+/* Acessórios (escondidos até ganharem a classe) */
+.lente,.ponte,.fone,.fx{display:none}
+.lente{width:38px;height:38px;border-radius:50%;border:4px solid var(--esc);background:rgba(255,255,255,.14);top:38px}
+.lente.e{left:22px}.lente.d{left:80px}
+.ponte{width:20px;height:4px;background:var(--esc);left:60px;top:55px}
+.urso.oculos .lente,.urso.oculos .ponte{display:block}
+.fone.arco{width:146px;height:78px;left:22px;top:20px;border:8px solid #2f3a4a;border-bottom:0;border-radius:74px 74px 0 0}
+.fone.e,.fone.d{width:22px;height:42px;border-radius:11px;background:#2f3a4a;top:64px;box-shadow:inset 0 0 0 4px #2f3a4a,inset 0 0 0 8px var(--peach)}
+.fone.e{left:10px}.fone.d{left:158px}
+.urso.fones .fone{display:block}
+.fx{color:var(--peach);font-size:18px;opacity:0}
+/* BALÃO DE FALA */
+.balao{margin-top:22px;max-width:158px;padding:10px 14px;border-radius:18px 18px 18px 4px;background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(10px);font-size:.92rem;line-height:1.3;opacity:0;transform:scale(.85) translateX(-6px);transform-origin:left bottom;transition:opacity .25s,transform .3s cubic-bezier(.3,1.5,.5,1);pointer-events:none}
+.balao.on{opacity:1;transform:none}
+
+/* ---------- REAÇÕES (cada data-humor muda o rosto/corpo) ---------- */
+/* feliz / festa / cócegas: olhos ^ ^ e boca aberta */
+.urso:is([data-humor=feliz],[data-humor=festa],[data-humor=cocegas]) .olho{background:none;height:15px;top:50px;border-top:5px solid var(--esc);border-radius:50% 50% 0 0;animation:none}
+.urso:is([data-humor=feliz],[data-humor=festa],[data-humor=cocegas],[data-humor=sono]) .pupila{display:none}
+.urso:is([data-humor=feliz],[data-humor=festa],[data-humor=cocegas]) .boca{width:30px;height:16px;left:55px;border:0;border-radius:0 0 30px 30px;background:#8a2f35}
+/* festa: pula, levanta os dois braços e solta estrelinhas */
+.urso[data-humor=festa]{animation:salta .5s ease-in-out infinite alternate}
+@keyframes salta{to{transform:translateY(-14px)}}
+.urso[data-humor=festa] .braco{animation:none;z-index:3}
+.urso[data-humor=festa] .braco.d{transform:rotate(-160deg)}
+.urso[data-humor=festa] .braco.e{transform:rotate(160deg)}
+.urso[data-humor=festa] .fx{display:block;animation:sobe 1.2s ease-out infinite var(--d,0s)}
+@keyframes sobe{0%{opacity:0;transform:translateY(20px) scale(.5)}30%{opacity:1}100%{opacity:0;transform:translateY(-34px) scale(1.15)}}
+/* cócegas: treme de rir */
+.urso[data-humor=cocegas]{animation:treme .12s linear infinite alternate}
+@keyframes treme{from{transform:rotate(-3deg)}to{transform:rotate(3deg)}}
+/* pensando: olha para cima e põe a patinha no queixo */
+.urso[data-humor=pensando]{animation:balanca 1.4s ease-in-out infinite alternate}
+@keyframes balanca{from{transform:rotate(-2deg)}to{transform:rotate(2deg) translateY(-4px)}}
+.urso[data-humor=pensando] .pupila{transform:translate(-4px,-6px)!important}
+.urso[data-humor=pensando] .braco.d{animation:none;z-index:3;transform:rotate(58deg)}
+.urso[data-humor=pensando] .boca{width:14px;left:63px;height:6px}
+/* atento / surpreso / confuso / triste: sobrancelhas */
+.urso:is([data-humor=atento],[data-humor=surpreso],[data-humor=confuso],[data-humor=triste]) .sobr{opacity:1}
+.urso[data-humor=atento] .sobr{transform:translateY(-4px)}
+.urso[data-humor=surpreso] .sobr{transform:translateY(-10px)}
+.urso[data-humor=surpreso] .olho{transform:scale(1.2);animation:none}
+.urso[data-humor=surpreso] .boca{width:14px;height:16px;left:63px;border:3px solid var(--esc);border-radius:50%}
+.urso[data-humor=confuso] .sobr.e{transform:translateY(-6px) rotate(-8deg)}
+.urso[data-humor=confuso] .sobr.d{transform:rotate(10deg)}
+.urso[data-humor=confuso] .boca{width:18px;left:61px;transform:rotate(-8deg)}
+.urso[data-humor=confuso]{animation:inclina 2s ease-in-out infinite alternate}
+@keyframes inclina{from{transform:rotate(-3deg)}to{transform:rotate(3deg)}}
+/* triste: sobrancelhas caídas, boca virada, lágrima e orelhas baixas */
+.urso[data-humor=triste] .sobr.e{transform:rotate(-18deg)}
+.urso[data-humor=triste] .sobr.d{transform:rotate(18deg)}
+.urso[data-humor=triste] .boca{border-bottom:0;border-top:3px solid var(--esc);border-radius:24px 24px 0 0;top:92px}
+.urso[data-humor=triste] .lagrima{animation:cai 1.5s ease-in infinite}
+@keyframes cai{0%{opacity:0;transform:translateY(0)}20%{opacity:1}100%{opacity:0;transform:translateY(22px)}}
+.urso[data-humor=triste] .orelha.e{transform:rotate(-30deg) translateY(4px)}
+.urso[data-humor=triste] .orelha.d{transform:rotate(30deg) translateY(4px)}
+.urso[data-humor=triste] .braco{animation:none}
+/* sono: olhos fechados, cabeça inclinada, respira devagar */
+.urso[data-humor=sono]{animation:respira 6s ease-in-out infinite}
+.urso[data-humor=sono] .olho{background:var(--esc);height:5px;top:57px;border-radius:5px;animation:none}
+.urso[data-humor=sono] .cabeca{transform:rotate(-6deg)}
+.urso[data-humor=sono] .braco{animation:none}
+.urso[data-humor=sono] .boca{width:12px;height:12px;left:64px;border:3px solid var(--esc);border-radius:50%}
+/* tonto: pupilas giram em círculo */
+.urso[data-humor=tonto]{animation:inclina .5s ease-in-out infinite alternate}
+.urso[data-humor=tonto] .pupila{animation:roda .6s linear infinite}
+@keyframes roda{from{transform:rotate(0) translateX(6px)}to{transform:rotate(360deg) translateX(6px)}}
+/* Quem desativa movimento no celular vê o urso parado */
+@media (prefers-reduced-motion:reduce){.urso,.urso *{animation:none!important}.vaga{animation:none;opacity:.5}}
+
+/* ============================================================
+   4. CAMPO DE LINK + BOTÃO (o elemento principal)
+   Tudo numa "pílula" só: colar, limpar e baixar.
+   ============================================================ */
+.pilula{
+  display:flex;align-items:center;gap:6px;padding:7px;
+  background:var(--glass);border:1px solid var(--line);border-radius:22px;
+  backdrop-filter:blur(14px);transition:border-color .2s, box-shadow .2s;
+}
+/* Brilho quando o campo está em foco */
+.pilula:focus-within{border-color:var(--lilac);box-shadow:0 0 0 4px rgba(168,217,143,.22)}
+.pilula input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--ink);font:inherit;font-size:1rem;padding:14px 10px 14px 14px}
+.pilula input::placeholder{color:var(--muted)}
+.mini{background:none;border:0;color:var(--muted);font:inherit;font-size:.9rem;padding:10px;border-radius:12px;cursor:pointer}
+.mini:hover{color:var(--ink)}
+.go{
+  background:var(--peach);color:#3a1a0a;border:0;font:inherit;font-weight:700;font-size:1rem;
+  padding:14px 22px;border-radius:16px;cursor:pointer;display:flex;align-items:center;gap:8px;
+  transition:transform .15s, filter .15s;
+}
+.go:hover{filter:brightness(1.06)}
+.go:active{transform:scale(.97)}
+.go:disabled{opacity:.7;cursor:wait}
+/* Bolinha girando enquanto baixa */
+.spin{width:16px;height:16px;border:2px solid rgba(58,26,10,.3);border-top-color:#3a1a0a;border-radius:50%;animation:gira .7s linear infinite;display:none}
+.go.carregando .spin{display:block}
+@keyframes gira{to{transform:rotate(360deg)}}
+
+/* ============================================================
+   5. ESCOLHA DE FORMATO (Vídeo ou Áudio)
+   ============================================================ */
+.linha{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;flex-wrap:wrap}
+.seg{display:inline-flex;background:var(--glass);border:1px solid var(--line);border-radius:14px;padding:4px}
+.seg button{background:none;border:0;color:var(--muted);font:inherit;font-size:.92rem;padding:8px 16px;border-radius:10px;cursor:pointer;transition:background .2s,color .2s}
+.seg button[aria-pressed="true"]{background:var(--lilac);color:#14301f;font-weight:700}
+/* Mostra qual rede foi reconhecida (TikTok, YouTube...) */
+.detectado{font-size:.9rem;color:var(--muted);min-height:1.2em}
+.detectado b{color:var(--ok);font-weight:600}
+
+/* ============================================================
+   6. MENSAGEM DE ERRO
+   Aparece só quando precisa. Diz o que houve e o que fazer.
+   ============================================================ */
+.erro{display:none;margin-top:18px;padding:14px 16px;border-radius:16px;border:1px solid rgba(255,143,163,.4);background:rgba(255,143,163,.1);color:var(--bad);font-size:.95rem;line-height:1.4}
+.erro.ativo{display:block}
+
+/* ============================================================
+   7. CARTÃO DE RESULTADO
+   Aparece depois que o servidor responde com sucesso.
+   ============================================================ */
+.resultado{display:none;margin-top:26px;background:var(--glass);border:1px solid var(--line);border-radius:26px;overflow:hidden;backdrop-filter:blur(14px)}
+.resultado.ativo{display:block;animation:entra .45s cubic-bezier(.2,.8,.2,1)}
+@keyframes entra{from{opacity:0;transform:translateY(14px)}}
+@media (prefers-reduced-motion:reduce){.resultado.ativo{animation:none}}
+.resultado video,.resultado img{display:block;width:100%;max-height:340px;object-fit:contain;background:#000}
+.info{padding:18px 20px 6px}
+.info h2{font-size:1.1rem;line-height:1.25;letter-spacing:-.01em}
+.info p{color:var(--muted);font-size:.9rem;margin-top:4px}
+.baixas{padding:14px 20px 20px;display:grid;gap:10px}
+/* Cada opção de download (MP4, MP3...) vira um link-botão */
+.baixas a{display:flex;justify-content:space-between;align-items:center;gap:10px;text-decoration:none;color:var(--ink);background:rgba(255,255,255,.08);border:1px solid var(--line);padding:14px 16px;border-radius:14px;font-weight:600;transition:background .15s}
+.baixas a:first-child{background:var(--lilac);color:#14301f;border-color:transparent}
+.baixas a:hover{background:rgba(255,255,255,.15)}
+.baixas a:first-child:hover{background:#c3e8ae}
+.baixas small{opacity:.7;font-weight:500}
+
+/* ============================================================
+   8. HISTÓRICO (painel que sobe de baixo)
+   Fica escondido até clicar no botão do topo.
+   ============================================================ */
+.painel{position:fixed;left:0;right:0;bottom:0;max-height:70vh;overflow:auto;background:#1a2e27;border-top:1px solid var(--line);border-radius:26px 26px 0 0;padding:22px 20px calc(env(safe-area-inset-bottom) + 24px);transform:translateY(105%);transition:transform .35s cubic-bezier(.2,.8,.2,1);z-index:10;max-width:620px;margin:0 auto}
+.painel.aberto{transform:none}
+.painel header{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+.painel h3{font-size:1.1rem}
+.item{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--line);font-size:.92rem}
+.item span{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item button{background:none;border:0;color:var(--lilac);font:inherit;cursor:pointer;flex:none}
+.vazio{color:var(--muted);padding:10px 0}
+
+/* Foco visível para quem navega pelo teclado */
+:focus-visible{outline:2px solid var(--lilac);outline-offset:2px}
+
+</style>
+</head>
+
+<body>
+<div class="aurora" aria-hidden="true"><i></i><i></i></div>
+<!-- CENÁRIO: pinheiros no rodapé + vaga-lumes -->
+<svg class="floresta" viewBox="0 0 400 120" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+  <path d="M0 120V92C60 74 120 98 200 88S340 72 400 90V120Z" fill="#0d1a16"/>
+  <g fill="#09130f"><path d="M-7 120L10 48L27 120Z"/><path d="M-3 97.5L10 30L23 97.5Z"/><path d="M27 120L44 60L61 120Z"/><path d="M31 102.9L44 42L57 102.9Z"/><path d="M69 120L86 42L103 120Z"/><path d="M73 94.8L86 24L99 94.8Z"/><path d="M113 120L130 58L147 120Z"/><path d="M117 102.0L130 40L143 102.0Z"/><path d="M159 120L176 68L193 120Z"/><path d="M163 106.5L176 50L189 106.5Z"/><path d="M219 120L236 64L253 120Z"/><path d="M223 104.7L236 46L249 104.7Z"/><path d="M265 120L282 46L299 120Z"/><path d="M269 96.6L282 28L295 96.6Z"/><path d="M309 120L326 60L343 120Z"/><path d="M313 102.9L326 42L339 102.9Z"/><path d="M349 120L366 42L383 120Z"/><path d="M353 94.8L366 24L379 94.8Z"/><path d="M379 120L396 56L413 120Z"/><path d="M383 101.1L396 38L409 101.1Z"/></g>
+</svg>
+<i class="vaga" style="left:12%;top:58%"></i><i class="vaga" style="left:80%;top:44%;animation-delay:2s"></i><i class="vaga" style="left:62%;top:72%;animation-delay:4s"></i><i class="vaga" style="left:30%;top:80%;animation-delay:1s"></i>
+
+<!-- TOPO: nome + botão que abre o histórico -->
+<div class="topo">
+  <div class="marca">baixador<span>.</span></div>
+  <button class="btn-hist" id="abrirHist" aria-label="Abrir histórico">Histórico <b id="contHist">0</b></button>
+</div>
+
+<main>
+  <!-- URSO AMIGO + BALÃO DE FALA (o urso é enfeite; o balão é lido por leitores de tela) -->
+  <div class="palco">
+    <div class="urso" id="urso" aria-hidden="true" data-humor="normal">
+      <div class="orelha e"></div><div class="orelha d"></div>
+      <div class="corpo"></div><div class="cachecol"></div>
+      <div class="braco e"></div><div class="braco d"></div>
+      <div class="cabeca">
+        <div class="olho e"><div class="pupila"></div></div>
+        <div class="olho d"><div class="pupila"></div></div>
+        <div class="sobr e"></div><div class="sobr d"></div>
+        <div class="bochecha e"></div><div class="bochecha d"></div>
+        <div class="focinho"></div><div class="nariz"></div><div class="boca"></div>
+        <div class="lagrima"></div>
+        <div class="lente e"></div><div class="lente d"></div><div class="ponte"></div>
+      </div>
+      <div class="fone arco"></div><div class="fone e"></div><div class="fone d"></div>
+      <div class="fx" style="left:4px;top:30px;--d:0s">✦</div><div class="fx" style="left:160px;top:24px;--d:0.3s">✦</div><div class="fx" style="left:28px;top:2px;--d:0.6s">✦</div><div class="fx" style="left:138px;top:2px;--d:0.9s">✦</div>
+    </div>
+    <div class="balao" id="balao" role="status" aria-live="polite"></div>
+  </div>
+
+  <h1>Cole o link.<br>Leve o vídeo.</h1>
+
+  <!-- CAMPO PRINCIPAL: link + colar + limpar + baixar -->
+  <div class="pilula">
+    <input id="link" type="url" inputmode="url" placeholder="https://..." autocomplete="off" aria-label="Link do vídeo">
+    <button class="mini" id="colar" type="button">Colar</button>
+    <button class="go" id="baixar" type="button"><span class="spin"></span><span id="txtBaixar">Baixar</span></button>
+  </div>
+
+  <!-- FORMATO + rede reconhecida -->
+  <div class="linha">
+    <div class="seg" role="group" aria-label="Formato">
+      <button type="button" data-fmt="mp4" aria-pressed="true">Vídeo</button>
+      <button type="button" data-fmt="mp3" aria-pressed="false">Áudio</button>
+    </div>
+    <div class="detectado" id="detectado"></div>
+  </div>
+
+  <div class="erro" id="erro" role="alert"></div>
+
+  <!-- RESULTADO: preenchido pelo JavaScript -->
+  <section class="resultado" id="resultado">
+    <div id="midia"></div>
+    <div class="info"><h2 id="titulo"></h2><p id="autor"></p></div>
+    <div class="baixas" id="baixas"></div>
+  </section>
+</main>
+
+<!-- HISTÓRICO -->
+<aside class="painel" id="painel" aria-label="Histórico">
+  <header><h3>Histórico</h3><button class="mini" id="fecharHist">Fechar</button></header>
+  <div id="listaHist"></div>
+</aside>
+
+<script>
+/* ============================================================
+   9. CONFIGURAÇÃO
+   Troque API_URL pelo endereço do seu backend.
+   O backend deve receber POST { url, format } e devolver JSON:
+   {
+     "title":"...", "author":"...", "platform":"TikTok",
+     "thumbnail":"https://...",      // opcional
+     "preview":"https://...mp4",     // opcional (mostra player)
+     "downloads":[ { "label":"MP4 (melhor qualidade)", "tag":"HD", "url":"https://..." } ]
+   }
+   ============================================================ */
+const API_URL = "/api/download";
+
+/* Atalhos para pegar elementos da página */
+const $ = id => document.getElementById(id);
+const campo = $("link"), btn = $("baixar");
+let formato = "mp4";   // formato escolhido no momento
+
+/* ============================================================
+   10. DETECTAR A REDE PELO LINK
+   Mostra "TikTok reconhecido" assim que a pessoa cola o link.
+   ============================================================ */
+const REDES = { "tiktok.com":"TikTok","youtube.com":"YouTube","youtu.be":"YouTube","instagram.com":"Instagram","twitter.com":"X","x.com":"X","reddit.com":"Reddit" };
+function detectarRede(url){
+  try{
+    const host = new URL(url).hostname.replace(/^(www|vt|vm|m)\./,"");
+    const chave = Object.keys(REDES).find(d => host.endsWith(d));
+    return chave ? REDES[chave] : "";
+  }catch{ return ""; }
+}
+campo.addEventListener("input", () => {
+  const rede = detectarRede(campo.value.trim());
+  $("detectado").innerHTML = rede ? `<b>${rede}</b> reconhecido` : "";
+});
+
+/* ============================================================
+   11. BOTÃO COLAR
+   Lê a área de transferência. Se o navegador bloquear,
+   avisa a pessoa para colar manualmente.
+   ============================================================ */
+$("colar").onclick = async () => {
+  try{
+    campo.value = (await navigator.clipboard.readText()).trim();
+    campo.dispatchEvent(new Event("input"));
+  }catch{ mostrarErro("Não deu para acessar a área de transferência. Toque no campo e cole o link."); }
+};
+
+/* ============================================================
+   12. TROCA DE FORMATO (Vídeo / Áudio)
+   ============================================================ */
+document.querySelectorAll(".seg button").forEach(b => b.onclick = () => {
+  formato = b.dataset.fmt;
+  document.querySelectorAll(".seg button").forEach(x => x.setAttribute("aria-pressed", x === b));
+});
+
+/* ============================================================
+   13. ERROS
+   ============================================================ */
+function mostrarErro(msg){ const e = $("erro"); e.textContent = msg; e.classList.add("ativo"); }
+function limparErro(){ $("erro").classList.remove("ativo"); }
+
+/* ============================================================
+   14. BAIXAR (a função principal)
+   Corrige o erro "token inesperado... não é um JSON válido":
+   o servidor às vezes devolve TEXTO ou HTML (erro 404/500).
+   Por isso lemos como texto primeiro e só depois tentamos
+   transformar em JSON.
+   ============================================================ */
+btn.onclick = async () => {
+  const url = campo.value.trim();
+  limparErro();
+  $("resultado").classList.remove("ativo");
+
+  // Validação simples antes de chamar o servidor
+  if(!/^https?:\/\//i.test(url)){ mostrarErro("Cole um link completo, começando com https://"); return; }
+
+  // Estado "carregando": bloqueia o botão e mostra a bolinha
+  btn.disabled = true; btn.classList.add("carregando"); $("txtBaixar").textContent = "Buscando";
+  humor("pensando", "Procurando… 🔍");   // urso pensa enquanto busca
+
+  try{
+    const resp = await fetch(API_URL, {
+      method:"POST",
+      headers:{ "Content-Type":"application/json" },
+      body: JSON.stringify({ url, format: formato })
+    });
+
+    const texto = await resp.text();           // 1) lê como texto
+    let dados;
+    try{ dados = JSON.parse(texto); }          // 2) tenta virar JSON
+    catch{ throw new Error("O servidor respondeu algo inesperado. Tente de novo em instantes."); }
+
+    if(!resp.ok || dados.error) throw new Error(dados.error || "Não foi possível baixar esse link.");
+
+    mostrarResultado(dados);
+    salvarHistorico(url, dados.title);
+  }catch(e){
+    mostrarErro(e.message);
+  }finally{
+    // Volta o botão ao normal, dando certo ou não
+    btn.disabled = false; btn.classList.remove("carregando"); $("txtBaixar").textContent = "Baixar";
+    if(urso.dataset.humor === "pensando") humor("normal");   // só volta ao normal se ninguém trocou a reação
+  }
+};
+// Enter no campo também baixa
+campo.addEventListener("keydown", e => { if(e.key === "Enter") btn.click(); });
+
+/* ============================================================
+   15. MOSTRAR O RESULTADO
+   Cria o player (ou a miniatura), o título e os botões de download.
+   textContent evita que o título injete HTML na página (segurança).
+   ============================================================ */
+function mostrarResultado(d){
+  const midia = $("midia"); midia.innerHTML = "";
+  if(d.preview){
+    const v = document.createElement("video");
+    v.src = d.preview; v.controls = true; v.playsInline = true; v.poster = d.thumbnail || "";
+    midia.append(v);
+  }else if(d.thumbnail){
+    const i = document.createElement("img"); i.src = d.thumbnail; i.alt = ""; midia.append(i);
+  }
+  $("titulo").textContent = d.title || "Seu arquivo está pronto";
+  $("autor").textContent  = [d.platform, d.author].filter(Boolean).join(" • ");
+
+  const box = $("baixas"); box.innerHTML = "";
+  (d.downloads || []).forEach(o => {
+    const a = document.createElement("a");
+    a.href = o.url; a.target = "_blank"; a.rel = "noopener"; a.download = "";
+    a.innerHTML = `<span></span><small></small>`;
+    a.firstChild.textContent = o.label;
+    a.lastChild.textContent = o.tag || "";
+    box.append(a);
+  });
+  $("resultado").classList.add("ativo");
+  $("resultado").scrollIntoView({ behavior:"smooth", block:"nearest" });
+}
+
+/* ============================================================
+   16. HISTÓRICO
+   Guarda os últimos 20 links no próprio navegador (localStorage).
+   Nada vai para o servidor. try/catch porque alguns navegadores
+   bloqueiam o localStorage.
+   ============================================================ */
+const CHAVE = "baixador:historico";
+function lerHistorico(){ try{ return JSON.parse(localStorage.getItem(CHAVE)) || []; }catch{ return []; } }
+function salvarHistorico(url, titulo){
+  const lista = lerHistorico().filter(i => i.url !== url);
+  lista.unshift({ url, titulo: titulo || url });
+  try{ localStorage.setItem(CHAVE, JSON.stringify(lista.slice(0,20))); }catch{}
+  desenharHistorico();
+}
+function desenharHistorico(){
+  const lista = lerHistorico();
+  $("contHist").textContent = lista.length;
+  const box = $("listaHist"); box.innerHTML = "";
+  if(!lista.length){ box.innerHTML = `<p class="vazio">Seus downloads aparecem aqui.</p>`; return; }
+  lista.forEach(i => {
+    const d = document.createElement("div"); d.className = "item";
+    const s = document.createElement("span"); s.textContent = i.titulo;
+    const b = document.createElement("button"); b.textContent = "Usar de novo";
+    // Clicar devolve o link para o campo e fecha o painel
+    b.onclick = () => { campo.value = i.url; campo.dispatchEvent(new Event("input")); $("painel").classList.remove("aberto"); campo.focus(); };
+    d.append(s,b); box.append(d);
+  });
+}
+$("abrirHist").onclick  = () => $("painel").classList.add("aberto");
+$("fecharHist").onclick = () => $("painel").classList.remove("aberto");
+desenharHistorico();   // carrega o histórico ao abrir a página
+
+/* ============================================================
+   21. URSO: REAÇÕES
+   humor(nome, fala, ms) troca a expressão do urso (o CSS da
+   seção 20 desenha cada uma), mostra a fala no balão e, se ms
+   for informado, volta ao normal sozinho depois desse tempo.
+   ============================================================ */
+const urso = $("urso"), balao = $("balao");
+const pupilas = [...document.querySelectorAll(".pupila")];
+let humorId = 0, soninho;
+
+function humor(nome, fala, ms = 0){
+  const id = ++humorId;                       // identifica esta reação
+  urso.dataset.humor = nome;
+  if(fala){ balao.textContent = fala; balao.classList.add("on"); } else balao.classList.remove("on");
+  if(ms) setTimeout(() => {                   // só desfaz se nada mais aconteceu nesse meio-tempo
+    if(id === humorId){ urso.dataset.humor = "normal"; balao.classList.remove("on"); }
+  }, ms);
+}
+
+/* OLHOS: a pupila anda até 7px na direção do dedo/mouse */
+function olharPara(x, y){
+  pupilas.forEach(p => {
+    const r = p.parentElement.getBoundingClientRect();
+    const dx = x - (r.left + r.width/2), dy = y - (r.top + r.height/2);
+    const d = Math.hypot(dx, dy) || 1, m = Math.min(7, d/12);
+    p.style.transform = `translate(${dx/d*m}px, ${dy/d*m}px)`;
+  });
+}
+const olharCampo = () => { const r = campo.getBoundingClientRect(); olharPara(r.left + r.width/2, r.top + r.height/2); };
+
+/* SONINHO: sem mexer em nada por 20s, o urso dorme; qualquer toque acorda */
+function atividade(){
+  if(urso.dataset.humor === "sono") humor("surpreso", "Ah! Tô acordado!", 1800);
+  clearTimeout(soninho);
+  soninho = setTimeout(() => humor("sono", "Zzz…"), 20000);
+}
+document.addEventListener("pointermove", e => { olharPara(e.clientX, e.clientY); atividade(); });
+document.addEventListener("pointerdown", e => { olharPara(e.clientX, e.clientY); atividade(); });
+document.addEventListener("keydown", atividade);
+
+/* CAMPO DO LINK */
+campo.addEventListener("focus", () => { olharCampo(); if(!campo.value) humor("atento", "Pode colar aqui!", 2500); });
+let ultimaRede = "";
+campo.addEventListener("input", () => {
+  olharCampo();
+  const v = campo.value.trim(), rede = detectarRede(v);
+  if(!v){ ultimaRede = ""; humor("normal"); return; }
+  if(rede && rede !== ultimaRede){ ultimaRede = rede; humor("feliz", `Ah, ${rede}! Conheço bem!`, 3000); }
+  else if(!rede){ ultimaRede = ""; if(/^https?:\/\/\S+\.\S+/.test(v)) humor("atento", "Esse site eu não conheço, mas posso tentar!", 3500); }
+});
+$("colar").addEventListener("click", () => setTimeout(() => {
+  if(campo.value.trim()) humor("feliz", "Colou! Agora é só baixar 👇", 3000);
+}, 250));
+
+/* FORMATO: Áudio coloca fones de ouvido; Vídeo tira */
+document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => {
+  const audio = b.dataset.fmt === "mp3";
+  urso.classList.toggle("fones", audio);
+  humor("feliz", audio ? "Só o som! 🎧" : "Vídeo, bora! 🎬", 2200);
+}));
+
+/* HISTÓRICO: óculos enquanto o painel está aberto */
+$("abrirHist").addEventListener("click", () => humor("atento", "Vamos ver o que você já baixou…", 3000));
+document.addEventListener("click", () => setTimeout(() => urso.classList.toggle("oculos", $("painel").classList.contains("aberto")), 0));
+
+/* ERROS E SUCESSO: reaproveita as funções da seção 13 e 15 e acrescenta a reação */
+const _erro = mostrarErro;
+mostrarErro = msg => {
+  _erro(msg);
+  if(/link completo/.test(msg)) humor("confuso", "Hmm… isso não parece um link", 4000);
+  else humor("triste", "Ops… deu ruim 😢", 5000);
+};
+const _resultado = mostrarResultado;
+mostrarResultado = d => { _resultado(d); humor("festa", "Prontinho! 🎉", 4500); };
+
+/* CARINHO: tocar no urso = cócegas; 5 toques seguidos = tonto */
+let toques = [];
+urso.addEventListener("click", () => {
+  const agora = Date.now();
+  toques = toques.filter(t => agora - t < 2500).concat(agora);
+  if(toques.length >= 5){ toques = []; humor("tonto", "Tô tonto… 😵", 3000); }
+  else humor("cocegas", "Hihi! Cócegas!", 1200);
+});
+
+/* ABERTURA: urso olha para você e cumprimenta */
+olharPara(innerWidth/2, innerHeight*0.55);
+setTimeout(() => humor("feliz", "Oi! Cole um link aqui 👇", 3500), 600);
+atividade();
+</script>
+</body>
+</html>
