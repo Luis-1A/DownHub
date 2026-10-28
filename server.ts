@@ -95,14 +95,14 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
     }
 
     // Attach same-origin streaming proxy paths
-    const isYouTubeSource = cleanUrl.includes('youtube.com') || cleanUrl.includes('youtu.be') || media.platform === 'youtube';
+    const isSpecialSource = cleanUrl.includes('youtube.com') || cleanUrl.includes('youtu.be') || media.platform === 'youtube' || media.botChallenge || !media.directVideoUrl?.startsWith('http') || media.directVideoUrl?.includes('/embed/');
     const topQuality = (media.qualities && media.qualities.length > 0) ? media.qualities[0].quality : '1080p';
 
-    const proxyVideoUrl = isYouTubeSource
+    const proxyVideoUrl = isSpecialSource
       ? `/api/proxy?source=${encodeURIComponent(cleanUrl)}&quality=${encodeURIComponent(topQuality)}&filename=${encodeURIComponent(media.title + '.mp4')}&download=true`
       : `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(media.title + '.mp4')}`;
 
-    const proxyAudioUrl = isYouTubeSource
+    const proxyAudioUrl = isSpecialSource
       ? `/api/proxy?source=${encodeURIComponent(cleanUrl)}&asAudio=true&filename=${encodeURIComponent(media.title + '.mp3')}&download=true`
       : (media.audioUrl
           ? `/api/proxy?url=${encodeURIComponent(media.audioUrl)}&filename=${encodeURIComponent(media.title + '.mp3')}`
@@ -116,14 +116,14 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
         proxyAudioUrl,
         qualities: (media.qualities || []).map((q) => ({
           ...q,
-          proxyUrl: isYouTubeSource
+          proxyUrl: isSpecialSource
             ? `/api/proxy?source=${encodeURIComponent(cleanUrl)}&quality=${encodeURIComponent(q.quality)}&filename=${encodeURIComponent(media.title + `_${q.quality}.mp4`)}&download=true`
             : `/api/proxy?url=${encodeURIComponent(q.url)}&filename=${encodeURIComponent(media.title + `_${q.quality}.mp4`)}`
         }))
       }
     });
   } catch (err: any) {
-    console.error('[pornhub3.0] Error resolving media:', err);
+    console.log('[pornhub3.0] Resolve media issue:', err?.message || err);
     return res.status(500).json({
       success: false,
       error: 'Erro interno ao processar download. Tente novamente em alguns instantes.'
@@ -207,20 +207,25 @@ app.all('/api/proxy', async (req, res) => {
 
       const height = qualityStr.includes('720') ? 720 : qualityStr.includes('480') ? 480 : qualityStr.includes('360') ? 360 : 1080;
 
-      console.log(`[pornhub3.0] yt-dlp high-def stream: ${sourceUrl} (format: ${ext}, height: ${height})`);
+      const nodePath = process.execPath;
+      const commonArgs: string[] = [];
+      if (nodePath && fs.existsSync(nodePath)) {
+        commonArgs.push('--js-runtimes', `node:${nodePath}`);
+      }
+      if (fs.existsSync('/usr/bin/ffmpeg')) {
+        commonArgs.push('--ffmpeg-location', '/usr/bin/ffmpeg');
+      }
 
       const args = isAudio
         ? [
-            '--js-runtimes', 'node:/usr/local/bin/node',
-            '--ffmpeg-location', '/usr/bin/ffmpeg',
+            ...commonArgs,
             '-x', '--audio-format', 'mp3',
             '--audio-quality', '0',
             '-o', tmpFile,
             sourceUrl
           ]
         : [
-            '--js-runtimes', 'node:/usr/local/bin/node',
-            '--ffmpeg-location', '/usr/bin/ffmpeg',
+            ...commonArgs,
             '-f', `bv*[height<=${height}][ext=mp4]+ba[ext=m4a]/b[height<=${height}][ext=mp4]/b[height<=${height}]/best`,
             '-o', tmpFile,
             sourceUrl
@@ -323,7 +328,7 @@ app.all('/api/proxy', async (req, res) => {
       res.end();
     }
   } catch (err: any) {
-    console.error('[pornhub3.0] Proxy error:', err);
+    console.log('[pornhub3.0] Proxy note:', err?.message || err);
     if (!res.headersSent) {
       res.status(502).send('Falha ao transmitir mídia.');
     }

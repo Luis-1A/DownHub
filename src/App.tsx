@@ -109,14 +109,14 @@ interface HistoryItem {
 
 // Supported platforms list with genuine engine support
 const PRIMARY_PLATFORMS = [
-  { name: 'Pornhub', key: 'pornhub', sample: 'https://www.pornhub.com/view_video.php?viewkey=648f93630f9a2', badge: 'PH' },
+  { name: 'Pornhub', key: 'pornhub', sample: 'https://www.pornhub.com/view_video.php?viewkey=6ac55fc0d74e3', badge: 'PH' },
+  { name: 'XVideos', key: 'xvideos', sample: 'https://www.xvideos.com/video.omiiaic590f/sneaky_quiet_sex_with_sister_s_best_friend', badge: 'XV' },
   { name: 'TikTok', key: 'tiktok', sample: 'https://vt.tiktok.com/ZSgV5fY7m/', badge: 'TT' },
   { name: 'YouTube', key: 'youtube', sample: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', badge: 'YT' },
-  { name: 'X / Twitter', key: 'twitter', sample: 'https://x.com/NASA/status/1788647039578030219', badge: 'X' },
-  { name: 'Instagram', key: 'instagram', sample: 'https://www.instagram.com/reel/C7X3o4Xp5YQ/', badge: 'IG' },
-  { name: 'Reddit', key: 'reddit', sample: 'https://www.reddit.com/r/videos/comments/test/', badge: 'RD' },
+  { name: 'Instagram', key: 'instagram', sample: 'https://www.instagram.com/reels/', badge: 'IG' },
   { name: 'Direct MP4', key: 'direct', sample: 'https://www.w3schools.com/html/mov_bbb.mp4', badge: 'MP4' },
   { name: 'Vimeo', key: 'vimeo', sample: 'https://vimeo.com/76979871', badge: 'VM' },
+  { name: 'X / Twitter', key: 'twitter', sample: 'https://x.com/elonmusk', badge: 'X' },
 ];
 
 const ADDITIONAL_PLATFORMS = [
@@ -560,9 +560,18 @@ export default function App() {
             setErrorMsg(null);
             setIsBatchOpen(false);
           }}
-          className="font-extrabold text-xl sm:text-2xl tracking-tight cursor-pointer pointer-events-auto select-none flex items-center"
+          className="flex items-center gap-2 cursor-pointer pointer-events-auto select-none group"
+          title="pornhub 3.0 - Fast Multimedia Downloader"
         >
-          baixador<span className="text-[#ffb38a]">.</span>
+          <div className="flex items-center tracking-tight text-xl sm:text-2xl font-black">
+            <span className="text-[#f6f2ff]">pornhub</span>
+            <span className="bg-[#ffb38a] text-[#21184d] px-1.5 py-0.5 rounded-md ml-1 text-base sm:text-lg font-black shadow-[0_0_12px_rgba(255,179,138,0.35)]">
+              3.0
+            </span>
+          </div>
+          <span className="hidden sm:inline-flex items-center text-[10px] uppercase font-mono tracking-wider px-2 py-0.5 rounded-full bg-[rgba(255,255,255,0.06)] text-[#a69dc6] border border-[rgba(255,255,255,0.12)]">
+            Fast Multimedia
+          </span>
         </div>
 
         <div className="flex items-center gap-2 pointer-events-auto">
@@ -674,11 +683,17 @@ export default function App() {
         ) : (
           /* CORE MAIN VIEW */
           <div className="w-full flex flex-col animate-entrance">
+            <div className="flex items-center gap-2 mb-2">
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-bold tracking-wide uppercase bg-[rgba(255,179,138,0.15)] text-[#ffb38a] border border-[rgba(255,179,138,0.3)]">
+                pornhub 3.0
+              </span>
+              <span className="text-xs text-[#a69dc6]">Universal Downloader</span>
+            </div>
             <h1 className="text-[clamp(2.4rem,8.5vw,3.8rem)] leading-none font-extrabold tracking-[-0.035em] text-[#f6f2ff]">
               Cole o link.<br />Leve o vídeo.
             </h1>
-            <p className="text-[#a69dc6] mt-4 mb-8 text-base leading-snug max-w-[36ch]">
-              Funciona com YouTube, TikTok, Instagram, X e mais. Sem login e sem anúncios.
+            <p className="text-[#a69dc6] mt-4 mb-8 text-base leading-snug max-w-[42ch]">
+              Baixe vídeos e áudios do YouTube, Instagram, TikTok, Pornhub, XVideos, X/Twitter e mais de 1000 plataformas com velocidade máxima.
             </p>
 
             {/* A PÍLULA: INPUT + COLAR + ENVIAR LINK */}
