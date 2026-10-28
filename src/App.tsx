@@ -105,17 +105,6 @@ interface HistoryItem {
   cloudSynced?: boolean;
 }
 
-const PRIMARY_PLATFORMS = [
-  { name: 'YouTube', sample: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', badge: 'YT' },
-  { name: 'TikTok', sample: 'https://vt.tiktok.com/ZSgV5fY7m/', badge: 'TT' },
-  { name: 'Instagram', sample: 'https://www.instagram.com/reels/', badge: 'IG' },
-  { name: 'Pornhub', sample: 'https://www.pornhub.com/view_video.php?viewkey=6ac55fc0d74e3', badge: 'PH' },
-  { name: 'XVideos', sample: 'https://www.xvideos.com/video.omiiaic590f/sneaky_quiet_sex_with_sister_s_best_friend', badge: 'XV' },
-  { name: 'Direct MP4', sample: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4', badge: 'MP4' },
-  { name: 'Vimeo', sample: 'https://vimeo.com/76979871', badge: 'VM' },
-  { name: 'X / Twitter', sample: 'https://x.com/elonmusk', badge: 'X' },
-];
-
 export function App() {
   const [url, setUrl] = useState('');
   const [formato, setFormato] = useState<'mp4' | 'mp3'>('mp4');
@@ -136,30 +125,31 @@ export function App() {
   const [videoDims, setVideoDims] = useState<{ width: number; height: number } | null>(null);
   const [aspectRatio, setAspectRatio] = useState<number | null>(null); // width / height
 
-  // Bear interactive emotional state
-  const [humor, setHumor] = useState<'normal' | 'feliz' | 'festa' | 'cocegas' | 'pensando' | 'atento' | 'surpreso' | 'confuso' | 'triste' | 'sono' | 'tonto'>('normal');
-  const [balaoFala, setBalaoFala] = useState<string | null>(null);
-  const humorTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const sleepTimerRef = useRef<NodeJS.Timeout | null>(null);
+  // Bear interactive emotional state & speech management
+  const [humor, setHumor] = useState<'normal' | 'feliz' | 'festa' | 'cocegas' | 'pensando' | 'atento' | 'surpreso' | 'confuso' | 'triste' | 'sono' | 'tonto'>('feliz');
+  const [balaoFala, setBalaoFala] = useState<string | null>('Oi! Cole um link aqui 👇');
+  const speechIdRef = useRef(0);
   const tapTimesRef = useRef<number[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const playerContainerRef = useRef<HTMLDivElement>(null);
 
-  // Helper to trigger bear emotional reactions
-  const dispararHumor = useCallback((novoHumor: typeof humor, fala?: string, duracaoMs: number = 0) => {
-    if (humorTimerRef.current) clearTimeout(humorTimerRef.current);
+  // Controlled speech trigger: generous duration so speeches don't disappear prematurely
+  const dispararHumor = useCallback((novoHumor: typeof humor, fala?: string, duracaoMs: number = 8000) => {
+    const currentId = ++speechIdRef.current;
     setHumor(novoHumor);
     if (fala) {
       setBalaoFala(fala);
+      if (duracaoMs > 0) {
+        setTimeout(() => {
+          if (currentId === speechIdRef.current) {
+            setHumor('normal');
+            setBalaoFala(null);
+          }
+        }, duracaoMs);
+      }
     } else {
       setBalaoFala(null);
-    }
-    if (duracaoMs > 0) {
-      humorTimerRef.current = setTimeout(() => {
-        setHumor('normal');
-        setBalaoFala(null);
-      }, duracaoMs);
     }
   }, []);
 
@@ -185,43 +175,17 @@ export function App() {
     }
   }, [olharPara]);
 
-  // Inactivity tracking (sleep after 20s)
-  const registrarAtividade = useCallback(() => {
-    if (sleepTimerRef.current) clearTimeout(sleepTimerRef.current);
-    if (humor === 'sono') {
-      dispararHumor('surpreso', 'Ah! Tô acordado!', 1800);
-    }
-    sleepTimerRef.current = setTimeout(() => {
-      dispararHumor('sono', 'Zzz…');
-    }, 20000);
-  }, [dispararHumor, humor]);
-
-  // Global pointer tracking
+  // Global pointer tracking: ONLY moves the eyes smoothly, no spontaneous talk
   useEffect(() => {
     const handlePointerMove = (e: PointerEvent) => {
       olharPara(e.clientX, e.clientY);
-      registrarAtividade();
     };
-    const handleKeyDown = () => registrarAtividade();
 
     window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('keydown', handleKeyDown);
-
-    // Initial greeting
-    setTimeout(() => {
-      olharPara(window.innerWidth / 2, window.innerHeight * 0.45);
-      dispararHumor('feliz', 'Oi! Cole um link aqui 👇', 3500);
-    }, 500);
-
-    registrarAtividade();
-
     return () => {
       window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('keydown', handleKeyDown);
-      if (humorTimerRef.current) clearTimeout(humorTimerRef.current);
-      if (sleepTimerRef.current) clearTimeout(sleepTimerRef.current);
     };
-  }, [olharPara, registrarAtividade, dispararHumor]);
+  }, [olharPara]);
 
   // Bear click interaction (tickles and dizziness)
   const handleUrsoClick = () => {
@@ -229,9 +193,9 @@ export function App() {
     tapTimesRef.current = tapTimesRef.current.filter((t) => now - t < 2500).concat(now);
     if (tapTimesRef.current.length >= 5) {
       tapTimesRef.current = [];
-      dispararHumor('tonto', 'Tô tonto… 😵', 3000);
+      dispararHumor('tonto', 'Tô tonto… 😵', 4000);
     } else {
-      dispararHumor('cocegas', 'Hihi! Cócegas!', 1200);
+      dispararHumor('cocegas', 'Hihi! Cócegas!', 3000);
     }
   };
 
@@ -311,20 +275,22 @@ export function App() {
   // Detect network label for badge
   const redeDetectada = useMemo(() => detectarRede(url.trim()), [url]);
 
-  // Handle URL change
+  // Handle URL change - gives clear friendly guidance with generous time
   const handleUrlChange = (val: string) => {
     setUrl(val);
     setError(null);
     olharParaInput();
 
-    const rede = detectarRede(val.trim());
-    if (!val.trim()) {
-      setHumor('normal');
-      setBalaoFala(null);
-    } else if (rede) {
-      dispararHumor('feliz', `Ah, ${rede}! Conheço bem!`, 3000);
-    } else if (/^https?:\/\/\S+\.\S+/.test(val.trim())) {
-      dispararHumor('atento', 'Esse site eu não conheço, mas posso tentar!', 3500);
+    const clean = val.trim();
+    if (!clean) {
+      dispararHumor('feliz', 'Oi! Cole um link aqui 👇', 10000);
+      return;
+    }
+    const rede = detectarRede(clean);
+    if (rede) {
+      dispararHumor('feliz', `Ah, ${rede}! Conheço bem!`, 8000);
+    } else if (/^https?:\/\/\S+\.\S+/.test(clean)) {
+      dispararHumor('atento', 'Esse site eu posso tentar!', 8000);
     }
   };
 
@@ -335,14 +301,21 @@ export function App() {
       if (text && text.trim()) {
         const clean = text.trim();
         setUrl(clean);
-        handleUrlChange(clean);
+        setError(null);
+        olharParaInput();
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
-        dispararHumor('feliz', 'Colou! Agora é só baixar 👇', 3000);
+
+        const rede = detectarRede(clean);
+        if (rede) {
+          dispararHumor('feliz', `Ah, ${rede}! Agora é só baixar 👇`, 8000);
+        } else {
+          dispararHumor('feliz', 'Colou! Agora é só baixar 👇', 8000);
+        }
       }
     } catch {
       setError('Não foi possível acessar a área de transferência. Cole o link manualmente no campo.');
-      dispararHumor('confuso', 'Toque no campo e cole o link', 3500);
+      dispararHumor('confuso', 'Toque no campo e cole o link', 6000);
     }
   };
 
@@ -350,9 +323,9 @@ export function App() {
   const handleFormatoChange = (novoFormato: 'mp4' | 'mp3') => {
     setFormato(novoFormato);
     if (novoFormato === 'mp3') {
-      dispararHumor('feliz', 'Só o som! 🎧', 2500);
+      dispararHumor('feliz', 'Só o som! 🎧', 6000);
     } else {
-      dispararHumor('feliz', 'Vídeo, bora! 🎬', 2500);
+      dispararHumor('feliz', 'Vídeo, bora! 🎬', 6000);
     }
   };
 
@@ -361,13 +334,13 @@ export function App() {
     const rawUrl = (targetUrl || url).trim();
     if (!rawUrl) {
       setError('Por favor, cole um link para processar.');
-      dispararHumor('confuso', 'Hmm… cadê o link?', 3000);
+      dispararHumor('confuso', 'Hmm… cadê o link?', 6000);
       return;
     }
 
     if (!/^https?:\/\//i.test(rawUrl)) {
       setError('Cole um link válido começando com http:// ou https://');
-      dispararHumor('confuso', 'Hmm… isso não parece um link', 3500);
+      dispararHumor('confuso', 'Hmm… isso não parece um link', 6000);
       return;
     }
 
@@ -645,8 +618,21 @@ export function App() {
             <div className="fx" style={{ left: '138px', top: '2px', '--d': '0.9s' } as any}>✦</div>
           </div>
 
-          {/* Speech bubble */}
-          <div className={`balao ${balaoFala ? 'on' : ''}`} role="status" aria-live="polite">
+          {/* Speech bubble - dismissible on click */}
+          <div
+            className={`balao ${balaoFala ? 'on' : ''}`}
+            onClick={() => {
+              setBalaoFala(null);
+              setHumor('normal');
+            }}
+            style={{
+              cursor: balaoFala ? 'pointer' : 'default',
+              pointerEvents: balaoFala ? 'auto' : 'none'
+            }}
+            title={balaoFala ? 'Toque para fechar a fala' : undefined}
+            role="status"
+            aria-live="polite"
+          >
             {balaoFala}
           </div>
         </div>
@@ -667,7 +653,9 @@ export function App() {
             onChange={(e) => handleUrlChange(e.target.value)}
             onFocus={() => {
               olharParaInput();
-              if (!url) dispararHumor('atento', 'Pode colar aqui!', 2500);
+              if (!url.trim()) {
+                dispararHumor('atento', 'Pode colar aqui!', 8000);
+              }
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') processarLink();
@@ -759,24 +747,6 @@ export function App() {
           </div>
         </div>
 
-        {/* QUICK PLATFORM PILLS FOR TESTING */}
-        <div className="mt-4 flex flex-wrap gap-1.5 items-center">
-          <span className="text-xs text-[var(--muted)] mr-1">Exemplos rápidos:</span>
-          {PRIMARY_PLATFORMS.map((p) => (
-            <button
-              key={p.name}
-              type="button"
-              onClick={() => {
-                setUrl(p.sample);
-                handleUrlChange(p.sample);
-                processarLink(p.sample);
-              }}
-              className="text-xs px-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)] transition-colors"
-            >
-              {p.name}
-            </button>
-          ))}
-        </div>
 
         {/* ERROR MESSAGE DISPLAY */}
         {error && (
