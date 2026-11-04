@@ -81,15 +81,32 @@ interface ExtractedMedia {
   platform: string;
   platformLabel: string;
   directVideoUrl: string;
+  streamUrl?: string;
   proxyVideoUrl?: string;
+  downloadVideoUrl?: string;
   audioUrl?: string;
   proxyAudioUrl?: string;
+  downloadAudioUrl?: string;
   qualities: MediaQuality[];
   views?: string;
   youtubeId?: string;
   embedUrl?: string;
   botChallenge?: boolean;
   sourceUrl: string;
+  isPhotoMode?: boolean;
+  photoCount?: number;
+  note?: string;
+  // Quality & Media Info Fields
+  height?: number;
+  width?: number;
+  fps?: number;
+  filesize?: number;
+  filesizeText?: string;
+  format?: string;
+  vcodec?: string;
+  acodec?: string;
+  hasAudio?: boolean;
+  availableResolutions?: string[];
 }
 
 interface HistoryItem {
@@ -116,6 +133,11 @@ export function App() {
   const [showAllQualities, setShowAllQualities] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  // Quality, Audio Volume & Photo Mode timing preferences
+  const [selectedQuality, setSelectedQuality] = useState<'auto' | 'max' | '1080p' | '720p' | '480p' | '360p'>('auto');
+  const [selectedVolume, setSelectedVolume] = useState<'50' | '75' | '100' | '125' | '150'>('100');
+  const [selectedPhotoDuration, setSelectedPhotoDuration] = useState<number>(3);
+
   // Video Player state & adaptive aspect ratio
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -132,6 +154,7 @@ export function App() {
   const tapTimesRef = useRef<number[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const playPromiseRef = useRef<Promise<void> | null>(null);
   const playerContainerRef = useRef<HTMLDivElement>(null);
 
   // Controlled speech trigger: generous duration so speeches don't disappear prematurely
@@ -371,6 +394,23 @@ export function App() {
       }
 
       const item: ExtractedMedia = data.media;
+
+      if (videoRef.current) {
+        try {
+          if (playPromiseRef.current) {
+            playPromiseRef.current
+              .then(() => {
+                if (videoRef.current && !videoRef.current.paused) videoRef.current.pause();
+              })
+              .catch(() => {});
+          } else {
+            videoRef.current.pause();
+          }
+        } catch {}
+      }
+      setIsPlaying(false);
+      setCurrentTime(0);
+
       setMedia(item);
 
       // Pre-estimate aspect ratio if platform is known vertical
@@ -418,15 +458,39 @@ export function App() {
     setDuration(v.duration || 0);
   };
 
-  // Video playback controls
+  // Video playback controls with interruption-safe promise handling
   const togglePlay = () => {
-    if (!videoRef.current) return;
-    if (videoRef.current.paused) {
-      videoRef.current.play();
-      setIsPlaying(true);
+    const video = videoRef.current;
+    if (!video) return;
+
+    if (video.paused) {
+      const promise = video.play();
+      if (promise !== undefined) {
+        playPromiseRef.current = promise;
+        promise
+          .then(() => {
+            playPromiseRef.current = null;
+          })
+          .catch((err: any) => {
+            playPromiseRef.current = null;
+            // Catch AbortError when play was cleanly interrupted by pause
+            if (err?.name !== 'AbortError') {
+              console.warn('Playback notice:', err?.message || err);
+            }
+          });
+      }
     } else {
-      videoRef.current.pause();
-      setIsPlaying(false);
+      if (playPromiseRef.current) {
+        playPromiseRef.current
+          .then(() => {
+            if (videoRef.current && !videoRef.current.paused) {
+              videoRef.current.pause();
+            }
+          })
+          .catch(() => {});
+      } else {
+        video.pause();
+      }
     }
   };
 
@@ -454,16 +518,93 @@ export function App() {
     }
   };
 
-  // Best video & audio download targets
+  // Best video & audio download targets with custom quality & volume params
   const bestVideoUrl = useMemo(() => {
     if (!media) return '';
-    return media.proxyVideoUrl || media.directVideoUrl || (media.qualities && media.qualities[0]?.url) || '';
-  }, [media]);
+    if (media.isPhotoMode) {
+      return `/api/slideshow/${media.id}.mp4?duration=${selectedPhotoDuration}&download=true&filename=${encodeURIComponent((media.title || 'tiktok_photos').replace(/["\r\n/\\]/g, '_') + '.mp4')}`;
+    }
+    const base = media.downloadVideoUrl || media.proxyVideoUrl || media.directVideoUrl || '';
+    if (!base) return '';
+    const hasQuery = base.includes('?');
+    const separator = hasQuery ? '&' : '?';
+    return `${base}${separator}quality=${selectedQuality}&volume=${selectedVolume}`;
+  }, [media, selectedQuality, selectedVolume, selectedPhotoDuration]);
 
   const bestAudioUrl = useMemo(() => {
     if (!media) return '';
-    return media.proxyAudioUrl || media.audioUrl || media.proxyVideoUrl || media.directVideoUrl || '';
-  }, [media]);
+    const base = media.downloadAudioUrl || media.proxyAudioUrl || media.audioUrl || '';
+    if (!base) return '';
+    const hasQuery = base.includes('?');
+    const separator = hasQuery ? '&' : '?';
+    return `${base}${separator}volume=${selectedVolume}`;
+  }, [media, selectedVolume]);
+
+  // Max original available resolution
+  const maxAvailableHeight = useMemo(() => {
+    if (!media) return 1080;
+    if (media.height && media.height > 0) return media.height;
+    if (videoDims?.height && videoDims.height > 0) return videoDims.height;
+    if (media.qualities && media.qualities.length > 0) {
+      for (const q of media.qualities) {
+        const m = q.quality.match(/(\d{3,4})p?/);
+        if (m) return parseInt(m[1], 10);
+      }
+    }
+    return 1080;
+  }, [media, videoDims]);
+
+  // Pre-download Info Card computed specs
+  const downloadSpecs = useMemo(() => {
+    if (!media) return null;
+
+    let resLabel = 'Original';
+    let height = maxAvailableHeight;
+
+    if (selectedQuality === 'auto') {
+      resLabel = `${height}p (Melhor Automática)`;
+    } else if (selectedQuality === 'max') {
+      resLabel = `${height}p (Resolução Máxima Original)`;
+    } else if (selectedQuality === '1080p') {
+      resLabel = '1080p Full HD';
+      height = Math.min(height, 1080);
+    } else if (selectedQuality === '720p') {
+      resLabel = '720p HD';
+      height = Math.min(height, 720);
+    } else if (selectedQuality === '480p') {
+      resLabel = '480p SD';
+      height = Math.min(height, 480);
+    } else if (selectedQuality === '360p') {
+      resLabel = '360p Econômica';
+      height = Math.min(height, 360);
+    }
+
+    const fps = media.fps ? `${media.fps} FPS` : 'Taxa Original Preservada';
+    const codec = media.vcodec ? `${media.vcodec.toUpperCase()} / H.264` : 'H.264 / MP4 Universal';
+    const audioInfo = media.hasAudio === false
+      ? 'Vídeo Mudo (Sem Áudio)'
+      : `Áudio Original (${selectedVolume}% de volume${selectedVolume !== '100' ? ' + Limiter Anti-Clipping' : ''})`;
+
+    const sizeEstimate = media.filesizeText
+      ? (selectedQuality === 'auto' || selectedQuality === 'max'
+          ? media.filesizeText
+          : `~${(parseInt(media.filesizeText, 10) * (height / maxAvailableHeight)).toFixed(1)} MB (Otimizado)`)
+      : (height >= 1080 ? '~25 - 60 MB' : (height >= 720 ? '~15 - 35 MB' : '~6 - 15 MB'));
+
+    const modeLabel = (selectedQuality === 'auto' || selectedQuality === 'max') && selectedVolume === '100'
+      ? 'Preservação Direta (Zero perda / Sem recodificação)'
+      : 'Conversão Otimizada FFmpeg (Lanczos + Preservação de FPS)';
+
+    return {
+      resLabel,
+      height,
+      fps,
+      codec,
+      audioInfo,
+      sizeEstimate,
+      modeLabel
+    };
+  }, [media, selectedQuality, selectedVolume, maxAvailableHeight]);
 
   const topQualityLabel = useMemo(() => {
     if (!media?.qualities || media.qualities.length === 0) return 'Melhor Qualidade';
@@ -784,9 +925,11 @@ export function App() {
                   <div className="relative w-full h-full group flex items-center justify-center bg-black">
                     <video
                       ref={videoRef}
-                      src={media.directVideoUrl}
+                      src={media.streamUrl || media.proxyVideoUrl || media.directVideoUrl}
                       poster={media.thumbnail}
                       onLoadedMetadata={handleVideoMetadata}
+                      onPlay={() => setIsPlaying(true)}
+                      onPause={() => setIsPlaying(false)}
                       onTimeUpdate={() => {
                         if (videoRef.current) setCurrentTime(videoRef.current.currentTime);
                       }}
@@ -861,6 +1004,13 @@ export function App() {
                   {media.platformLabel}
                 </span>
 
+                {media.isPhotoMode && (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--peach)] text-[#1c1815] flex items-center gap-1">
+                    <span>✨</span>
+                    <span>Photo Mode ({media.photoCount} fotos em vídeo)</span>
+                  </span>
+                )}
+
                 {aspectRatio && (
                   <span className="px-2 py-0.5 rounded-full text-xs bg-white/10 text-[var(--muted)] font-mono">
                     {aspectRatio < 0.8 ? 'Vertical (9:16)' : (aspectRatio <= 1.2 ? 'Quadrado (1:1)' : 'Horizontal (16:9)')}
@@ -882,60 +1032,314 @@ export function App() {
               <p className="text-sm text-[var(--muted)] mt-1">
                 {[media.platformLabel, media.author].filter(Boolean).join(' • ')}
               </p>
+
+              {media.note && (
+                <div className="mt-3 p-3 rounded-xl bg-white/5 border border-white/10 text-xs text-[var(--muted)] leading-relaxed flex items-start gap-2">
+                  <span className="text-[var(--lilac)] text-sm">ℹ️</span>
+                  <span>{media.note}</span>
+                </div>
+              )}
             </div>
+
+            {/* ============================================================
+               QUALITY & VOLUME & PHOTO DURATION SELECTORS + PRE-DOWNLOAD SPECS
+               ============================================================ */}
+            {!media.botChallenge && (
+              <div className="px-5 pt-1 pb-3 grid gap-4 border-t border-[var(--line)]">
+                {/* 1. SELETOR DE QUALIDADE DO VÍDEO */}
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="text-xs font-bold uppercase tracking-wider text-[var(--muted)] flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-[var(--lilac)]" />
+                      <span>Qualidade do Vídeo</span>
+                    </label>
+                    <span className="text-[11px] text-[var(--muted)]">
+                      Original: <b className="text-[var(--ink)]">{maxAvailableHeight}p</b>
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                    {[
+                      { key: 'auto', label: 'Automática', desc: 'Melhor real', minH: 0 },
+                      { key: 'max', label: 'Máxima', desc: `${maxAvailableHeight}p Nativa`, minH: 0 },
+                      { key: '1080p', label: '1080p', desc: 'Full HD', minH: 1080 },
+                      { key: '720p', label: '720p', desc: 'Boa HD', minH: 720 },
+                      { key: '480p', label: '480p', desc: 'Média SD', minH: 480 },
+                      { key: '360p', label: '360p', desc: 'Econômica', minH: 360 }
+                    ].map((opt) => {
+                      const isUnavailable = opt.minH > 0 && maxAvailableHeight < opt.minH;
+                      const isSelected = selectedQuality === opt.key;
+
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => {
+                            if (isUnavailable) {
+                              dispararHumor(
+                                'atento',
+                                `Este vídeo tem resolução máxima de ${maxAvailableHeight}p. Mantivemos a melhor qualidade real para evitar esticar a imagem!`,
+                                4500
+                              );
+                              setSelectedQuality('auto');
+                            } else {
+                              setSelectedQuality(opt.key as any);
+                              dispararHumor(
+                                'normal',
+                                opt.key === 'auto'
+                                  ? 'Qualidade Automática: melhor versão original garantida!'
+                                  : `Qualidade selecionada: ${opt.label} (${opt.desc})`,
+                                3000
+                              );
+                            }
+                          }}
+                          className={`flex flex-col items-center justify-center py-2 px-1.5 rounded-xl text-center border transition-all ${
+                            isSelected
+                              ? 'bg-[var(--lilac)] border-[var(--lilac)] text-[#14301f] font-bold shadow-sm'
+                              : isUnavailable
+                              ? 'bg-white/[0.02] border-white/5 text-[var(--muted)] opacity-50 cursor-not-allowed'
+                              : 'bg-white/5 border-[var(--line)] text-[var(--ink)] hover:bg-white/10'
+                          }`}
+                          title={isUnavailable ? `Indisponível (o original é ${maxAvailableHeight}p)` : opt.desc}
+                        >
+                          <span className="text-xs font-semibold leading-tight">{opt.label}</span>
+                          <span className={`text-[10px] mt-0.5 ${isSelected ? 'text-[#14301f]/80' : 'text-[var(--muted)]'}`}>
+                            {isUnavailable ? 'Não disp.' : opt.desc}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 2. CONTROLE DE VOLUME DO ÁUDIO */}
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="text-xs font-bold uppercase tracking-wider text-[var(--muted)] flex items-center gap-1.5">
+                      <Volume2 className="w-3.5 h-3.5 text-[var(--peach)]" />
+                      <span>Volume do Áudio</span>
+                    </label>
+                    <span className="text-[11px] text-[var(--muted)]">
+                      {selectedVolume === '100' ? 'Original' : `${selectedVolume}% ${parseInt(selectedVolume, 10) > 100 ? '(Limiter Anti-Clipping)' : ''}`}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {[
+                      { val: '50', label: '50%', sub: 'Baixo' },
+                      { val: '75', label: '75%', sub: 'Suave' },
+                      { val: '100', label: '100%', sub: 'Original' },
+                      { val: '125', label: '125%', sub: 'Reforço' },
+                      { val: '150', label: '150%', sub: 'Potente' }
+                    ].map((v) => {
+                      const isSelected = selectedVolume === v.val;
+                      return (
+                        <button
+                          key={v.val}
+                          type="button"
+                          onClick={() => {
+                            setSelectedVolume(v.val as any);
+                            dispararHumor(
+                              'normal',
+                              v.val === '100'
+                                ? 'Volume original preservado sem alterações.'
+                                : `Volume ajustado para ${v.label} com equalização balanceada.`,
+                              2500
+                            );
+                          }}
+                          className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-center border transition-all ${
+                            isSelected
+                              ? 'bg-[var(--peach)] border-[var(--peach)] text-[#1c1815] font-bold shadow-sm'
+                              : 'bg-white/5 border-[var(--line)] text-[var(--ink)] hover:bg-white/10'
+                          }`}
+                        >
+                          <span className="text-xs font-semibold">{v.label}</span>
+                          <span className={`text-[10px] ${isSelected ? 'text-[#1c1815]/75' : 'text-[var(--muted)]'}`}>
+                            {v.sub}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 3. SELETOR DE TEMPO POR FOTO (QUANDO FOR PHOTO MODE / CARROSSEL) */}
+                {media.isPhotoMode && (
+                  <div className="p-3 rounded-2xl bg-[rgba(255,194,142,0.08)] border border-[rgba(255,194,142,0.25)]">
+                    <div className="flex items-center justify-between mb-2">
+                      <label className="text-xs font-bold text-[var(--peach)] flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>Tempo de Exibição por Foto (Vídeo MP4)</span>
+                      </label>
+                      <span className="text-xs font-mono text-[var(--peach)] font-bold">
+                        {selectedPhotoDuration}s / foto
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {[
+                        { sec: 1, label: '1s', tip: 'Rápido' },
+                        { sec: 2, label: '2s', tip: 'Dinâmico' },
+                        { sec: 3, label: '3s', tip: 'Padrão' },
+                        { sec: 4, label: '4s', tip: 'Suave' },
+                        { sec: 5, label: '5s', tip: 'Lento' }
+                      ].map((t) => {
+                        const isSelected = selectedPhotoDuration === t.sec;
+                        return (
+                          <button
+                            key={t.sec}
+                            type="button"
+                            onClick={() => {
+                              setSelectedPhotoDuration(t.sec);
+                              dispararHumor('feliz', `Cada foto terá ${t.sec} segundo(s) no vídeo final!`, 2500);
+                            }}
+                            className={`py-1.5 px-1 rounded-xl text-center border transition-all ${
+                              isSelected
+                                ? 'bg-[var(--peach)] border-[var(--peach)] text-[#1c1815] font-bold'
+                                : 'bg-black/30 border-white/10 text-[var(--ink)] hover:bg-white/10'
+                            }`}
+                          >
+                            <div className="text-xs font-semibold">{t.label}</div>
+                            <div className={`text-[10px] ${isSelected ? 'text-[#1c1815]/80' : 'text-[var(--muted)]'}`}>{t.tip}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* 4. INFORMAÇÕES ANTES DO DOWNLOAD (CARD COMPACTO E CLARO) */}
+                {downloadSpecs && (
+                  <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-[var(--line)] text-xs grid gap-2">
+                    <div className="flex items-center justify-between font-bold text-[var(--ink)] border-b border-white/5 pb-2">
+                      <span className="flex items-center gap-1.5">
+                        <Layers className="w-3.5 h-3.5 text-[var(--lilac)]" />
+                        <span>Especificações do Arquivo para Download</span>
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-mono text-[var(--muted)]">
+                        {downloadSpecs.modeLabel.includes('Direta') ? 'Zero Recodificação' : 'FFmpeg Otimizado'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1 text-[var(--muted)]">
+                      <div>
+                        <div className="text-[10px] uppercase font-semibold text-[var(--muted)]">Resolução</div>
+                        <div className="font-semibold text-[var(--ink)] text-xs mt-0.5">{downloadSpecs.resLabel}</div>
+                      </div>
+
+                      <div>
+                        <div className="text-[10px] uppercase font-semibold text-[var(--muted)]">Formato & Codec</div>
+                        <div className="font-semibold text-[var(--ink)] text-xs mt-0.5">{downloadSpecs.codec}</div>
+                      </div>
+
+                      <div>
+                        <div className="text-[10px] uppercase font-semibold text-[var(--muted)]">Taxa de Quadros</div>
+                        <div className="font-semibold text-[var(--ink)] text-xs mt-0.5">{downloadSpecs.fps}</div>
+                      </div>
+
+                      <div>
+                        <div className="text-[10px] uppercase font-semibold text-[var(--muted)]">Áudio & Volume</div>
+                        <div className="font-semibold text-[var(--ink)] text-xs mt-0.5">{downloadSpecs.audioInfo}</div>
+                      </div>
+
+                      <div>
+                        <div className="text-[10px] uppercase font-semibold text-[var(--muted)]">Tamanho Estimado</div>
+                        <div className="font-semibold text-[var(--ink)] text-xs mt-0.5">{downloadSpecs.sizeEstimate}</div>
+                      </div>
+
+                      <div>
+                        <div className="text-[10px] uppercase font-semibold text-[var(--muted)]">Qualidade</div>
+                        <div className="font-semibold text-[var(--ok)] text-xs mt-0.5">
+                          {selectedQuality === 'auto' ? 'Melhor Disponível' : selectedQuality.toUpperCase()}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* DOWNLOAD BUTTONS (BEST VIDEO & BEST AUDIO) */}
             <div className="p-5 pt-2 grid gap-2.5">
-              {/* Primary Video Download */}
-              <a
-                href={bestVideoUrl}
-                download={`${media.title || 'video'}.mp4`}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => dispararHumor('festa', 'Baixando seu vídeo! 🎉', 3500)}
-                className="flex items-center justify-between gap-3 bg-[var(--lilac)] hover:bg-[#c3e8ae] text-[#14301f] p-4 rounded-2xl font-bold transition-all shadow-md active:scale-[0.99]"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-[#14301f]/10 grid place-items-center">
-                    <Film className="w-4 h-4" />
+              {/* Primary Video Action */}
+              {(!bestVideoUrl || media.botChallenge) ? (
+                <a
+                  href={media.sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => dispararHumor('festa', `Abrindo em ${media.platformLabel}! 🚀`, 3500)}
+                  className="flex items-center justify-between gap-3 bg-gradient-to-r from-[#e6683c] to-[#bc1888] text-white p-4 rounded-2xl font-bold transition-all shadow-md active:scale-[0.99]"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full bg-white/20 grid place-items-center">
+                      <ExternalLink className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="leading-tight">Abrir na Plataforma ({media.platformLabel})</div>
+                      <div className="text-xs opacity-90 font-medium">Assista em alta definição no app ou navegador</div>
+                    </div>
                   </div>
-                  <div>
-                    <div className="leading-tight">Baixar Vídeo MP4</div>
-                    <div className="text-xs opacity-75 font-medium">{topQualityLabel} • Resolução Máxima</div>
+                  <div className="flex items-center gap-1 text-xs uppercase tracking-wider bg-black/20 px-2.5 py-1 rounded-full">
+                    <span>Abrir</span>
                   </div>
-                </div>
-                <div className="flex items-center gap-1 text-xs uppercase tracking-wider bg-[#14301f]/15 px-2.5 py-1 rounded-full">
-                  <Download className="w-3.5 h-3.5" />
-                  <span>HD</span>
-                </div>
-              </a>
+                </a>
+              ) : (
+                <a
+                  href={bestVideoUrl}
+                  download={`${(media.title || 'video').replace(/["\r\n/\\]/g, '_')}.mp4`}
+                  onClick={() => dispararHumor('festa', media.isPhotoMode ? 'Baixando carrossel em vídeo MP4! 🎬' : 'Baixando seu vídeo MP4! 🎉', 3500)}
+                  className="flex items-center justify-between gap-3 bg-[var(--lilac)] hover:bg-[#c3e8ae] text-[#14301f] p-4 rounded-2xl font-bold transition-all shadow-md active:scale-[0.99]"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full bg-[#14301f]/10 grid place-items-center">
+                      <Film className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="leading-tight">
+                        {media.isPhotoMode ? 'Baixar Vídeo MP4 (Fotos + Música)' : 'Baixar Vídeo MP4'}
+                      </div>
+                      <div className="text-xs opacity-75 font-medium">
+                        {media.isPhotoMode
+                          ? `${media.photoCount} fotos sincronizadas • ${selectedPhotoDuration}s/foto • MP4 único`
+                          : `${selectedQuality === 'auto' ? 'Automática (Melhor)' : selectedQuality.toUpperCase()} • ${downloadSpecs?.resLabel || topQualityLabel} • Vol: ${selectedVolume}%`}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 text-xs uppercase tracking-wider bg-[#14301f]/15 px-2.5 py-1 rounded-full">
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{media.isPhotoMode ? `${selectedPhotoDuration}s` : (selectedQuality === 'auto' ? 'AUTO' : selectedQuality.toUpperCase())}</span>
+                  </div>
+                </a>
+              )}
 
               {/* Primary Audio Download */}
-              <a
-                href={bestAudioUrl}
-                download={`${media.title || 'audio'}.mp3`}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => dispararHumor('festa', 'Baixando seu áudio! 🎧', 3500)}
-                className="flex items-center justify-between gap-3 bg-white/10 hover:bg-white/15 border border-[var(--line)] text-[var(--ink)] p-4 rounded-2xl font-bold transition-all active:scale-[0.99]"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-white/10 grid place-items-center text-[var(--peach)]">
-                    <Music className="w-4 h-4" />
+              {bestAudioUrl && !media.botChallenge && (
+                <a
+                  href={bestAudioUrl}
+                  download={`${(media.title || 'audio').replace(/["\r\n/\\]/g, '_')}.mp3`}
+                  onClick={() => dispararHumor('festa', 'Baixando seu áudio MP3! 🎧', 3500)}
+                  className="flex items-center justify-between gap-3 bg-white/10 hover:bg-white/15 border border-[var(--line)] text-[var(--ink)] p-4 rounded-2xl font-bold transition-all active:scale-[0.99]"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full bg-white/10 grid place-items-center text-[var(--peach)]">
+                      <Music className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="leading-tight">Baixar Áudio MP3</div>
+                      <div className="text-xs text-[var(--muted)] font-normal">
+                        Melhor taxa de amostragem • Volume {selectedVolume}% {parseInt(selectedVolume, 10) > 100 ? '(Limiter Anti-Clipping)' : ''}
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <div className="leading-tight">Baixar Áudio MP3</div>
-                    <div className="text-xs text-[var(--muted)] font-normal">Áudio original cristalino</div>
+                  <div className="flex items-center gap-1 text-xs uppercase tracking-wider bg-white/10 px-2.5 py-1 rounded-full text-[var(--muted)]">
+                    <Download className="w-3.5 h-3.5" />
+                    <span>MP3</span>
                   </div>
-                </div>
-                <div className="flex items-center gap-1 text-xs uppercase tracking-wider bg-white/10 px-2.5 py-1 rounded-full text-[var(--muted)]">
-                  <Download className="w-3.5 h-3.5" />
-                  <span>MP3</span>
-                </div>
-              </a>
+                </a>
+              )}
 
               {/* Secondary Available Qualities Toggle */}
-              {media.qualities && media.qualities.length > 1 && (
+              {media.qualities && media.qualities.length > 1 && !media.botChallenge && (
                 <div className="mt-1">
                   <button
                     type="button"
@@ -952,10 +1356,8 @@ export function App() {
                         <a
                           key={`${q.quality}-${idx}`}
                           href={q.proxyUrl || q.url}
-                          download={`${media.title}_${q.quality}.mp4`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex items-center justify-between text-xs p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-[var(--line)] text-[var(--ink)]"
+                          download={`${(media.title || 'video').replace(/["\r\n/\\]/g, '_')}_${q.quality}.mp4`}
+                          className="flex items-center justify-between p-3 rounded-xl bg-white/5 hover:bg-white/10 text-xs border border-[var(--line)] text-[var(--ink)] transition-colors"
                         >
                           <span className="font-semibold">{q.label}</span>
                           <span className="text-[var(--muted)] flex items-center gap-1">

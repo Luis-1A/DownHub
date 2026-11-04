@@ -35,39 +35,18 @@ try {
   ensureStandaloneYtDlp();
 } catch {}
 
+import { registerTikTokSlideshow } from './slideshow.ts';
+
 export interface MediaQuality {
   quality: string;
   label: string;
   url: string;
-  proxyUrl?: string;
   format?: string;
   size?: string;
-  height?: number;
-  width?: number;
-  fps?: number;
-  hasAudio?: boolean;
-  bitrate?: number;
-  vcodec?: string;
-  acodec?: string;
-  tier?: 'auto' | 'max' | '1080p' | '720p' | '480p' | '360p' | 'other';
-  isAvailable?: boolean;
-  isOriginal?: boolean;
-}
-
-export interface AvailableQualityTiers {
-  auto: boolean;
-  max: boolean;
-  maxLabel: string;
-  maxHeight: number;
-  p1080: boolean;
-  p720: boolean;
-  p480: boolean;
-  p360: boolean;
 }
 
 export function sortQualitiesDescending(qualities: MediaQuality[]): MediaQuality[] {
   const getScore = (q: MediaQuality) => {
-    if (q.height) return q.height;
     const raw = `${q.quality} ${q.label}`.toLowerCase();
     const numMatch = raw.match(/(\d{3,4})p?/);
     if (numMatch) return parseInt(numMatch[1], 10);
@@ -93,9 +72,7 @@ export interface ExtractedMedia {
   platform: string;
   platformLabel: string;
   directVideoUrl: string;
-  proxyVideoUrl?: string;
   audioUrl?: string;
-  proxyAudioUrl?: string;
   qualities: MediaQuality[];
   views?: string;
   description?: string;
@@ -103,124 +80,20 @@ export interface ExtractedMedia {
   embedUrl?: string;
   botChallenge?: boolean;
   sourceUrl: string;
-  // Enhanced media specs
-  maxHeight?: number;
-  maxWidth?: number;
+  isPhotoMode?: boolean;
+  photoCount?: number;
+  note?: string;
+  // Quality & Media Info Fields
+  height?: number;
+  width?: number;
   fps?: number;
+  filesize?: number;
+  filesizeText?: string;
+  format?: string;
+  vcodec?: string;
+  acodec?: string;
   hasAudio?: boolean;
-  audioBitrate?: string;
-  audioCodec?: string;
-  videoCodec?: string;
-  estimatedSize?: string;
-  availableTiers?: AvailableQualityTiers;
-}
-
-export function enrichMediaTiers(media: ExtractedMedia): ExtractedMedia {
-  let maxHeight = media.maxHeight || 0;
-  let maxWidth = media.maxWidth || 0;
-  let maxFps = media.fps || 0;
-  let hasAudio = media.hasAudio ?? (Boolean(media.audioUrl) || media.qualities.some((q) => q.hasAudio !== false));
-  let detectedVcodec = media.videoCodec || '';
-  let detectedAcodec = media.audioCodec || '';
-
-  // Scan all provided qualities
-  for (const q of media.qualities) {
-    const hMatch = q.quality.match(/(\d{3,4})p?/i) || q.label.match(/(\d{3,4})p?/i);
-    const h = q.height || (hMatch ? parseInt(hMatch[1], 10) : 0);
-    if (h > maxHeight) maxHeight = h;
-
-    const wMatch = q.label.match(/(\d{3,4})x(\d{3,4})/i);
-    const w = q.width || (wMatch ? parseInt(wMatch[1], 10) : 0);
-    if (w > maxWidth) maxWidth = w;
-
-    if (q.fps && q.fps > maxFps) maxFps = q.fps;
-    if (q.hasAudio) hasAudio = true;
-    if (q.vcodec && !detectedVcodec) detectedVcodec = q.vcodec;
-    if (q.acodec && !detectedAcodec) detectedAcodec = q.acodec;
-  }
-
-  // Safe fallback if not parsed
-  if (maxHeight === 0) {
-    const text = (media.qualities.map((q) => `${q.quality} ${q.label}`).join(' ') + ' ' + media.title).toLowerCase();
-    if (text.includes('4k') || text.includes('2160')) maxHeight = 2160;
-    else if (text.includes('2k') || text.includes('1440')) maxHeight = 1440;
-    else if (text.includes('1080') || text.includes('full hd') || text.includes('fhd')) maxHeight = 1080;
-    else if (text.includes('720') || text.includes('hd')) maxHeight = 720;
-    else if (text.includes('480')) maxHeight = 480;
-    else if (text.includes('360')) maxHeight = 360;
-    else maxHeight = 720;
-  }
-
-  // Width calculation if missing
-  if (maxWidth === 0 && maxHeight > 0) {
-    maxWidth = Math.round(maxHeight * (16 / 9));
-  }
-
-  const has1080 = maxHeight >= 1080;
-  const has720 = maxHeight >= 720;
-  const has480 = maxHeight >= 480;
-  const has360 = maxHeight >= 360;
-  const isHigherThan1080 = maxHeight > 1080;
-
-  const maxLabel = isHigherThan1080
-    ? (maxHeight >= 2160 ? '4K Ultra HD (2160p)' : `${maxHeight}p (2K Quad HD)`)
-    : (maxHeight >= 1080 ? 'Full HD (1080p)' : (maxHeight >= 720 ? 'HD (720p)' : `${maxHeight}p`));
-
-  const availableTiers: AvailableQualityTiers = {
-    auto: true,
-    max: true,
-    maxLabel: `${maxLabel}${maxFps && maxFps > 30 ? ` ${maxFps}fps` : ''}`,
-    maxHeight,
-    p1080: has1080,
-    p720: has720,
-    p480: has480,
-    p360: has360
-  };
-
-  // Estimate file size if missing based on duration
-  let estimatedSize = media.estimatedSize || '';
-  if (!estimatedSize) {
-    if (media.duration && media.duration > 0) {
-      const mbps = maxHeight >= 2160 ? 12.0 : maxHeight >= 1440 ? 6.0 : maxHeight >= 1080 ? 3.0 : maxHeight >= 720 ? 1.6 : 0.8;
-      const mb = (media.duration * mbps) / 8;
-      estimatedSize = `~${mb.toFixed(1)} MB`;
-    } else {
-      estimatedSize = media.qualities[0]?.size || '~18 MB';
-    }
-  }
-
-  const updatedQualities = media.qualities.map((q) => {
-    const h = q.height || parseInt((q.quality.match(/\d+/) || ['0'])[0], 10);
-    let tier: MediaQuality['tier'] = 'other';
-    if (h >= 1440) tier = 'max';
-    else if (h >= 1080) tier = '1080p';
-    else if (h >= 720) tier = '720p';
-    else if (h >= 480) tier = '480p';
-    else if (h >= 360) tier = '360p';
-
-    return {
-      ...q,
-      tier,
-      height: q.height || (h > 0 ? h : undefined),
-      fps: q.fps || (maxFps > 0 ? maxFps : undefined),
-      hasAudio: q.hasAudio ?? hasAudio,
-      isAvailable: true
-    };
-  });
-
-  return {
-    ...media,
-    maxHeight,
-    maxWidth,
-    fps: maxFps || (maxHeight >= 720 ? 30 : undefined),
-    hasAudio,
-    audioBitrate: '320 kbps (Alta Definição)',
-    audioCodec: detectedAcodec || 'AAC',
-    videoCodec: detectedVcodec || 'H.264',
-    estimatedSize,
-    availableTiers,
-    qualities: updatedQualities
-  };
+  availableResolutions?: string[];
 }
 
 // Cobalt instances list
@@ -260,20 +133,69 @@ export function detectPlatform(rawUrl: string): { key: string; label: string } {
   }
 }
 
-// 1. TikTok via TikWM API (Very fast, watermark-free MP4 + MP3 audio)
+// 1. TikTok via TikWM API (Fast watermark-free MP4 + Photo Mode synthesis to single MP4)
 export async function tryTikTokTikWM(url: string): Promise<ExtractedMedia | null> {
   try {
     const res = await fetch(`https://www.tikwm.com/api/?url=${encodeURIComponent(url)}`, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
       },
-      signal: AbortSignal.timeout(6000)
+      signal: AbortSignal.timeout(8000)
     });
     if (!res.ok) return null;
     const json = (await res.json()) as any;
     if (json?.code === 0 && json?.data) {
       const d = json.data;
+      const isPhotoMode = Array.isArray(d.images) && d.images.length > 0;
+
+      // Handle TikTok Photo Mode (carrossel de fotos com música) -> single MP4 video!
+      if (isPhotoMode) {
+        const photoCount = d.images.length;
+        const postId = String(d.id || Date.now());
+        const audioTrack = d.music || d.music_info?.play || undefined;
+        const duration = d.duration || Math.max(photoCount * 3, 6);
+        const slideshowVideoUrl = `/api/slideshow/${postId}.mp4`;
+
+        registerTikTokSlideshow(postId, {
+          id: postId,
+          title: d.title || `TikTok Carrossel (${photoCount} fotos)`,
+          images: d.images,
+          audioUrl: audioTrack,
+          author: d.author?.nickname || d.author?.unique_id || 'TikTok Creator',
+          cover: d.cover || d.images[0],
+          sourceUrl: url
+        });
+
+        const qualities: MediaQuality[] = [
+          {
+            quality: '1080p',
+            label: `Vídeo MP4 HD (${photoCount} fotos + música original)`,
+            url: slideshowVideoUrl
+          }
+        ];
+
+        return {
+          id: postId,
+          title: d.title || `TikTok Photo Mode (${photoCount} Fotos)`,
+          author: d.author?.nickname || d.author?.unique_id || 'TikTok Creator',
+          duration,
+          thumbnail: d.cover || d.images[0] || '',
+          platform: 'tiktok',
+          platformLabel: 'TikTok (Photo Mode)',
+          directVideoUrl: slideshowVideoUrl,
+          audioUrl: audioTrack,
+          qualities,
+          views: d.play_count ? `${Number(d.play_count).toLocaleString()} views` : undefined,
+          sourceUrl: url,
+          isPhotoMode: true,
+          photoCount,
+          note: `Publicação com ${photoCount} fotografias convertida automaticamente em um único vídeo MP4 de alta definição com áudio sincronizado.`
+        };
+      }
+
       const directVideo = d.hdplay || d.play || d.wmplay;
+      if (!directVideo) return null;
+
       const qualities: MediaQuality[] = [];
       if (d.hdplay) qualities.push({ quality: '1080p', label: 'HD 1080p (Sem marca)', url: d.hdplay });
       if (d.play) qualities.push({ quality: '720p', label: 'SD 720p (Sem marca)', url: d.play });
@@ -294,7 +216,9 @@ export async function tryTikTokTikWM(url: string): Promise<ExtractedMedia | null
         sourceUrl: url
       };
     }
-  } catch {}
+  } catch (err: any) {
+    console.warn('[pornhub3.0] TikWM extractor warning:', err?.message || err);
+  }
   return null;
 }
 
@@ -367,48 +291,72 @@ export async function tryTwitterFX(url: string): Promise<ExtractedMedia | null> 
   return null;
 }
 
-// 2.1 Dedicated Instagram Extractor (Fast parallel probes + Cobalt + btch + embed fallback)
+// 2.1 Dedicated Instagram Extractor (Fast parallel probes + Ultra-IGDL + Snapsave + Cobalt + embed fallback)
 export async function tryInstagram(url: string): Promise<ExtractedMedia | null> {
-  const match = url.match(/instagram\.com\/(?:p|reel|tv)\/([^/?#&]+)/i);
+  const match = url.match(/instagram\.com\/(?:p|reel|reels|tv)\/([^/?#&]+)/i);
   const shortcode = match ? match[1] : '';
 
-  const probeVkr = async (): Promise<ExtractedMedia> => {
-    const res = await fetch(`https://api.vkrdown.com/web/insta?url=${encodeURIComponent(url)}`, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-      },
-      signal: AbortSignal.timeout(2800)
-    });
-    if (!res.ok) throw new Error('vkr fail');
-    const data = (await res.json()) as any;
-    if (data?.data && Array.isArray(data.data) && data.data[0]?.url) {
-      const item = data.data[0];
-      return {
-        id: shortcode || Date.now().toString(),
-        title: data.title || 'Instagram Reel',
-        author: data.author || 'Instagram User',
-        duration: 0,
-        thumbnail: item.thumbnail || '',
-        platform: 'instagram',
-        platformLabel: 'Instagram',
-        directVideoUrl: item.url,
-        qualities: [{ quality: 'hd', label: 'Alta Qualidade (HD)', url: item.url }],
-        sourceUrl: url
-      };
+  // 1. Probe ultra-igdl
+  try {
+    const ultra = await import('ultra-igdl');
+    const client = new (ultra.ultraigdl || (ultra as any).default || ultra)();
+    const result = (await client.download(url)) as any;
+    if (result && Array.isArray(result.media) && result.media.length > 0) {
+      const topMedia = result.media.find((m: any) => m.type === 'video' && m.url) || result.media[0];
+      if (topMedia && topMedia.url) {
+        return {
+          id: shortcode || Date.now().toString(),
+          title: result.caption || 'Instagram Reel',
+          author: result.owner?.username ? `@${result.owner.username}` : 'Instagram Creator',
+          duration: 0,
+          thumbnail: topMedia.thumbnail || result.thumbnail || '',
+          platform: 'instagram',
+          platformLabel: 'Instagram',
+          directVideoUrl: topMedia.url,
+          qualities: [{ quality: '1080p', label: 'Instagram HD (MP4)', url: topMedia.url }],
+          sourceUrl: url
+        };
+      }
     }
-    throw new Error('vkr empty');
-  };
+  } catch {}
 
-  const probeCobalt = async (): Promise<ExtractedMedia> => {
+  // 2. Probe snapsave-media-downloader
+  try {
+    const snap = await import('snapsave-media-downloader');
+    const snapsaveFn = snap.snapsave || (snap as any).default;
+    if (typeof snapsaveFn === 'function') {
+      const snapRes = (await snapsaveFn(url, { retry: 1, retryDelay: 500 })) as any;
+      if (snapRes && snapRes.success && snapRes.data?.media && Array.isArray(snapRes.data.media)) {
+        const video = snapRes.data.media.find((m: any) => m.type === 'video' && m.url) || snapRes.data.media[0];
+        if (video && video.url) {
+          return {
+            id: shortcode || Date.now().toString(),
+            title: snapRes.data.description || 'Instagram Vídeo',
+            author: 'Instagram Creator',
+            duration: 0,
+            thumbnail: video.thumbnail || snapRes.data.preview || '',
+            platform: 'instagram',
+            platformLabel: 'Instagram',
+            directVideoUrl: video.url,
+            qualities: [{ quality: '1080p', label: 'Instagram HD (MP4)', url: video.url }],
+            sourceUrl: url
+          };
+        }
+      }
+    }
+  } catch {}
+
+  // 3. Probe Cobalt
+  try {
     const cobalt = await tryCobalt(url);
     if (cobalt && cobalt.directVideoUrl) return cobalt;
-    throw new Error('cobalt empty');
-  };
+  } catch {}
 
-  const probeBtch = async (): Promise<ExtractedMedia> => {
+  // 4. Probe btch-downloader with safe timeout
+  try {
     const { igdl } = await import('btch-downloader');
     const igPromise = igdl(url);
-    const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 2500));
+    const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 2000));
     const res = (await Promise.race([igPromise, timeoutPromise])) as any;
 
     if (res && res.status && Array.isArray(res.result) && res.result.length > 0) {
@@ -435,15 +383,9 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
         };
       }
     }
-    throw new Error('btch empty');
-  };
-
-  try {
-    const result = await Promise.any([probeVkr(), probeCobalt(), probeBtch()]);
-    if (result) return result;
   } catch {}
 
-  // Resilient embed player fallback with download tunnel
+  // 5. Embed player with resilient playback and direct app link
   if (shortcode) {
     const embedUrl = `https://www.instagram.com/reel/${shortcode}/embed/captioned/`;
     return {
@@ -454,14 +396,12 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
       thumbnail: `https://instagram.com/p/${shortcode}/media/?size=l`,
       platform: 'instagram',
       platformLabel: 'Instagram',
-      directVideoUrl: embedUrl,
+      directVideoUrl: '',
       embedUrl,
       botChallenge: true,
-      qualities: [
-        { quality: '1080p', label: 'Instagram HD (1080p)', url: embedUrl },
-        { quality: 'mp3', label: 'Áudio Original (MP3)', url: embedUrl }
-      ],
-      sourceUrl: url
+      qualities: [],
+      sourceUrl: url,
+      note: 'O Instagram restringe o download direto desta publicação pública sem login. Você pode assistir com qualidade total pelo player integrado ou abrir na plataforma.'
     };
   }
 
@@ -678,16 +618,13 @@ export async function tryYouTube(url: string, mode: 'auto' | 'audio' = 'auto'): 
     thumbnail,
     platform: 'youtube',
     platformLabel: 'YouTube',
-    directVideoUrl: `https://www.youtube-nocookie.com/embed/${videoId}`,
+    directVideoUrl: '',
     youtubeId: videoId,
     embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}`,
     botChallenge: true,
-    qualities: [
-      { quality: '1080p', label: 'Full HD 1080p (MP4)', url: `https://www.youtube-nocookie.com/embed/${videoId}` },
-      { quality: '720p', label: 'HD 720p (MP4)', url: `https://www.youtube-nocookie.com/embed/${videoId}` },
-      { quality: 'mp3', label: 'Áudio Original (MP3)', url: `https://www.youtube-nocookie.com/embed/${videoId}` }
-    ],
-    sourceUrl: url
+    qualities: [],
+    sourceUrl: url,
+    note: 'O YouTube solicitou verificação antibot nesta rede. Assista diretamente no player integrado sem restrições ou no YouTube.'
   };
 }
 
@@ -766,8 +703,6 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
 
       for (const f of validVideoFormats) {
         const height = f.height || (f.resolution ? parseInt(f.resolution.split('x')[1], 10) : 0);
-        const width = f.width || (f.resolution ? parseInt(f.resolution.split('x')[0], 10) : 0);
-        const fps = f.fps ? Math.round(f.fps) : undefined;
         if (height < 240) continue; // Skip ultra-low quality artifacts
 
         const resLabel = height ? `${height}p` : f.format_note || 'HD';
@@ -783,16 +718,10 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
           seenHeights.add(key);
           rawQualities.push({
             quality: height ? `${height}p` : (f.format_id || 'hd'),
-            label: `${resLabel}${fps && fps > 30 ? ` ${fps}fps` : ''} (${f.ext || 'mp4'})${f.acodec && f.acodec !== 'none' ? ' + Áudio' : ''}`,
+            label: `${resLabel} (${f.ext || 'mp4'})${f.acodec && f.acodec !== 'none' ? ' + Áudio' : ''}`,
             url: f.url,
             format: f.ext,
-            size: sizeMb,
-            height,
-            width,
-            fps,
-            vcodec: f.vcodec,
-            acodec: f.acodec,
-            hasAudio: Boolean((f.acodec && f.acodec !== 'none') || bestAudioUrl)
+            size: sizeMb
           });
         }
       }
@@ -804,10 +733,6 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
     // Pick top resolution for direct video URL
     const topVideoUrl = sortedQualities.length > 0 ? sortedQualities[0].url : (info.url || '');
     if (!topVideoUrl && sortedQualities.length === 0) return null;
-
-    const detectedFps = info.fps || (sortedQualities[0] && sortedQualities[0].fps);
-    const maxHeight = sortedQualities[0]?.height || info.height || 0;
-    const maxWidth = sortedQualities[0]?.width || info.width || 0;
 
     return {
       id: info.id || Date.now().toString(),
@@ -824,11 +749,16 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
       ],
       views: info.view_count ? `${Number(info.view_count).toLocaleString()} views` : undefined,
       description: info.description ? info.description.slice(0, 200) : undefined,
-      maxHeight,
-      maxWidth,
-      fps: detectedFps ? Math.round(detectedFps) : undefined,
-      hasAudio: Boolean(bestAudioUrl || sortedQualities.some((q) => q.hasAudio)),
-      sourceUrl: url
+      sourceUrl: url,
+      height: info.height || (info.resolution ? parseInt(info.resolution.split('x')[1], 10) : undefined),
+      width: info.width || (info.resolution ? parseInt(info.resolution.split('x')[0], 10) : undefined),
+      fps: info.fps ? Math.round(info.fps) : undefined,
+      filesize: info.filesize || info.filesize_approx || undefined,
+      filesizeText: info.filesize ? `${(info.filesize / (1024 * 1024)).toFixed(1)} MB` : (info.filesize_approx ? `~${(info.filesize_approx / (1024 * 1024)).toFixed(1)} MB` : undefined),
+      format: info.ext ? info.ext.toUpperCase() : 'MP4',
+      vcodec: info.vcodec || undefined,
+      acodec: info.acodec || undefined,
+      hasAudio: Boolean(bestAudioUrl || (info.acodec && info.acodec !== 'none'))
     };
   } catch (parseErr) {
     console.warn('[pornhub3.0] Error parsing yt-dlp output:', parseErr);
@@ -920,8 +850,97 @@ export async function tryDirectHtmlScrape(url: string): Promise<ExtractedMedia |
   return null;
 }
 
+export async function probeMediaMetadata(mediaUrl: string): Promise<{
+  width?: number;
+  height?: number;
+  fps?: number;
+  vcodec?: string;
+  acodec?: string;
+  hasAudio?: boolean;
+}> {
+  try {
+    const ffprobePath = fs.existsSync('/usr/bin/ffprobe') ? '/usr/bin/ffprobe' : 'ffprobe';
+    const args = [
+      '-v', 'error',
+      '-show_entries', 'stream=codec_type,codec_name,width,height,r_frame_rate',
+      '-of', 'json',
+      mediaUrl
+    ];
+    const { stdout } = await execFileAsync(ffprobePath, args, { timeout: 3500 });
+    if (!stdout) return {};
+    const parsed = JSON.parse(stdout);
+    const streams = Array.isArray(parsed.streams) ? parsed.streams : [];
+    const videoStream = streams.find((s: any) => s.codec_type === 'video');
+    const audioStream = streams.find((s: any) => s.codec_type === 'audio');
+
+    let fps: number | undefined;
+    if (videoStream?.r_frame_rate) {
+      const parts = videoStream.r_frame_rate.split('/');
+      if (parts.length === 2 && Number(parts[1]) > 0) {
+        fps = Math.round(Number(parts[0]) / Number(parts[1]));
+      }
+    }
+
+    return {
+      width: videoStream?.width ? Number(videoStream.width) : undefined,
+      height: videoStream?.height ? Number(videoStream.height) : undefined,
+      fps: fps && fps > 0 && fps < 240 ? fps : undefined,
+      vcodec: videoStream?.codec_name || undefined,
+      acodec: audioStream?.codec_name || undefined,
+      hasAudio: Boolean(audioStream)
+    };
+  } catch {
+    return {};
+  }
+}
+
+export async function enrichMedia(media: ExtractedMedia): Promise<ExtractedMedia> {
+  // If height/width/fps not set and directVideoUrl is accessible
+  if ((!media.height || !media.fps) && media.directVideoUrl && media.directVideoUrl.startsWith('http')) {
+    const probed = await probeMediaMetadata(media.directVideoUrl);
+    if (probed.height && !media.height) media.height = probed.height;
+    if (probed.width && !media.width) media.width = probed.width;
+    if (probed.fps && !media.fps) media.fps = probed.fps;
+    if (probed.vcodec && !media.vcodec) media.vcodec = probed.vcodec;
+    if (probed.acodec && !media.acodec) media.acodec = probed.acodec;
+    if (probed.hasAudio !== undefined && media.hasAudio === undefined) media.hasAudio = probed.hasAudio;
+  }
+
+  // Determine base height
+  let baseHeight = media.height || 0;
+  if (!baseHeight && Array.isArray(media.qualities)) {
+    for (const q of media.qualities) {
+      const match = q.quality.match(/(\d{3,4})p?/);
+      if (match) {
+        const h = parseInt(match[1], 10);
+        if (h > baseHeight) baseHeight = h;
+      }
+    }
+  }
+  if (!baseHeight) baseHeight = 1080;
+
+  const candidateList = [
+    { res: '360p', h: 360 },
+    { res: '480p', h: 480 },
+    { res: '720p', h: 720 },
+    { res: '1080p', h: 1080 },
+    { res: '1440p', h: 1440 },
+    { res: '2160p', h: 2160 }
+  ];
+
+  const available = candidateList
+    .filter((c) => c.h <= baseHeight)
+    .map((c) => c.res);
+
+  media.availableResolutions = available.length > 0 ? available : ['360p'];
+  if (!media.format) media.format = 'MP4';
+  if (media.hasAudio === undefined) media.hasAudio = true;
+
+  return media;
+}
+
 // Master Resolve Function: Runs the fastest targeted strategy first, then falls back
-export async function resolveMediaUrl(rawUrl: string, requestedMode: 'auto' | 'audio' = 'auto'): Promise<ExtractedMedia | null> {
+async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' = 'auto'): Promise<ExtractedMedia | null> {
   const url = rawUrl.trim();
   const platform = detectPlatform(url);
 
@@ -1012,4 +1031,10 @@ export async function resolveMediaUrl(rawUrl: string, requestedMode: 'auto' | 'a
   if (htmlFallback) return htmlFallback;
 
   return null;
+}
+
+export async function resolveMediaUrl(rawUrl: string, requestedMode: 'auto' | 'audio' = 'auto'): Promise<ExtractedMedia | null> {
+  const raw = await resolveMediaRaw(rawUrl, requestedMode);
+  if (!raw) return null;
+  return enrichMedia(raw);
 }

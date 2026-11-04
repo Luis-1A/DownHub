@@ -24,6 +24,8 @@
     "motion": "^12.23.24",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
+    "snapsave-media-downloader": "^2.5.1",
+    "ultra-igdl": "^1.0.3",
     "vite": "^8.3.0"
   },
   "devDependencies": {

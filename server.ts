@@ -6,6 +6,7 @@ import { Readable } from 'stream';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { detectPlatform, resolveMediaUrl, ensureStandaloneYtDlp } from './server/extractors.ts';
+import { renderTikTokSlideshowToMp4 } from './server/slideshow.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -94,31 +95,76 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
       });
     }
 
-    // Attach same-origin streaming proxy paths
-    const isSpecialSource = cleanUrl.includes('youtube.com') || cleanUrl.includes('youtu.be') || media.platform === 'youtube' || media.botChallenge || !media.directVideoUrl?.startsWith('http') || media.directVideoUrl?.includes('/embed/');
+    // Special Case: TikTok Photo Mode (Synthesized MP4 video)
+    if (media.isPhotoMode) {
+      const streamUrl = `/api/slideshow/${media.id}.mp4`;
+      const downloadVideoUrl = `/api/slideshow/${media.id}.mp4?download=true&filename=${encodeURIComponent(media.title + '.mp4')}`;
+      const downloadAudioUrl = media.audioUrl
+        ? `/api/proxy?url=${encodeURIComponent(media.audioUrl)}&asAudio=true&download=true&filename=${encodeURIComponent(media.title + '.mp3')}`
+        : undefined;
+
+      return res.json({
+        success: true,
+        media: {
+          ...media,
+          streamUrl,
+          directVideoUrl: streamUrl,
+          proxyVideoUrl: downloadVideoUrl,
+          downloadVideoUrl,
+          proxyAudioUrl: downloadAudioUrl,
+          downloadAudioUrl,
+          qualities: [
+            {
+              quality: '1080p',
+              label: `Vídeo MP4 HD (${media.photoCount || 'Carrossel'} fotos + áudio)`,
+              url: streamUrl,
+              proxyUrl: downloadVideoUrl
+            }
+          ]
+        }
+      });
+    }
+
+    const isYouTubeSource = cleanUrl.includes('youtube.com') || cleanUrl.includes('youtu.be') || media.platform === 'youtube';
+    const isRestricted = Boolean(media.botChallenge || (!media.directVideoUrl && !isYouTubeSource));
+
     const topQuality = (media.qualities && media.qualities.length > 0) ? media.qualities[0].quality : '1080p';
 
-    const proxyVideoUrl = isSpecialSource
-      ? `/api/proxy?source=${encodeURIComponent(cleanUrl)}&quality=${encodeURIComponent(topQuality)}&filename=${encodeURIComponent(media.title + '.mp4')}&download=true`
-      : `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(media.title + '.mp4')}`;
+    // streamUrl: always proxies via same-origin for smooth HTML5 player playback with CORS and Range headers
+    const streamUrl = isRestricted
+      ? (media.embedUrl || media.directVideoUrl || '')
+      : (media.directVideoUrl ? `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}` : '');
 
-    const proxyAudioUrl = isSpecialSource
-      ? `/api/proxy?source=${encodeURIComponent(cleanUrl)}&asAudio=true&filename=${encodeURIComponent(media.title + '.mp3')}&download=true`
-      : (media.audioUrl
-          ? `/api/proxy?url=${encodeURIComponent(media.audioUrl)}&filename=${encodeURIComponent(media.title + '.mp3')}`
-          : `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(media.title + '.mp3')}&asAudio=true`);
+    // downloadVideoUrl: always includes download=true and filename with .mp4 extension
+    const downloadVideoUrl = isRestricted
+      ? undefined
+      : (isYouTubeSource
+          ? `/api/proxy?source=${encodeURIComponent(cleanUrl)}&url=${encodeURIComponent(media.directVideoUrl || '')}&quality=${encodeURIComponent(topQuality)}&filename=${encodeURIComponent(media.title + '.mp4')}&download=true`
+          : `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&source=${encodeURIComponent(cleanUrl)}&filename=${encodeURIComponent(media.title + '.mp4')}&download=true`);
+
+    // downloadAudioUrl: always includes download=true and asAudio=true with .mp3 extension
+    const downloadAudioUrl = isRestricted
+      ? undefined
+      : (isYouTubeSource
+          ? `/api/proxy?source=${encodeURIComponent(cleanUrl)}&asAudio=true&filename=${encodeURIComponent(media.title + '.mp3')}&download=true`
+          : (media.audioUrl
+              ? `/api/proxy?url=${encodeURIComponent(media.audioUrl)}&asAudio=true&filename=${encodeURIComponent(media.title + '.mp3')}&download=true`
+              : (media.directVideoUrl ? `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&source=${encodeURIComponent(cleanUrl)}&asAudio=true&filename=${encodeURIComponent(media.title + '.mp3')}&download=true` : undefined)));
 
     return res.json({
       success: true,
       media: {
         ...media,
-        proxyVideoUrl,
-        proxyAudioUrl,
+        streamUrl,
+        proxyVideoUrl: downloadVideoUrl,
+        downloadVideoUrl,
+        proxyAudioUrl: downloadAudioUrl,
+        downloadAudioUrl,
         qualities: (media.qualities || []).map((q) => ({
           ...q,
-          proxyUrl: isSpecialSource
-            ? `/api/proxy?source=${encodeURIComponent(cleanUrl)}&quality=${encodeURIComponent(q.quality)}&filename=${encodeURIComponent(media.title + `_${q.quality}.mp4`)}&download=true`
-            : `/api/proxy?url=${encodeURIComponent(q.url)}&filename=${encodeURIComponent(media.title + `_${q.quality}.mp4`)}`
+          proxyUrl: isRestricted
+            ? q.url
+            : `/api/proxy?url=${encodeURIComponent(q.url)}&source=${encodeURIComponent(cleanUrl)}&quality=${encodeURIComponent(q.quality)}&filename=${encodeURIComponent(media.title + `_${q.quality}.mp4`)}&download=true`
         }))
       }
     });
@@ -174,7 +220,46 @@ app.post('/api/batch', async (req, res) => {
   }
 });
 
-// Streaming & Direct File Download Proxy (Supports Range requests and high-definition yt-dlp downloads)
+// TikTok Photo Mode Synthesized Video Endpoint (Streamable MP4 with full Range support)
+app.get('/api/slideshow/:id', async (req, res) => {
+  try {
+    const rawId = req.params.id;
+    const id = rawId.replace(/\.mp4$/i, '');
+    if (!id) return res.status(400).send('ID do vídeo necessário.');
+
+    const rawDuration = req.query.duration || req.query.photoDuration;
+    const durationPerPhoto = typeof rawDuration === 'string' ? parseFloat(rawDuration) : 3.0;
+
+    console.log(`[pornhub3.0] Processing /api/slideshow/${id}.mp4 (duration: ${durationPerPhoto}s/foto)`);
+    const filePath = await renderTikTokSlideshowToMp4(id, undefined, durationPerPhoto);
+
+    const isDownload = req.query.download === 'true' || req.query.download === '1';
+    const rawFilename = Array.isArray(req.query.filename)
+      ? req.query.filename[req.query.filename.length - 1]
+      : req.query.filename;
+    const filename = typeof rawFilename === 'string' && rawFilename.trim()
+      ? rawFilename.trim()
+      : `tiktok_slideshow_${id}.mp4`;
+
+    res.setHeader('Content-Type', 'video/mp4');
+    res.setHeader('Accept-Ranges', 'bytes');
+    if (isDownload) {
+      res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`);
+    } else {
+      res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(filename)}"`);
+    }
+
+    return res.sendFile(filePath);
+  } catch (err: any) {
+    console.error('[pornhub3.0] Erro ao renderizar vídeo do TikTok Photo Mode:', err?.message || err);
+    return res.status(500).json({
+      success: false,
+      error: `Não foi possível gerar o vídeo das fotografias: ${err?.message || 'Erro no processamento'}`
+    });
+  }
+});
+
+// Streaming & Direct File Download Proxy (Supports Range requests, Quality downscaling, and Volume control)
 app.all('/api/proxy', async (req, res) => {
   try {
     const rawSource = Array.isArray(req.query.source) ? req.query.source[0] : req.query.source;
@@ -183,13 +268,12 @@ app.all('/api/proxy', async (req, res) => {
     const rawUrl = Array.isArray(req.query.url) ? req.query.url[0] : req.query.url;
     const targetUrl = typeof rawUrl === 'string' ? rawUrl.trim() : '';
 
-    // Safely extract single string filename, handling arrays if parameter was repeated
     const rawFilename = Array.isArray(req.query.filename)
       ? req.query.filename[req.query.filename.length - 1]
       : req.query.filename;
     let filename = typeof rawFilename === 'string' && rawFilename.trim()
       ? rawFilename.trim()
-      : 'pornhub3.0_video.mp4';
+      : 'video.mp4';
 
     filename = String(filename);
 
@@ -197,18 +281,36 @@ app.all('/api/proxy', async (req, res) => {
     const isAudioParam = req.query.asAudio === 'true' || req.query.asAudio === '1';
     const isAudio = isAudioParam || filename.toLowerCase().endsWith('.mp3');
 
-    // 1. If sourceUrl is provided (e.g. YouTube or platform requiring high-definition server merge)
-    if (sourceUrl) {
+    const rawQuality = Array.isArray(req.query.quality) ? req.query.quality[0] : req.query.quality;
+    const qualityStr = typeof rawQuality === 'string' ? rawQuality.toLowerCase().trim() : 'auto';
+
+    const rawVolume = Array.isArray(req.query.volume) ? req.query.volume[0] : req.query.volume;
+    const volumeStr = typeof rawVolume === 'string' ? rawVolume.trim() : '100';
+    const volumePercent = parseInt(volumeStr, 10) || 100;
+    const volFactor = Math.max(0.2, Math.min(2.5, volumePercent / 100));
+
+    // Audio filter with peak limiter to avoid clipping when volume > 100%
+    const afFilter = volFactor > 1.0
+      ? `volume=${volFactor.toFixed(2)},alimiter=level_in=1:level_out=0.98:limit=0.98`
+      : `volume=${volFactor.toFixed(2)}`;
+
+    // 1. If sourceUrl is YouTube, download via yt-dlp with exact resolution selection
+    const isYouTubeSource = sourceUrl.includes('youtube.com') || sourceUrl.includes('youtu.be');
+    if (sourceUrl && (isYouTubeSource || (isDownload && !targetUrl))) {
       const YTDLP_PATH = path.resolve(process.cwd(), 'bin/yt-dlp');
       const ext = isAudio ? 'mp3' : 'mp4';
-      const tmpFile = path.resolve('/tmp', `ph3_${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${ext}`);
-      const rawQuality = Array.isArray(req.query.quality) ? req.query.quality[0] : req.query.quality;
-      const qualityStr = typeof rawQuality === 'string' ? rawQuality.toLowerCase() : '1080p';
+      let tmpFile = path.resolve('/tmp', `ph3_${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${ext}`);
 
-      const height = qualityStr.includes('720') ? 720 : qualityStr.includes('480') ? 480 : qualityStr.includes('360') ? 360 : 1080;
+      const targetHeight = qualityStr === '360p' ? 360
+        : qualityStr === '480p' ? 480
+        : qualityStr === '720p' ? 720
+        : qualityStr === '1080p' ? 1080
+        : qualityStr === '1440p' ? 1440
+        : qualityStr === '2160p' ? 2160
+        : 2160;
 
       const nodePath = process.execPath;
-      const commonArgs: string[] = [];
+      const commonArgs: string[] = ['--no-warnings', '--no-playlist', '--socket-timeout', '20'];
       if (nodePath && fs.existsSync(nodePath)) {
         commonArgs.push('--js-runtimes', `node:${nodePath}`);
       }
@@ -226,53 +328,84 @@ app.all('/api/proxy', async (req, res) => {
           ]
         : [
             ...commonArgs,
-            '-f', `bv*[height<=${height}][ext=mp4]+ba[ext=m4a]/b[height<=${height}][ext=mp4]/b[height<=${height}]/best`,
+            '-f', `bv*[height<=${targetHeight}][ext=mp4]+ba[ext=m4a]/b[height<=${targetHeight}][ext=mp4]/b[height<=${targetHeight}]/best[ext=mp4]/best`,
+            '--merge-output-format', 'mp4',
             '-o', tmpFile,
             sourceUrl
           ];
 
       try {
         await execFileAsync(YTDLP_PATH, args, { timeout: 45000 });
-        if (fs.existsSync(tmpFile)) {
-          const safeFilename = filename.replace(/["\r\n/\\]/g, '_').trim() || (isAudio ? 'pornhub3.0_audio.mp3' : 'pornhub3.0_video.mp4');
+
+        if (fs.existsSync(tmpFile) && fs.statSync(tmpFile).size > 1000) {
+          // If volume adjustment requested, apply FFmpeg volume filter
+          if (volumePercent !== 100 && fs.existsSync('/usr/bin/ffmpeg')) {
+            const volFile = path.resolve('/tmp', `ph3_vol_${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${ext}`);
+            const ffmpegVolArgs = isAudio
+              ? ['-y', '-i', tmpFile, '-af', afFilter, '-c:a', 'libmp3lame', '-q:a', '0', volFile]
+              : ['-y', '-i', tmpFile, '-c:v', 'copy', '-af', afFilter, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', volFile];
+
+            try {
+              await execFileAsync('/usr/bin/ffmpeg', ffmpegVolArgs, { timeout: 35000 });
+              if (fs.existsSync(volFile) && fs.statSync(volFile).size > 1000) {
+                try { fs.unlinkSync(tmpFile); } catch {}
+                tmpFile = volFile;
+              }
+            } catch (volErr) {
+              console.warn('[pornhub3.0] Volume post-process notice:', volErr);
+            }
+          }
+
+          const safeFilename = filename.replace(/["\r\n/\\]/g, '_').trim() || (isAudio ? 'audio.mp3' : 'video.mp4');
           res.setHeader('Content-Type', isAudio ? 'audio/mpeg' : 'video/mp4');
-          res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(safeFilename)}"`);
+          res.setHeader('Accept-Ranges', 'bytes');
+          if (isDownload) {
+            res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(safeFilename)}"`);
+          } else {
+            res.setHeader('Content-Disposition', 'inline');
+          }
           return res.sendFile(tmpFile, () => {
             try { fs.unlinkSync(tmpFile); } catch {}
           });
         }
       } catch (err: any) {
-        console.warn('[pornhub3.0] yt-dlp proxy download failed, falling back:', err?.message || err);
+        console.warn('[pornhub3.0] yt-dlp server-side download failed, falling back to direct stream:', err?.message || err);
         try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch {}
-        if (sourceUrl.includes('youtube.com') || sourceUrl.includes('youtu.be')) {
-          return res.redirect(sourceUrl);
-        }
       }
     }
 
     if (!targetUrl) {
-      return res.status(400).send('URL necessária.');
+      return res.status(404).send('URL do vídeo não encontrada.');
     }
 
     const headers: Record<string, string> = {
       'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
       'Accept': '*/*'
     };
 
-    // Forward range header for normal video streams (skip for one-shot streaming tunnels like cobalt)
-    const isTunnel = targetUrl.includes('/tunnel?') || targetUrl.includes('cobalt') || targetUrl.includes('otomir23.me');
-    if (req.headers.range && !isTunnel) {
+    if (req.headers.range) {
       headers['Range'] = req.headers.range;
     }
 
-    // Pass appropriate referer to avoid hotlink blocks
     try {
       const u = new URL(targetUrl);
-      headers['Referer'] = `${u.protocol}//${u.hostname}/`;
+      if (u.hostname.includes('tiktok') || u.hostname.includes('byteoversea')) {
+        headers['Referer'] = 'https://www.tiktok.com/';
+      } else if (u.hostname.includes('instagram')) {
+        headers['Referer'] = 'https://www.instagram.com/';
+      } else if (u.hostname.includes('pornhub')) {
+        headers['Referer'] = 'https://www.pornhub.com/';
+        headers['Cookie'] = 'age_verified=1; platform=pc;';
+      } else if (u.hostname.includes('xvideos')) {
+        headers['Referer'] = 'https://www.xvideos.com/';
+      } else if (u.hostname.includes('twimg') || u.hostname.includes('twitter')) {
+        headers['Referer'] = 'https://twitter.com/';
+      } else if (u.hostname.includes('reddit')) {
+        headers['Referer'] = 'https://www.reddit.com/';
+      }
     } catch {}
 
-    // Upstream fetch: always GET upstream because several CDNs reject HEAD requests with 401/405
     const upstream = await fetch(targetUrl, {
       method: 'GET',
       headers,
@@ -280,30 +413,113 @@ app.all('/api/proxy', async (req, res) => {
       signal: AbortSignal.timeout(35000)
     });
 
-    if (!upstream.ok && upstream.status !== 206) {
-      return res.redirect(targetUrl);
+    const upstreamContentType = upstream.headers.get('content-type') || '';
+
+    // If upstream returns an HTML error page, NEVER deliver it as a video download!
+    if (upstreamContentType.includes('text/html') || (upstreamContentType.includes('text/plain') && !upstream.ok)) {
+      console.warn('[pornhub3.0] Upstream returned HTML instead of media:', targetUrl.slice(0, 80));
+      return res.status(502).json({
+        success: false,
+        error: 'A plataforma de origem não disponibilizou o stream de vídeo diretamente. Tente outra resolução ou link público.'
+      });
     }
 
-    // Set response headers
+    if (!upstream.ok && upstream.status !== 206) {
+      return res.status(upstream.status).send('Erro ao obter vídeo da plataforma.');
+    }
+
+    const safeFilename = filename.replace(/["\r\n/\\]/g, '_').trim() || (isAudio ? 'audio.mp3' : 'video.mp4');
+
+    // 2. FFmpeg Transcoding Pipeline for direct streams when customization requested:
+    // - User asked for lower resolution (360p, 480p, 720p) to save bandwidth/space
+    // - User asked for audio volume adjustment (50%, 75%, 125%, 150%)
+    // - User asked for audio MP3 conversion from a video stream
+    const targetHeight = qualityStr === '360p' ? 360
+      : qualityStr === '480p' ? 480
+      : qualityStr === '720p' ? 720
+      : qualityStr === '1080p' ? 1080
+      : 0;
+
+    const needsTranscode = isDownload && (
+      targetHeight > 0 ||
+      volumePercent !== 100 ||
+      isAudio
+    );
+
+    if (needsTranscode && fs.existsSync('/usr/bin/ffmpeg')) {
+      const inExt = isAudio ? 'mp3' : 'mp4';
+      const outExt = isAudio ? 'mp3' : 'mp4';
+      const rawInFile = path.resolve('/tmp', `ph3_in_${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${inExt}`);
+      const rawOutFile = path.resolve('/tmp', `ph3_out_${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${outExt}`);
+
+      try {
+        const streamBuffer = await upstream.arrayBuffer();
+        fs.writeFileSync(rawInFile, Buffer.from(streamBuffer));
+
+        const ffmpegArgs: string[] = ['-y', '-i', rawInFile];
+
+        if (isAudio) {
+          ffmpegArgs.push('-vn');
+          if (volumePercent !== 100) {
+            ffmpegArgs.push('-af', afFilter);
+          }
+          ffmpegArgs.push('-c:a', 'libmp3lame', '-q:a', '0', rawOutFile);
+        } else {
+          // Video processing: Scale without upscaling, preserving aspect ratio and even dimensions
+          if (targetHeight > 0) {
+            ffmpegArgs.push('-vf', `scale=-2:'min(ih,${targetHeight})':flags=lanczos`, '-c:v', 'libx264', '-preset', 'fast', '-crf', '20', '-pix_fmt', 'yuv420p');
+          } else {
+            ffmpegArgs.push('-c:v', 'copy');
+          }
+
+          // Audio processing: Apply volume with peak limiter if modified, else copy untouched
+          if (volumePercent !== 100) {
+            ffmpegArgs.push('-af', afFilter, '-c:a', 'aac', '-b:a', '192k');
+          } else {
+            ffmpegArgs.push('-c:a', 'copy');
+          }
+
+          ffmpegArgs.push('-movflags', '+faststart', rawOutFile);
+        }
+
+        await execFileAsync('/usr/bin/ffmpeg', ffmpegArgs, { timeout: 45000 });
+
+        if (fs.existsSync(rawOutFile) && fs.statSync(rawOutFile).size > 1000) {
+          try { fs.unlinkSync(rawInFile); } catch {}
+          res.setHeader('Content-Type', isAudio ? 'audio/mpeg' : 'video/mp4');
+          res.setHeader('Accept-Ranges', 'bytes');
+          res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(safeFilename)}"`);
+          return res.sendFile(rawOutFile, () => {
+            try { fs.unlinkSync(rawOutFile); } catch {}
+          });
+        }
+      } catch (transcodeErr) {
+        console.warn('[pornhub3.0] FFmpeg conversion failed, falling back to direct stream:', transcodeErr);
+        try { if (fs.existsSync(rawInFile)) fs.unlinkSync(rawInFile); } catch {}
+        try { if (fs.existsSync(rawOutFile)) fs.unlinkSync(rawOutFile); } catch {}
+      }
+    }
+
+    // 3. Direct Zero-Loss Stream (preserves 100% original quality, resolution, and FPS without re-encoding)
     res.status(upstream.status);
-    const upstreamContentType = upstream.headers.get('content-type');
     const defaultContentType = isAudio ? 'audio/mpeg' : 'video/mp4';
-    const contentType = upstreamContentType && !upstreamContentType.includes('application/octet-stream')
-      ? upstreamContentType
-      : defaultContentType;
+    const contentType = isAudio
+      ? 'audio/mpeg'
+      : (upstreamContentType && !upstreamContentType.includes('application/octet-stream')
+          ? upstreamContentType
+          : defaultContentType);
     res.setHeader('Content-Type', contentType);
 
-    const contentLength = upstream.headers.get('content-length') || upstream.headers.get('estimated-content-length');
+    const contentLength = upstream.headers.get('content-length');
     if (contentLength) res.setHeader('Content-Length', contentLength);
 
     const contentRange = upstream.headers.get('content-range');
     if (contentRange) res.setHeader('Content-Range', contentRange);
 
-    const acceptRanges = upstream.headers.get('accept-ranges') || 'bytes';
-    res.setHeader('Accept-Ranges', acceptRanges);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Access-Control-Allow-Origin', '*');
 
     if (isDownload) {
-      const safeFilename = filename.replace(/["\r\n/\\]/g, '_').trim() || (isAudio ? 'pornhub3.0_audio.mp3' : 'pornhub3.0_video.mp4');
       res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(safeFilename)}"`);
     } else {
       res.setHeader('Content-Disposition', 'inline');
@@ -313,7 +529,6 @@ app.all('/api/proxy', async (req, res) => {
       return res.end();
     }
 
-    // Stream upstream body using Readable.fromWeb
     if (upstream.body) {
       const nodeStream = Readable.fromWeb(upstream.body as any);
       nodeStream.on('error', (err) => {
@@ -328,7 +543,7 @@ app.all('/api/proxy', async (req, res) => {
       res.end();
     }
   } catch (err: any) {
-    console.log('[pornhub3.0] Proxy note:', err?.message || err);
+    console.error('[pornhub3.0] Proxy error:', err?.message || err);
     if (!res.headersSent) {
       res.status(502).send('Falha ao transmitir mídia.');
     }
