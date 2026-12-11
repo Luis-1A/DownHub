@@ -160,6 +160,19 @@
   margin: 0 0 14px -6px;
 }
 
+/* Novo mascote (imagem): substitui o urso desenhado em CSS. O arquivo
+   tem fundo transparente, então funciona no tema escuro e no claro. */
+.urso-novo {
+  flex: none;
+  width: 190px;
+  height: auto;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  filter: drop-shadow(0 14px 22px rgba(0, 0, 0, 0.4));
+  animation: respira 4s ease-in-out infinite;
+  user-select: none;
+}
+
 .urso {
   --pelo: #b98259;
   --pelo2: #98653f;
@@ -629,7 +642,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .urso, .urso * {
+  .urso, .urso *, .urso-novo {
     animation: none !important;
   }
 }
