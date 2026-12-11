@@ -1,39 +1,100 @@
-import { execFile, execSync } from 'child_process';
+import { execFile } from 'child_process';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { promisify } from 'util';
 
 const execFileAsync = promisify(execFile);
 const YTDLP_PATH = path.resolve(process.cwd(), 'bin/yt-dlp');
 
-// Ensure yt-dlp is the standalone Linux ELF binary (bypassing system Python version constraints)
-export function ensureStandaloneYtDlp(): boolean {
-  try {
-    if (!fs.existsSync(YTDLP_PATH)) return false;
-    fs.chmodSync(YTDLP_PATH, 0o755);
+// yt-dlp binary resolution.
+//
+// The repo ships bin/yt-dlp as a Python script (3 MB), which only runs where
+// a Python interpreter exists. On Vercel's Node runtime there is no Python
+// and the deployment directory is read-only, so the old code — which tried
+// to curl the standalone Linux ELF binary OVER the repo path at import time
+// — failed silently and every yt-dlp call died instantly (ENOENT / Python
+// errors). With Cobalt also dead for YouTube (its instances now require a
+// YouTube login / JWT auth), YouTube had no working engine left and
+// /api/resolve answered 422 for every YouTube link.
+//
+// Fix: resolve to a runnable binary in this order —
+//   1. the repo's bin/yt-dlp, when it is runnable here (ELF binary, or a
+//      script whose interpreter exists, e.g. local dev with Python);
+//   2. a previously downloaded standalone binary cached in os.tmpdir()
+//      (writable on Vercel and kept across warm invocations);
+//   3. download the standalone yt-dlp_linux ELF (~41 MB) from GitHub
+//      releases into os.tmpdir() and verify its ELF magic bytes.
+const YTDLP_STANDALONE_URL = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux';
+const YTDLP_TMP_PATH = path.join(os.tmpdir(), 'yt-dlp');
 
-    // Read magic bytes
-    const fd = fs.openSync(YTDLP_PATH, 'r');
+function isElfBinary(filePath: string): boolean {
+  try {
+    const fd = fs.openSync(filePath, 'r');
     const buf = Buffer.alloc(4);
     fs.readSync(fd, buf, 0, 4, 0);
     fs.closeSync(fd);
-
-    // Check ELF magic bytes (0x7F, 'E', 'L', 'F')
-    if (buf[0] === 0x7f && buf[1] === 0x45 && buf[2] === 0x4c && buf[3] === 0x46) {
-      return true;
-    }
-
-    // Download standalone binary if needed
-    execSync(`curl -sL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux -o "${YTDLP_PATH}" && chmod +x "${YTDLP_PATH}"`, { timeout: 35000 });
-    return true;
+    // ELF magic bytes (0x7F, 'E', 'L', 'F')
+    return buf[0] === 0x7f && buf[1] === 0x45 && buf[2] === 0x4c && buf[3] === 0x46;
   } catch {
     return false;
   }
 }
 
-try {
-  ensureStandaloneYtDlp();
-} catch {}
+function hasPython3(): boolean {
+  return fs.existsSync('/usr/bin/python3') || fs.existsSync('/usr/local/bin/python3');
+}
+
+function isRunnableYtDlp(filePath: string): boolean {
+  try {
+    if (!fs.existsSync(filePath)) return false;
+    fs.chmodSync(filePath, 0o755);
+    if (isElfBinary(filePath)) return true;
+    // A #! script (the repo's Python yt-dlp) runs when its interpreter exists.
+    const head = fs.readFileSync(filePath, 'utf8').slice(0, 32);
+    return head.startsWith('#!') && head.includes('python') && hasPython3();
+  } catch {
+    return false;
+  }
+}
+
+let cachedYtDlpPath: string | null | undefined;
+let ytDlpDownloadPromise: Promise<string | null> | null = null;
+
+async function downloadStandaloneYtDlp(): Promise<string | null> {
+  if (ytDlpDownloadPromise) return ytDlpDownloadPromise;
+  ytDlpDownloadPromise = (async () => {
+    try {
+      await execFileAsync('curl', ['-sL', YTDLP_STANDALONE_URL, '-o', YTDLP_TMP_PATH], { timeout: 60000 });
+      fs.chmodSync(YTDLP_TMP_PATH, 0o755);
+      return isElfBinary(YTDLP_TMP_PATH) ? YTDLP_TMP_PATH : null;
+    } catch {
+      return null;
+    }
+  })();
+  return ytDlpDownloadPromise;
+}
+
+export async function resolveYtDlpPath(): Promise<string | null> {
+  if (cachedYtDlpPath !== undefined) return cachedYtDlpPath;
+  if (isRunnableYtDlp(YTDLP_PATH)) {
+    cachedYtDlpPath = YTDLP_PATH;
+    return cachedYtDlpPath;
+  }
+  if (isRunnableYtDlp(YTDLP_TMP_PATH)) {
+    cachedYtDlpPath = YTDLP_TMP_PATH;
+    return cachedYtDlpPath;
+  }
+  cachedYtDlpPath = await downloadStandaloneYtDlp();
+  return cachedYtDlpPath;
+}
+
+// Sync best-effort check kept for existing call sites (server startup).
+// It never downloads anything: the real resolution is async, via
+// resolveYtDlpPath(), on the first yt-dlp call.
+export function ensureStandaloneYtDlp(): boolean {
+  return isRunnableYtDlp(YTDLP_PATH) || isRunnableYtDlp(YTDLP_TMP_PATH);
+}
 
 import { registerTikTokSlideshow } from './slideshow.ts';
 
@@ -137,9 +198,8 @@ export function detectPlatform(rawUrl: string): { key: string; label: string } {
 // NOTE: TikWM's own processing takes ~8-10s per video (measured Dec 2026:
 // processed_time ~7.9s, total ~8-9.5s), so the timeout must stay well above
 // that. The old 8s timeout aborted almost every request, which made ALL
-// TikTok downloads fail with 422 (Cobalt and yt-dlp fallbacks are dead on
-// Vercel: Cobalt instances time out for TikTok and bin/yt-dlp can't run
-// on the read-only serverless filesystem).
+// TikTok downloads fail with 422 (Cobalt instances time out for TikTok;
+// yt-dlp falls back to the standalone binary in /tmp — see resolveYtDlpPath).
 export async function tryTikTokTikWM(url: string): Promise<ExtractedMedia | null> {
   try {
     const res = await fetch(`https://www.tikwm.com/api/?url=${encodeURIComponent(url)}`, {
@@ -638,7 +698,12 @@ export async function tryYouTube(url: string, mode: 'auto' | 'audio' = 'auto'): 
 export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
   let stdoutData = '';
 
-  const runYtDlp = async (): Promise<string> => {
+  // Resolve a runnable binary first (repo script, /tmp cache, or download).
+  // On Vercel this downloads the standalone ELF to /tmp on the first call.
+  let binaryPath = await resolveYtDlpPath();
+  if (!binaryPath) return null;
+
+  const runYtDlp = async (ytDlpBin: string): Promise<string> => {
     const nodePath = process.execPath;
     const args = [
       '-j',
@@ -654,22 +719,25 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
     }
     args.push(url);
 
-    const { stdout } = await execFileAsync(YTDLP_PATH, args, { timeout: 25000 });
+    const { stdout } = await execFileAsync(ytDlpBin, args, { timeout: 25000 });
     return stdout || '';
   };
 
   try {
-    stdoutData = await runYtDlp();
-  } catch (err: any) {
-    const errMsg = err?.message || String(err);
-    if (errMsg.includes('unsupported version of Python') || errMsg.includes('ImportError')) {
-      ensureStandaloneYtDlp();
-      try {
-        stdoutData = await runYtDlp();
-      } catch {
-        return null;
-      }
-    } else {
+    stdoutData = await runYtDlp(binaryPath);
+  } catch {
+    // The repo script can only fail here for environmental reasons (no
+    // Python on the box, ENOENT, ...). Retry once with the standalone ELF
+    // in /tmp; if that was already the binary in use, there is nothing
+    // left to try.
+    if (binaryPath !== YTDLP_PATH) return null;
+    cachedYtDlpPath = undefined;
+    ytDlpDownloadPromise = null;
+    const standalone = await resolveYtDlpPath();
+    if (!standalone || standalone === binaryPath) return null;
+    try {
+      stdoutData = await runYtDlp(standalone);
+    } catch {
       return null;
     }
   }
