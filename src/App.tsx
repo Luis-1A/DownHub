@@ -19,7 +19,14 @@ import {
   RefreshCw,
   Clock,
   Layers,
-  ArrowRight
+  ArrowRight,
+  Star,
+  Share2,
+  Link2,
+  Sun,
+  Moon,
+  Smartphone,
+  ListVideo
 } from 'lucide-react';
 import {
   testFirebaseConnection,
@@ -62,6 +69,34 @@ function detectarRede(url: string): string {
     return '';
   }
 }
+
+// ---------------------------------------------------------------------------
+// YOUTUBE DESATIVADO NA INTERFACE (decisão do Luis, 11/12/2026).
+// O código de extração do YouTube NÃO foi apagado: server/extractors.ts
+// (incluindo o retry tv_embedded do PR #5 e o código de PO Token/cookies)
+// continua intacto, assim como api/resolve.ts e server.ts — só o fluxo da
+// interface bloqueia, com o aviso dado pelo mascote urso. Para reativar o
+// YouTube um dia, basta trocar YOUTUBE_DESATIVADO para false e devolver o
+// YouTube aos destaques abaixo.
+// ---------------------------------------------------------------------------
+const YOUTUBE_DESATIVADO = true;
+
+function isYouTubeUrl(raw: string): boolean {
+  try {
+    const host = new URL(raw).hostname.replace(/^www\./, '');
+    return (
+      host === 'youtube.com' ||
+      host.endsWith('.youtube.com') ||
+      host === 'youtu.be' ||
+      host === 'music.youtube.com'
+    );
+  } catch {
+    return /youtu\.?be|youtube\.com/i.test(raw);
+  }
+}
+
+const YOUTUBE_AVISO_URSO =
+  'Oi, sou eu, o urso do DownHub! 🐻 O YouTube não tá funcionando no momento — ele tá bloqueando os downloads por aqui. Cola um link do TikTok ou do Instagram que eu baixo pra você! 💚';
 
 interface MediaQuality {
   quality: string;
@@ -130,6 +165,26 @@ export function App() {
   const [media, setMedia] = useState<ExtractedMedia | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // Tema claro/escuro, favoritos, aviso do urso, lote, copiar/compartilhar, PWA
+  const [tema, setTema] = useState<'escuro' | 'claro'>(() => {
+    try {
+      return localStorage.getItem('downhub:theme') === 'claro' ? 'claro' : 'escuro';
+    } catch {
+      return 'escuro';
+    }
+  });
+  const [favoritos, setFavoritos] = useState<HistoryItem[]>([]);
+  const [abaDrawer, setAbaDrawer] = useState<'historico' | 'favoritos'>('historico');
+  const [mostrarAvisoYouTube, setMostrarAvisoYouTube] = useState(false);
+  const [loteAberto, setLoteAberto] = useState(false);
+  const [loteTexto, setLoteTexto] = useState('');
+  const [loteCarregando, setLoteCarregando] = useState(false);
+  const [loteResultados, setLoteResultados] = useState<
+    Array<{ url: string; ok: boolean; titulo?: string; plataforma?: string; downloadUrl?: string; erro?: string }>
+  >([]);
+  const [linkCopiado, setLinkCopiado] = useState(false);
+  const [compartilhado, setCompartilhado] = useState(false);
+  const [promptInstalar, setPromptInstalar] = useState<any>(null);
   const [showAllQualities, setShowAllQualities] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -266,6 +321,28 @@ export function App() {
     carregarHistorico();
   }, []);
 
+  // Tema claro/escuro: aplica no <html> e persiste
+  useEffect(() => {
+    document.documentElement.dataset.theme = tema;
+    try {
+      localStorage.setItem('downhub:theme', tema);
+    } catch {}
+  }, [tema]);
+
+  // Favoritos (só no aparelho, sem nuvem)
+  useEffect(() => {
+    try {
+      const salvo = localStorage.getItem('downhub:favorites');
+      if (salvo) setFavoritos(JSON.parse(salvo));
+    } catch {}
+    const onInstalar = (e: Event) => {
+      e.preventDefault();
+      setPromptInstalar(e);
+    };
+    window.addEventListener('beforeinstallprompt', onInstalar);
+    return () => window.removeEventListener('beforeinstallprompt', onInstalar);
+  }, []);
+
   // Save history item locally and sync with Firestore
   const salvarNoHistorico = (item: HistoryItem) => {
     setHistory((prev) => {
@@ -315,6 +392,13 @@ export function App() {
       dispararHumor('feliz', 'Oi! Cole um link aqui 👇', 10000);
       return;
     }
+    // O urso avisa na hora: YouTube fora do ar, sem nem tentar baixar.
+    if (YOUTUBE_DESATIVADO && isYouTubeUrl(clean)) {
+      setMostrarAvisoYouTube(true);
+      dispararHumor('triste', YOUTUBE_AVISO_URSO, 12000);
+      return;
+    }
+    setMostrarAvisoYouTube(false);
     const rede = detectarRede(clean);
     if (rede) {
       dispararHumor('feliz', `Ah, ${rede}! Conheço bem!`, 8000);
@@ -335,6 +419,12 @@ export function App() {
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
 
+        if (YOUTUBE_DESATIVADO && isYouTubeUrl(clean)) {
+          setMostrarAvisoYouTube(true);
+          dispararHumor('triste', YOUTUBE_AVISO_URSO, 12000);
+          return;
+        }
+        setMostrarAvisoYouTube(false);
         const rede = detectarRede(clean);
         if (rede) {
           dispararHumor('feliz', `Ah, ${rede}! Agora é só baixar 👇`, 8000);
@@ -358,6 +448,135 @@ export function App() {
     }
   };
 
+  // Alternar tema claro/escuro
+  const alternarTema = () => {
+    setTema((t) => (t === 'escuro' ? 'claro' : 'escuro'));
+    dispararHumor('feliz', tema === 'escuro' ? 'Modo claro! ☀️' : 'Modo escuro de volta! 🌙', 2500);
+  };
+
+  // Favoritos (localStorage, sem nuvem)
+  const salvarFavoritos = (lista: HistoryItem[]) => {
+    setFavoritos(lista);
+    try {
+      localStorage.setItem('downhub:favorites', JSON.stringify(lista));
+    } catch {}
+  };
+  const ehFavorito = (u: string) => favoritos.some((f) => f.url === u);
+  const alternarFavorito = (item: HistoryItem) => {
+    if (ehFavorito(item.url)) {
+      salvarFavoritos(favoritos.filter((f) => f.url !== item.url));
+      dispararHumor('normal', 'Tirei dos favoritos!', 2000);
+    } else {
+      salvarFavoritos([item, ...favoritos].slice(0, 30));
+      dispararHumor('feliz', 'Favoritado! ⭐', 2500);
+    }
+  };
+  const favoritoDaMidia = (m: ExtractedMedia): HistoryItem => ({
+    id: m.id || Date.now().toString(),
+    title: m.title,
+    platform: m.platform,
+    platformLabel: m.platformLabel,
+    thumbnail: m.thumbnail,
+    url: m.sourceUrl,
+    downloadUrl: m.proxyVideoUrl || m.directVideoUrl,
+    timestamp: Date.now(),
+    format: formato === 'mp3' ? 'audio' : 'video'
+  });
+
+  // Copiar link direto do download (URL absoluta, pronta para colar)
+  const copiarLinkDireto = async () => {
+    const alvo = bestVideoUrl || bestAudioUrl;
+    if (!alvo) return;
+    const absoluto = alvo.startsWith('http') ? alvo : `${window.location.origin}${alvo}`;
+    try {
+      await navigator.clipboard.writeText(absoluto);
+      setLinkCopiado(true);
+      setTimeout(() => setLinkCopiado(false), 2500);
+      dispararHumor('feliz', 'Link direto copiado! 📋', 2500);
+    } catch {
+      setError('Não foi possível copiar o link. Copie manualmente da barra de endereços do download.');
+    }
+  };
+
+  // Compartilhar (Web Share API com fallback para copiar o link)
+  const compartilharMidia = async () => {
+    if (!media) return;
+    const alvo = bestVideoUrl || bestAudioUrl;
+    const absoluto = alvo ? (alvo.startsWith('http') ? alvo : `${window.location.origin}${alvo}`) : media.sourceUrl;
+    const dados = { title: `DownHub — ${media.title}`, text: `${media.title} (${media.platformLabel})`, url: absoluto };
+    try {
+      if (navigator.share) {
+        await navigator.share(dados);
+        setCompartilhado(true);
+        setTimeout(() => setCompartilhado(false), 2500);
+        return;
+      }
+      throw new Error('sem share');
+    } catch {
+      try {
+        await navigator.clipboard.writeText(absoluto);
+        setCompartilhado(true);
+        setTimeout(() => setCompartilhado(false), 2500);
+        dispararHumor('feliz', 'Sem compartilhar direto aqui — copiei o link pra você! 📋', 3000);
+      } catch {}
+    }
+  };
+
+  // Instalar o app (PWA): abre o prompt do navegador quando disponível
+  const instalarApp = async () => {
+    if (promptInstalar) {
+      try {
+        promptInstalar.prompt();
+        await promptInstalar.userChoice;
+        setPromptInstalar(null);
+        return;
+      } catch {}
+    }
+    dispararHumor('atento', 'No iPhone: Compartilhar → "Adicionar à Tela de Início". No Android/PC, procure "Instalar app" no menu do navegador! 🐻', 9000);
+  };
+
+  // Download em lote: vários links de uma vez (usa /api/batch, que já existia no servidor)
+  const processarLote = async () => {
+    const linhas = loteTexto.split(/\n+/).map((l) => l.trim()).filter(Boolean).slice(0, 15);
+    if (linhas.length === 0) {
+      setError('Cole um ou mais links, um por linha, para baixar em lote.');
+      return;
+    }
+    const doYouTube = linhas.filter((l) => YOUTUBE_DESATIVADO && isYouTubeUrl(l));
+    if (doYouTube.length > 0) {
+      setMostrarAvisoYouTube(true);
+      dispararHumor('triste', YOUTUBE_AVISO_URSO, 12000);
+    }
+    setLoteCarregando(true);
+    setLoteResultados([]);
+    try {
+      const res = await fetch('/api/batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ urls: linhas })
+      });
+      const data = await res.json();
+      const itens = (data.items || []).map((it: any) => ({
+        url: it.url,
+        ok: Boolean(it.success && it.media),
+        titulo: it.media?.title,
+        plataforma: it.media?.platformLabel,
+        downloadUrl: it.media?.proxyVideoUrl || it.media?.directVideoUrl,
+        erro:
+          it.url && YOUTUBE_DESATIVADO && isYouTubeUrl(it.url)
+            ? 'YouTube desativado no momento 🐻'
+            : it.error || 'Falha ao processar link'
+      }));
+      setLoteResultados(itens);
+      const okCount = itens.filter((i: any) => i.ok).length;
+      dispararHumor(okCount > 0 ? 'festa' : 'triste', okCount > 0 ? `Prontinho! ${okCount} de ${itens.length} link(s) resolvido(s)! 🎉` : 'Ops… nenhum link do lote deu certo 😢', 4500);
+    } catch {
+      setError('Falha ao processar o lote. Tente novamente.');
+    } finally {
+      setLoteCarregando(false);
+    }
+  };
+
   // Automatic & manual resolve execution
   const processarLink = async (targetUrl?: string) => {
     const rawUrl = (targetUrl || url).trim();
@@ -370,6 +589,14 @@ export function App() {
     if (!/^https?:\/\//i.test(rawUrl)) {
       setError('Cole um link válido começando com http:// ou https://');
       dispararHumor('confuso', 'Hmm… isso não parece um link', 6000);
+      return;
+    }
+
+    // YouTube desativado: o urso avisa e o link nem chega ao servidor.
+    if (YOUTUBE_DESATIVADO && isYouTubeUrl(rawUrl)) {
+      setMostrarAvisoYouTube(true);
+      setError(null);
+      dispararHumor('triste', YOUTUBE_AVISO_URSO, 12000);
       return;
     }
 
@@ -709,9 +936,30 @@ export function App() {
           </span>
         </div>
 
-        <button
-          onClick={() => {
-            setHistoryOpen(true);
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={alternarTema}
+            className="flex items-center gap-1.5 bg-[var(--glass)] border border-[var(--line)] text-[var(--ink)] text-sm px-3 py-1.5 rounded-full cursor-pointer backdrop-blur-md hover:bg-white/10 transition-colors"
+            aria-label={tema === 'escuro' ? 'Mudar para modo claro' : 'Mudar para modo escuro'}
+            title={tema === 'escuro' ? 'Modo claro' : 'Modo escuro'}
+          >
+            {tema === 'escuro' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+          {promptInstalar && (
+            <button
+              type="button"
+              onClick={instalarApp}
+              className="hidden sm:flex items-center gap-1.5 bg-[var(--lilac)] text-[#14301f] text-sm font-bold px-3 py-1.5 rounded-full cursor-pointer hover:bg-[#c3e8ae] transition-colors"
+              title="Instalar o app DownHub"
+            >
+              <Smartphone className="w-4 h-4" />
+              <span>Instalar app</span>
+            </button>
+          )}
+          <button
+            onClick={() => {
+              setHistoryOpen(true);
             dispararHumor('atento', 'Vamos ver o que você já baixou…', 3000);
           }}
           className="flex items-center gap-2 bg-[var(--glass)] border border-[var(--line)] text-[var(--ink)] text-sm px-3.5 py-1.5 rounded-full cursor-pointer backdrop-blur-md hover:bg-white/10 transition-colors"
@@ -721,7 +969,8 @@ export function App() {
           <b className="bg-[var(--lilac)] text-[#14301f] rounded-full min-w-[20px] h-5 grid place-items-center text-xs px-1.5 font-bold">
             {history.length}
           </b>
-        </button>
+          </button>
+        </div>
       </header>
 
       {/* MAIN CONTAINER */}
@@ -889,11 +1138,115 @@ export function App() {
                 <span><b className="text-[var(--ok)] font-semibold">{redeDetectada}</b> reconhecido</span>
               </>
             ) : (
-              <span>Compatível com YouTube, TikTok, Instagram e mais</span>
+              <span>Compatível com TikTok e Instagram</span>
             )}
           </div>
         </div>
 
+
+        {/* PLATAFORMAS EM DESTAQUE */}
+        <div className="flex items-center gap-2 mt-4 flex-wrap" aria-label="Plataformas em destaque">
+          <span className="text-xs font-bold px-3 py-1.5 rounded-full bg-[var(--lilac)] text-[#14301f]">TikTok ✓</span>
+          <span className="text-xs font-bold px-3 py-1.5 rounded-full bg-[var(--lilac)] text-[#14301f]">Instagram ✓</span>
+          <span
+            className="text-xs font-semibold px-3 py-1.5 rounded-full bg-white/5 border border-[var(--line)] text-[var(--muted)]"
+            title="O YouTube não está funcionando no momento"
+          >
+            YouTube — pausado 🐻
+          </span>
+        </div>
+
+        {/* AVISO DO URSO: YOUTUBE DESATIVADO */}
+        {mostrarAvisoYouTube && (
+          <div className="yt-aviso mt-5 animate-entrance" role="status" aria-live="polite">
+            <img src="/icons/bear.svg" alt="Urso mascote do DownHub" className="yt-aviso-urso" />
+            <div className="flex-1">
+              <p className="font-bold text-[var(--ink)] text-sm leading-snug">
+                Oi, sou eu, o urso do DownHub! 🐻
+              </p>
+              <p className="text-sm text-[var(--muted)] leading-relaxed mt-1">
+                O <b className="text-[var(--ink)]">YouTube (e o YouTube Music) não tá funcionando no momento</b> —
+                o YouTube tá bloqueando os downloads por aqui. Não é culpa do seu link!
+                Cola um link do <b className="text-[var(--ink)]">TikTok</b> ou do <b className="text-[var(--ink)]">Instagram</b> que
+                eu baixo pra você. 💚
+              </p>
+              <div className="flex gap-2 mt-3 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMostrarAvisoYouTube(false);
+                    inputRef.current?.focus();
+                  }}
+                  className="text-xs font-bold px-3 py-2 rounded-xl bg-[var(--lilac)] text-[#14301f] cursor-pointer"
+                >
+                  Entendi, vou colar outro link
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMostrarAvisoYouTube(false)}
+                  className="text-xs px-3 py-2 rounded-xl bg-white/10 text-[var(--ink)] cursor-pointer"
+                >
+                  Fechar aviso
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* DOWNLOAD EM LOTE */}
+        <div className="mt-5">
+          <button
+            type="button"
+            onClick={() => setLoteAberto(!loteAberto)}
+            className="w-full flex items-center justify-center gap-2 text-sm font-semibold py-3 rounded-2xl bg-white/5 border border-[var(--line)] text-[var(--ink)] hover:bg-white/10 transition-colors cursor-pointer"
+          >
+            <ListVideo className="w-4 h-4 text-[var(--lilac)]" />
+            <span>{loteAberto ? 'Fechar download em lote' : 'Baixar vários links de uma vez'}</span>
+            {loteAberto ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </button>
+          {loteAberto && (
+            <div className="mt-2 p-4 rounded-2xl bg-[var(--glass)] border border-[var(--line)] animate-entrance">
+              <label htmlFor="lote" className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
+                Cole até 15 links, um por linha (TikTok e Instagram)
+              </label>
+              <textarea
+                id="lote"
+                value={loteTexto}
+                onChange={(e) => setLoteTexto(e.target.value)}
+                placeholder={'https://www.tiktok.com/@alguem/video/123...\nhttps://www.instagram.com/reel/abc...'}
+                rows={4}
+                className="w-full mt-2 p-3 rounded-xl bg-black/20 border border-[var(--line)] text-sm text-[var(--ink)] placeholder:text-[var(--muted)] outline-none focus:border-[var(--lilac)] resize-y"
+              />
+              <button
+                type="button"
+                onClick={processarLote}
+                disabled={loteCarregando}
+                className="mt-3 w-full py-3 rounded-2xl bg-[var(--peach)] text-[#3a1a0a] font-bold text-sm cursor-pointer disabled:opacity-70"
+              >
+                {loteCarregando ? 'Resolvendo links…' : `Resolver ${loteTexto.split(/\n+/).filter((l) => l.trim()).length || ''} link(s) em lote`.trim()}
+              </button>
+              {loteResultados.length > 0 && (
+                <div className="grid gap-2 mt-3">
+                  {loteResultados.map((r, i) => (
+                    <div key={`${r.url}-${i}`} className="flex items-center justify-between gap-3 p-3 rounded-xl bg-white/5 border border-[var(--line)] text-xs">
+                      <div className="flex-1 min-w-0">
+                        <div className="font-semibold truncate text-[var(--ink)]">{r.titulo || r.url}</div>
+                        <div className="text-[var(--muted)] truncate">{r.ok ? `${r.plataforma || 'Vídeo'} • pronto para baixar` : r.erro}</div>
+                      </div>
+                      {r.ok && r.downloadUrl ? (
+                        <a href={r.downloadUrl} download className="flex-none px-3 py-2 rounded-xl bg-[var(--lilac)] text-[#14301f] font-bold flex items-center gap-1">
+                          <Download className="w-3.5 h-3.5" /> Baixar
+                        </a>
+                      ) : (
+                        <span className="flex-none text-[var(--bad)] font-semibold">Falhou</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* ERROR MESSAGE DISPLAY */}
         {error && (
@@ -1375,9 +1728,69 @@ export function App() {
                   )}
                 </div>
               )}
+
+              {/* AÇÕES: COPIAR LINK DIRETO, COMPARTILHAR, FAVORITAR */}
+              {!media.botChallenge && (bestVideoUrl || bestAudioUrl) && (
+                <div className="px-5 pb-5 grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={copiarLinkDireto}
+                    className="flex flex-col items-center gap-1 py-2.5 rounded-xl bg-white/5 border border-[var(--line)] text-xs font-semibold text-[var(--ink)] hover:bg-white/10 cursor-pointer"
+                  >
+                    {linkCopiado ? <Check className="w-4 h-4 text-[var(--ok)]" /> : <Link2 className="w-4 h-4" />}
+                    <span>{linkCopiado ? 'Link copiado!' : 'Copiar link direto'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={compartilharMidia}
+                    className="flex flex-col items-center gap-1 py-2.5 rounded-xl bg-white/5 border border-[var(--line)] text-xs font-semibold text-[var(--ink)] hover:bg-white/10 cursor-pointer"
+                  >
+                    <Share2 className="w-4 h-4" />
+                    <span>{compartilhado ? 'Compartilhado!' : 'Compartilhar'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => alternarFavorito(favoritoDaMidia(media))}
+                    className="flex flex-col items-center gap-1 py-2.5 rounded-xl bg-white/5 border border-[var(--line)] text-xs font-semibold text-[var(--ink)] hover:bg-white/10 cursor-pointer"
+                    aria-pressed={ehFavorito(media.sourceUrl)}
+                  >
+                    <Star className={`w-4 h-4 ${ehFavorito(media.sourceUrl) ? 'fill-[var(--peach)] text-[var(--peach)]' : ''}`} />
+                    <span>{ehFavorito(media.sourceUrl) ? 'Favoritado ⭐' : 'Favoritar'}</span>
+                  </button>
+                </div>
+              )}
             </div>
           </section>
         )}
+
+        {/* INSTALAR O APP (PWA + caminho do APK) */}
+        <section className="mt-7 p-5 rounded-3xl bg-[var(--glass)] border border-[var(--line)] backdrop-blur-xl flex items-center gap-4 animate-entrance">
+          <img src="/icons/bear.svg" alt="Urso mascote do DownHub" className="w-16 h-16 flex-none rounded-2xl" />
+          <div className="flex-1 min-w-0">
+            <h2 className="font-bold text-[var(--ink)] leading-snug">Leve o DownHub com você 🐻</h2>
+            <p className="text-xs text-[var(--muted)] leading-relaxed mt-1">
+              Instale como aplicativo no celular ou no computador — abre direto, sem barra do navegador.
+              O APK Android está a caminho: veja o passo a passo em{' '}
+              <a
+                href="https://github.com/Luis-1A/DownHub/blob/main/docs/apk-android.md"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline text-[var(--lilac)]"
+              >
+                docs/apk-android.md
+              </a>
+              .
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={instalarApp}
+            className="flex-none px-4 py-2.5 rounded-2xl bg-[var(--lilac)] text-[#14301f] text-sm font-bold cursor-pointer hover:bg-[#c3e8ae] flex items-center gap-1.5"
+          >
+            <Smartphone className="w-4 h-4" />
+            <span>Instalar app</span>
+          </button>
+        </section>
       </main>
 
       {/* ============================================================
@@ -1386,9 +1799,9 @@ export function App() {
       <aside className={`painel-drawer ${historyOpen ? 'aberto' : ''}`} aria-label="Histórico de downloads">
         <header className="flex justify-between items-center mb-4 pb-2 border-b border-[var(--line)]">
           <div className="flex items-center gap-2">
-            <h3 className="font-bold text-lg">Histórico de Downloads</h3>
+            <h3 className="font-bold text-lg">{abaDrawer === 'favoritos' ? 'Favoritos' : 'Histórico de Downloads'}</h3>
             <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--lilac)] text-[#14301f] font-bold">
-              {history.length}
+              {abaDrawer === 'favoritos' ? favoritos.length : history.length}
             </span>
           </div>
 
@@ -1403,6 +1816,28 @@ export function App() {
             Fechar
           </button>
         </header>
+
+        {/* Abas Histórico / Favoritos */}
+        <div className="flex gap-2 mb-4" role="tablist" aria-label="Abas do painel">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={abaDrawer === 'historico'}
+            onClick={() => setAbaDrawer('historico')}
+            className={`flex-1 py-2 rounded-xl text-sm font-bold cursor-pointer ${abaDrawer === 'historico' ? 'bg-[var(--lilac)] text-[#14301f]' : 'bg-white/5 text-[var(--ink)] border border-[var(--line)]'}`}
+          >
+            Histórico
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={abaDrawer === 'favoritos'}
+            onClick={() => setAbaDrawer('favoritos')}
+            className={`flex-1 py-2 rounded-xl text-sm font-bold cursor-pointer ${abaDrawer === 'favoritos' ? 'bg-[var(--lilac)] text-[#14301f]' : 'bg-white/5 text-[var(--ink)] border border-[var(--line)]'}`}
+          >
+            Favoritos ⭐
+          </button>
+        </div>
 
         {/* Database cleanup button */}
         <div className="flex items-center justify-between mb-4 px-1">
@@ -1423,12 +1858,14 @@ export function App() {
 
         {/* List of items */}
         <div className="space-y-2">
-          {history.length === 0 ? (
+          {(abaDrawer === 'favoritos' ? favoritos.length : history.length) === 0 ? (
             <p className="text-sm text-[var(--muted)] py-8 text-center">
-              Seus downloads e links analisados aparecerão aqui.
+              {abaDrawer === 'favoritos'
+                ? 'Nada favoritado ainda. Toque na estrela ⭐ de um vídeo para guardá-lo aqui.'
+                : 'Seus downloads e links analisados aparecerão aqui.'}
             </p>
           ) : (
-            history.map((item) => (
+            (abaDrawer === 'favoritos' ? favoritos : history).map((item) => (
               <div
                 key={item.id}
                 className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white/5 border border-[var(--line)]"
@@ -1445,6 +1882,15 @@ export function App() {
                 </div>
 
                 <div className="flex items-center gap-1.5 flex-none">
+                  <button
+                    type="button"
+                    onClick={() => alternarFavorito(item)}
+                    className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[var(--ink)]"
+                    title={ehFavorito(item.url) ? 'Remover dos favoritos' : 'Favoritar'}
+                    aria-label="Favoritar"
+                  >
+                    <Star className={`w-4 h-4 ${ehFavorito(item.url) ? 'fill-[var(--peach)] text-[var(--peach)]' : ''}`} />
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
