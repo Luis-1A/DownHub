@@ -1,0 +1,33 @@
+<!-- Mascote do DownHub: o urso.
+     Mesmo urso do site (desenhado em CSS em src/index.css): mesmo pelo
+     marrom (#b98259), focinho claro (#f3d9bd), nariz escuro (#3a2218) e
+     cachecol de mel (#ffbd59). Usado como ícone do app/PWA e no aviso
+     de YouTube desativado. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Urso mascote do DownHub">
+  <rect width="512" height="512" rx="112" fill="#10201b"/>
+  <circle cx="256" cy="256" r="196" fill="#1a2e27"/>
+  <!-- orelhas -->
+  <circle cx="148" cy="150" r="62" fill="#b98259"/>
+  <circle cx="148" cy="150" r="30" fill="#f3d9bd"/>
+  <circle cx="364" cy="150" r="62" fill="#b98259"/>
+  <circle cx="364" cy="150" r="30" fill="#f3d9bd"/>
+  <!-- cabeça -->
+  <ellipse cx="256" cy="268" rx="148" ry="132" fill="#b98259"/>
+  <!-- bochechas -->
+  <ellipse cx="128" cy="330" rx="24" ry="14" fill="#ff7d6e" opacity="0.6"/>
+  <ellipse cx="384" cy="330" rx="24" ry="14" fill="#ff7d6e" opacity="0.6"/>
+  <!-- olhos (vivos, com brilho) -->
+  <circle cx="196" cy="238" r="26" fill="#ffffff"/>
+  <circle cx="316" cy="238" r="26" fill="#ffffff"/>
+  <circle cx="198" cy="240" r="14" fill="#3a2218"/>
+  <circle cx="314" cy="240" r="14" fill="#3a2218"/>
+  <circle cx="203" cy="234" r="5" fill="#ffffff"/>
+  <circle cx="319" cy="234" r="5" fill="#ffffff"/>
+  <!-- focinho -->
+  <ellipse cx="256" cy="322" rx="68" ry="48" fill="#f3d9bd"/>
+  <ellipse cx="256" cy="306" rx="26" ry="17" fill="#3a2218"/>
+  <path d="M256 322 L256 340 M256 340 Q232 362 214 348 M256 340 Q280 362 298 348" fill="none" stroke="#3a2218" stroke-width="7" stroke-linecap="round"/>
+  <!-- cachecol de mel -->
+  <path d="M108 402 Q256 452 404 402 L404 438 Q256 486 108 438 Z" fill="#ffbd59"/>
+  <rect x="236" y="420" width="40" height="52" rx="12" fill="#e8913a"/>
+</svg>

@@ -18,6 +18,26 @@ export default async function handler(req: any, res: any) {
     }
 
     const cleanUrl = url.trim();
+
+    // YouTube desativado (decisão do Luis, 11/12/2026): o aviso é dado pelo
+    // urso na interface; aqui o fluxo só é bloqueado, sem apagar o código de
+    // extração do YouTube (server/extractors.ts, PR #5 tv_embedded, PO Token
+    // e cookies continuam intactos para reativar depois).
+    const ytHost = (() => {
+      try {
+        return new URL(cleanUrl).hostname.replace(/^www\./, '');
+      } catch {
+        return '';
+      }
+    })();
+    if (ytHost === 'youtube.com' || ytHost.endsWith('.youtube.com') || ytHost === 'youtu.be') {
+      return res.status(503).json({
+        success: false,
+        youtubeDisabled: true,
+        error: 'O YouTube não está funcionando no momento. 🐻 Tente um link do TikTok ou do Instagram!'
+      });
+    }
+
     const mode = format === 'audio' ? 'audio' : 'auto';
 
     const media = await resolveMediaUrl(cleanUrl, mode);

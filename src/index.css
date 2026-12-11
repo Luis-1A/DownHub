@@ -14,6 +14,29 @@
     --font: "Bricolage Grotesque", system-ui, -apple-system, "Segoe UI", sans-serif;
   }
 
+  /* Tema claro: mesmas cores de identidade, só com fundo claro. */
+  [data-theme="light"] {
+    --bg: #eef4ea;
+    --ink: #14231c;
+    --muted: #5a6b5e;
+    --line: rgba(20, 35, 28, 0.16);
+    --glass: rgba(255, 255, 255, 0.65);
+    --lilac: #7cb95f;
+    --peach: #e8913a;
+    --bad: #c22e4a;
+    --ok: #1d7a52;
+  }
+  [data-theme="light"] .painel-drawer {
+    background: #f4f8f1;
+  }
+  [data-theme="light"] .floresta path,
+  [data-theme="light"] .floresta g {
+    fill: #cfe0c8;
+  }
+  [data-theme="light"] ::-webkit-scrollbar-track {
+    background: #eef4ea;
+  }
+
   body {
     background-color: var(--bg);
     color: var(--ink);
@@ -284,12 +307,23 @@
 .pupila::after {
   content: "";
   position: absolute;
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: #fff;
-  left: 3px;
-  top: 3px;
+  left: 2px;
+  top: 2px;
+}
+/* Brilho extra no olho: olhar mais vivo sem mudar o desenho. */
+.olho::after {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.9);
+  right: 4px;
+  top: 4px;
 }
 @keyframes pisca {
   0%, 94%, 100% { transform: scaleY(1); }
@@ -307,10 +341,10 @@
 .sobr.e { left: 24px; }
 .sobr.d { left: 86px; }
 .bochecha {
-  width: 18px;
-  height: 11px;
+  width: 20px;
+  height: 12px;
   border-radius: 50%;
-  background: rgba(255, 125, 110, 0.45);
+  background: rgba(255, 125, 110, 0.6);
   top: 82px;
 }
 .bochecha.e { left: 10px; }
@@ -332,11 +366,11 @@
   top: 70px;
 }
 .boca {
-  width: 24px;
-  height: 12px;
+  width: 28px;
+  height: 13px;
   border-bottom: 3px solid var(--esc);
-  border-radius: 0 0 24px 24px;
-  left: 58px;
+  border-radius: 0 0 28px 28px;
+  left: 56px;
   top: 88px;
   transition: all 0.2s;
 }
@@ -746,4 +780,24 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+
+/* ============================================================
+   AVISO DO URSO (YouTube desativado) + PAINEL DE LOTE
+   ============================================================ */
+.yt-aviso {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 16px;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 189, 89, 0.45);
+  background: rgba(255, 189, 89, 0.1);
+}
+.yt-aviso-urso {
+  width: 64px;
+  height: 64px;
+  flex: none;
+  border-radius: 18px;
+  background: #10201b;
 }
