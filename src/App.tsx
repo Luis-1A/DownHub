@@ -247,14 +247,19 @@ export function App() {
             cloudSynced: true
           }));
           setHistory(mapped);
-          localStorage.setItem('pornhub3.0:history', JSON.stringify(mapped));
+          localStorage.setItem('downhub:history', JSON.stringify(mapped));
           return;
         }
       } catch {}
 
       try {
-        const local = localStorage.getItem('pornhub3.0:history');
-        if (local) setHistory(JSON.parse(local));
+        // Migração do nome antigo: lê o histórico salvo como pornhub3.0 e passa para a chave DownHub.
+        const local = localStorage.getItem('downhub:history') ?? localStorage.getItem('pornhub3.0:history');
+        if (local) {
+          setHistory(JSON.parse(local));
+          localStorage.setItem('downhub:history', local);
+          localStorage.removeItem('pornhub3.0:history');
+        }
       } catch {}
     };
 
@@ -267,7 +272,7 @@ export function App() {
       const filtered = prev.filter((h) => h.url !== item.url);
       const updated = [item, ...filtered].slice(0, 30);
       try {
-        localStorage.setItem('pornhub3.0:history', JSON.stringify(updated));
+        localStorage.setItem('downhub:history', JSON.stringify(updated));
       } catch {}
       return updated;
     });
@@ -289,6 +294,7 @@ export function App() {
   const limparHistoricoTotal = async () => {
     setHistory([]);
     try {
+      localStorage.removeItem('downhub:history');
       localStorage.removeItem('pornhub3.0:history');
     } catch {}
     await clearAllFirestoreDownloads();
@@ -696,7 +702,7 @@ export function App() {
       {/* TOP HEADER */}
       <header className="w-full max-w-[620px] mx-auto pt-6 px-5 flex justify-between items-center z-10">
         <div className="font-extrabold text-[1.2rem] tracking-tight flex items-center gap-2">
-          <span>pornhub 3.0</span>
+          <span>DownHub</span>
           <span className="text-[var(--peach)]">.</span>
           <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--glass)] border border-[var(--line)] text-[var(--muted)] font-medium">
             Fast Multimedia

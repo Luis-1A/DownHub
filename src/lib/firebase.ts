@@ -28,10 +28,10 @@ export async function testFirebaseConnection() {
     // Attempt anonymous sign in for zero-barrier session
     await signInAnonymously(auth).catch(() => {});
     await getDocFromServer(doc(db, 'test', 'connection')).catch(() => {});
-    console.log('[pornhub3.0] Firebase Firestore connected successfully.');
+    console.log('[DownHub] Firebase Firestore connected successfully.');
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.warn('[pornhub3.0] Firebase client is offline or network is limited.');
+      console.warn('[DownHub] Firebase client is offline or network is limited.');
     }
   }
 }
@@ -58,7 +58,7 @@ export async function saveDownloadToFirestore(record: CloudDownloadRecord): Prom
       createdAt: new Date().toISOString()
     }, { merge: true });
   } catch (err) {
-    console.warn('[pornhub3.0] Could not sync download to Firestore:', err);
+    console.warn('[DownHub] Could not sync download to Firestore:', err);
   }
 }
 
@@ -70,7 +70,7 @@ export async function fetchDownloadsFromFirestore(): Promise<CloudDownloadRecord
     const snap = await getDocs(q);
     return snap.docs.map((d) => d.data() as CloudDownloadRecord);
   } catch (err) {
-    console.warn('[pornhub3.0] Could not fetch downloads from Firestore:', err);
+    console.warn('[DownHub] Could not fetch downloads from Firestore:', err);
     return [];
   }
 }
@@ -80,7 +80,7 @@ export async function deleteDownloadFromFirestore(id: string): Promise<void> {
   try {
     await deleteDoc(doc(db, 'downloads', id));
   } catch (err) {
-    console.warn('[pornhub3.0] Could not delete download from Firestore:', err);
+    console.warn('[DownHub] Could not delete download from Firestore:', err);
   }
 }
 
@@ -117,11 +117,11 @@ export async function autoCleanupFirestore(maxAgeHours: number = 48, maxItems: n
 
     await Promise.all(deletePromises);
     if (deletedCount > 0) {
-      console.log(`[pornhub3.0] Auto-cleanup: removidos ${deletedCount} registros antigos do Firestore.`);
+      console.log(`[DownHub] Auto-cleanup: removidos ${deletedCount} registros antigos do Firestore.`);
     }
     return deletedCount;
   } catch (err) {
-    console.warn('[pornhub3.0] Auto-cleanup failed or Firestore offline:', err);
+    console.warn('[DownHub] Auto-cleanup failed or Firestore offline:', err);
     return 0;
   }
 }
@@ -133,8 +133,8 @@ export async function clearAllFirestoreDownloads(): Promise<void> {
     const snap = await getDocs(colRef);
     const deletePromises = snap.docs.map((d) => deleteDoc(d.ref));
     await Promise.all(deletePromises);
-    console.log('[pornhub3.0] Banco de dados Firestore limpo com sucesso.');
+    console.log('[DownHub] Banco de dados Firestore limpo com sucesso.');
   } catch (err) {
-    console.warn('[pornhub3.0] Could not clear all downloads from Firestore:', err);
+    console.warn('[DownHub] Could not clear all downloads from Firestore:', err);
   }
 }

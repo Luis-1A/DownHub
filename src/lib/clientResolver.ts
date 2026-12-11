@@ -1,5 +1,5 @@
 /**
- * Client-Side Direct Media Resolver for pornhub3.0
+ * Client-Side Direct Media Resolver for DownHub
  * 
  * Works 100% in pure static environments (such as Vercel SPA deployments, Netlify, Cloudflare Pages),
  * completely bypassing server requirements by communicating directly with CORS-enabled public extractors.

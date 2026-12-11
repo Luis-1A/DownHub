@@ -2,7 +2,7 @@
   "entities": {
     "downloadRecord": {
       "title": "Download Record",
-      "description": "Represents a media item that was successfully processed and downloaded via pornhub3.0.",
+      "description": "Represents a media item that was successfully processed and downloaded via DownHub.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "description": "Unique identifier for the record" },
