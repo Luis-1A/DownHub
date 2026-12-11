@@ -18,7 +18,6 @@ import {
   Sparkles,
   RefreshCw,
   Clock,
-  Layers,
   ArrowRight,
   Star,
   Share2,
@@ -1404,11 +1403,11 @@ export function App() {
             </div>
 
             {/* ============================================================
-               QUALITY & VOLUME & PHOTO DURATION SELECTORS + PRE-DOWNLOAD SPECS
+               QUALITY & VOLUME & PHOTO DURATION SELECTORS
                ============================================================ */}
             {!media.botChallenge && (
               <div className="px-5 pt-1 pb-3 grid gap-4 border-t border-[var(--line)]">
-                {/* 1. SELETOR DE QUALIDADE DO VÍDEO */}
+                {/* 1. SELETOR DE QUALIDADE DO VÍDEO — só as que existem, nada de "Não disp." */}
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <label className="text-xs font-bold uppercase tracking-wider text-[var(--muted)] flex items-center gap-1.5">
@@ -1420,7 +1419,7 @@ export function App() {
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                  <div className="flex flex-wrap gap-1.5">
                     {[
                       { key: 'auto', label: 'Automática', desc: 'Melhor real', minH: 0 },
                       { key: 'max', label: 'Máxima', desc: `${maxAvailableHeight}p Nativa`, minH: 0 },
@@ -1428,8 +1427,9 @@ export function App() {
                       { key: '720p', label: '720p', desc: 'Boa HD', minH: 720 },
                       { key: '480p', label: '480p', desc: 'Média SD', minH: 480 },
                       { key: '360p', label: '360p', desc: 'Econômica', minH: 360 }
-                    ].map((opt) => {
-                      const isUnavailable = opt.minH > 0 && maxAvailableHeight < opt.minH;
+                    ]
+                      .filter((opt) => opt.minH === 0 || maxAvailableHeight >= opt.minH)
+                      .map((opt) => {
                       const isSelected = selectedQuality === opt.key;
 
                       return (
@@ -1437,36 +1437,25 @@ export function App() {
                           key={opt.key}
                           type="button"
                           onClick={() => {
-                            if (isUnavailable) {
-                              dispararHumor(
-                                'atento',
-                                `Este vídeo tem resolução máxima de ${maxAvailableHeight}p. Mantivemos a melhor qualidade real para evitar esticar a imagem!`,
-                                4500
-                              );
-                              setSelectedQuality('auto');
-                            } else {
-                              setSelectedQuality(opt.key as any);
-                              dispararHumor(
-                                'normal',
-                                opt.key === 'auto'
-                                  ? 'Qualidade Automática: melhor versão original garantida!'
-                                  : `Qualidade selecionada: ${opt.label} (${opt.desc})`,
-                                3000
-                              );
-                            }
+                            setSelectedQuality(opt.key as any);
+                            dispararHumor(
+                              'normal',
+                              opt.key === 'auto'
+                                ? 'Qualidade Automática: melhor versão original garantida!'
+                                : `Qualidade selecionada: ${opt.label} (${opt.desc})`,
+                              3000
+                            );
                           }}
-                          className={`flex flex-col items-center justify-center py-2 px-1.5 rounded-xl text-center border transition-all ${
+                          className={`flex flex-col items-center justify-center py-2 px-3 rounded-xl text-center border transition-all ${
                             isSelected
                               ? 'bg-[var(--lilac)] border-[var(--lilac)] text-[#14301f] font-bold shadow-sm'
-                              : isUnavailable
-                              ? 'bg-white/[0.02] border-white/5 text-[var(--muted)] opacity-50 cursor-not-allowed'
                               : 'bg-white/5 border-[var(--line)] text-[var(--ink)] hover:bg-white/10'
                           }`}
-                          title={isUnavailable ? `Indisponível (o original é ${maxAvailableHeight}p)` : opt.desc}
+                          title={opt.desc}
                         >
                           <span className="text-xs font-semibold leading-tight">{opt.label}</span>
                           <span className={`text-[10px] mt-0.5 ${isSelected ? 'text-[#14301f]/80' : 'text-[var(--muted)]'}`}>
-                            {isUnavailable ? 'Não disp.' : opt.desc}
+                            {opt.desc}
                           </span>
                         </button>
                       );
@@ -1474,7 +1463,7 @@ export function App() {
                   </div>
                 </div>
 
-                {/* 2. CONTROLE DE VOLUME DO ÁUDIO */}
+                {/* 2. CONTROLE DE VOLUME DO ÁUDIO (compacto — uma linha só) */}
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <label className="text-xs font-bold uppercase tracking-wider text-[var(--muted)] flex items-center gap-1.5">
@@ -1486,39 +1475,30 @@ export function App() {
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {[
-                      { val: '50', label: '50%', sub: 'Baixo' },
-                      { val: '75', label: '75%', sub: 'Suave' },
-                      { val: '100', label: '100%', sub: 'Original' },
-                      { val: '125', label: '125%', sub: 'Reforço' },
-                      { val: '150', label: '150%', sub: 'Potente' }
-                    ].map((v) => {
-                      const isSelected = selectedVolume === v.val;
+                  <div className="flex gap-1 p-1 rounded-xl bg-white/5 border border-[var(--line)]">
+                    {(['50', '75', '100', '125', '150'] as const).map((val) => {
+                      const isSelected = selectedVolume === val;
                       return (
                         <button
-                          key={v.val}
+                          key={val}
                           type="button"
                           onClick={() => {
-                            setSelectedVolume(v.val as any);
+                            setSelectedVolume(val);
                             dispararHumor(
                               'normal',
-                              v.val === '100'
+                              val === '100'
                                 ? 'Volume original preservado sem alterações.'
-                                : `Volume ajustado para ${v.label} com equalização balanceada.`,
+                                : `Volume ajustado para ${val}% com equalização balanceada.`,
                               2500
                             );
                           }}
-                          className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-center border transition-all ${
+                          className={`flex-1 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                             isSelected
-                              ? 'bg-[var(--peach)] border-[var(--peach)] text-[#1c1815] font-bold shadow-sm'
-                              : 'bg-white/5 border-[var(--line)] text-[var(--ink)] hover:bg-white/10'
+                              ? 'bg-[var(--peach)] text-[#1c1815] font-bold shadow-sm'
+                              : 'text-[var(--ink)] hover:bg-white/10'
                           }`}
                         >
-                          <span className="text-xs font-semibold">{v.label}</span>
-                          <span className={`text-[10px] ${isSelected ? 'text-[#1c1815]/75' : 'text-[var(--muted)]'}`}>
-                            {v.sub}
-                          </span>
+                          {val}%
                         </button>
                       );
                     })}
@@ -1570,54 +1550,6 @@ export function App() {
                   </div>
                 )}
 
-                {/* 4. INFORMAÇÕES ANTES DO DOWNLOAD (CARD COMPACTO E CLARO) */}
-                {downloadSpecs && (
-                  <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-[var(--line)] text-xs grid gap-2">
-                    <div className="flex items-center justify-between font-bold text-[var(--ink)] border-b border-white/5 pb-2">
-                      <span className="flex items-center gap-1.5">
-                        <Layers className="w-3.5 h-3.5 text-[var(--lilac)]" />
-                        <span>Especificações do Arquivo para Download</span>
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-mono text-[var(--muted)]">
-                        {downloadSpecs.modeLabel.includes('Direta') ? 'Zero Recodificação' : 'FFmpeg Otimizado'}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1 text-[var(--muted)]">
-                      <div>
-                        <div className="text-[10px] uppercase font-semibold text-[var(--muted)]">Resolução</div>
-                        <div className="font-semibold text-[var(--ink)] text-xs mt-0.5">{downloadSpecs.resLabel}</div>
-                      </div>
-
-                      <div>
-                        <div className="text-[10px] uppercase font-semibold text-[var(--muted)]">Formato & Codec</div>
-                        <div className="font-semibold text-[var(--ink)] text-xs mt-0.5">{downloadSpecs.codec}</div>
-                      </div>
-
-                      <div>
-                        <div className="text-[10px] uppercase font-semibold text-[var(--muted)]">Taxa de Quadros</div>
-                        <div className="font-semibold text-[var(--ink)] text-xs mt-0.5">{downloadSpecs.fps}</div>
-                      </div>
-
-                      <div>
-                        <div className="text-[10px] uppercase font-semibold text-[var(--muted)]">Áudio & Volume</div>
-                        <div className="font-semibold text-[var(--ink)] text-xs mt-0.5">{downloadSpecs.audioInfo}</div>
-                      </div>
-
-                      <div>
-                        <div className="text-[10px] uppercase font-semibold text-[var(--muted)]">Tamanho Estimado</div>
-                        <div className="font-semibold text-[var(--ink)] text-xs mt-0.5">{downloadSpecs.sizeEstimate}</div>
-                      </div>
-
-                      <div>
-                        <div className="text-[10px] uppercase font-semibold text-[var(--muted)]">Qualidade</div>
-                        <div className="font-semibold text-[var(--ok)] text-xs mt-0.5">
-                          {selectedQuality === 'auto' ? 'Melhor Disponível' : selectedQuality.toUpperCase()}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
               </div>
             )}
 
@@ -1701,7 +1633,7 @@ export function App() {
               )}
 
               {/* Secondary Available Qualities Toggle */}
-              {media.qualities && media.qualities.length > 1 && !media.botChallenge && (
+              {media.qualities && media.qualities.length > 2 && !media.botChallenge && (
                 <div className="mt-1">
                   <button
                     type="button"
@@ -1732,33 +1664,33 @@ export function App() {
                 </div>
               )}
 
-              {/* AÇÕES: COPIAR LINK DIRETO, COMPARTILHAR, FAVORITAR */}
+              {/* AÇÕES: COPIAR LINK, COMPARTILHAR, FAVORITAR (linha fina) */}
               {!media.botChallenge && (bestVideoUrl || bestAudioUrl) && (
-                <div className="px-5 pb-5 grid grid-cols-3 gap-2">
+                <div className="flex gap-1.5">
                   <button
                     type="button"
                     onClick={copiarLinkDireto}
-                    className="flex flex-col items-center gap-1 py-2.5 rounded-xl bg-white/5 border border-[var(--line)] text-xs font-semibold text-[var(--ink)] hover:bg-white/10 cursor-pointer"
+                    className="flex flex-1 min-w-0 items-center justify-center gap-1.5 py-2 rounded-xl bg-white/5 border border-[var(--line)] text-xs font-semibold text-[var(--ink)] hover:bg-white/10 cursor-pointer"
                   >
-                    {linkCopiado ? <Check className="w-4 h-4 text-[var(--ok)]" /> : <Link2 className="w-4 h-4" />}
-                    <span>{linkCopiado ? 'Link copiado!' : 'Copiar link direto'}</span>
+                    {linkCopiado ? <Check className="w-4 h-4 flex-none text-[var(--ok)]" /> : <Link2 className="w-4 h-4 flex-none" />}
+                    <span className="truncate">{linkCopiado ? 'Link copiado!' : 'Copiar link'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={compartilharMidia}
-                    className="flex flex-col items-center gap-1 py-2.5 rounded-xl bg-white/5 border border-[var(--line)] text-xs font-semibold text-[var(--ink)] hover:bg-white/10 cursor-pointer"
+                    className="flex flex-1 min-w-0 items-center justify-center gap-1.5 py-2 rounded-xl bg-white/5 border border-[var(--line)] text-xs font-semibold text-[var(--ink)] hover:bg-white/10 cursor-pointer"
                   >
-                    <Share2 className="w-4 h-4" />
-                    <span>{compartilhado ? 'Compartilhado!' : 'Compartilhar'}</span>
+                    <Share2 className="w-4 h-4 flex-none" />
+                    <span className="truncate">{compartilhado ? 'Compartilhado!' : 'Compartilhar'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => alternarFavorito(favoritoDaMidia(media))}
-                    className="flex flex-col items-center gap-1 py-2.5 rounded-xl bg-white/5 border border-[var(--line)] text-xs font-semibold text-[var(--ink)] hover:bg-white/10 cursor-pointer"
+                    className="flex flex-1 min-w-0 items-center justify-center gap-1.5 py-2 rounded-xl bg-white/5 border border-[var(--line)] text-xs font-semibold text-[var(--ink)] hover:bg-white/10 cursor-pointer"
                     aria-pressed={ehFavorito(media.sourceUrl)}
                   >
-                    <Star className={`w-4 h-4 ${ehFavorito(media.sourceUrl) ? 'fill-[var(--peach)] text-[var(--peach)]' : ''}`} />
-                    <span>{ehFavorito(media.sourceUrl) ? 'Favoritado ⭐' : 'Favoritar'}</span>
+                    <Star className={`w-4 h-4 flex-none ${ehFavorito(media.sourceUrl) ? 'fill-[var(--peach)] text-[var(--peach)]' : ''}`} />
+                    <span className="truncate">{ehFavorito(media.sourceUrl) ? 'Favoritado ⭐' : 'Favoritar'}</span>
                   </button>
                 </div>
               )}
@@ -1766,7 +1698,8 @@ export function App() {
           </section>
         )}
 
-        {/* INSTALAR O APP (PWA + caminho do APK) */}
+        {/* INSTALAR O APP (PWA + caminho do APK) — só na home, nunca na tela de download */}
+        {!media && (
         <section className="mt-7 p-5 rounded-3xl bg-[var(--glass)] border border-[var(--line)] backdrop-blur-xl flex items-center gap-4 animate-entrance">
           <img src="/icons/bear.svg" alt="Urso mascote do DownHub" className="w-16 h-16 flex-none rounded-2xl" />
           <div className="flex-1 min-w-0">
@@ -1794,6 +1727,7 @@ export function App() {
             <span>Instalar app</span>
           </button>
         </section>
+        )}
       </main>
 
       {/* ============================================================
