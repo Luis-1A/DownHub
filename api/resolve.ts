@@ -28,9 +28,22 @@ export default async function handler(req: any, res: any) {
       });
     }
 
+    // QUALITY FIX: the `quality` parameter used to be parsed and then
+    // ignored, so every download was the top URL no matter what the
+    // user picked in the UI. Honor an explicit choice (e.g. '720p',
+    // '1080p'): use that quality entry's URL as the default download.
+    // 'best' / 'max' / 'auto' keep the extractor's default, which is
+    // the best stream WITH audio (see tryYtDlp).
+    const requestedQuality = typeof quality === 'string' ? quality.toLowerCase().trim() : 'best';
+    if (requestedQuality && !['best', 'max', 'auto'].includes(requestedQuality) && Array.isArray(media.qualities)) {
+      const wanted = media.qualities.find((q) => q.quality.toLowerCase() === requestedQuality)
+        || media.qualities.find((q) => q.quality.toLowerCase().includes(requestedQuality));
+      if (wanted) media.directVideoUrl = wanted.url;
+    }
+
     const safeTitle = (typeof media.title === 'string' && media.title.trim())
       ? media.title.replace(/[/\\?%*:|"<>]/g, '_').trim()
-      : 'pornhub3.0_media';
+      : 'downhub_media';
 
     const proxyVideoUrl = `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(safeTitle + '.mp4')}`;
     const proxyAudioUrl = media.audioUrl

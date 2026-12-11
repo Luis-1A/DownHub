@@ -461,6 +461,23 @@ app.all('/api/proxy', async (req, res) => {
         const streamBuffer = await upstream.arrayBuffer();
         fs.writeFileSync(rawInFile, Buffer.from(streamBuffer));
 
+        // QUALITY FIX: the old code re-encoded EVERY download with
+        // libx264 CRF 20 whenever a target resolution was selected —
+        // even when the source was already at or below that resolution,
+        // throwing away quality for nothing (CRF 20 + preset fast is a
+        // lossy re-encode). Probe the real height first and only
+        // downscale when the source is actually taller than requested;
+        // otherwise copy the video stream untouched.
+        let sourceHeight = 0;
+        try {
+          const ffprobePath = fs.existsSync('/usr/bin/ffprobe') ? '/usr/bin/ffprobe' : 'ffprobe';
+          const { stdout } = await execFileAsync(ffprobePath, [
+            '-v', 'error', '-select_streams', 'v:0',
+            '-show_entries', 'stream=height', '-of', 'csv=p=0', rawInFile
+          ], { timeout: 10000 });
+          sourceHeight = parseInt(String(stdout).trim(), 10) || 0;
+        } catch {}
+
         const ffmpegArgs: string[] = ['-y', '-i', rawInFile];
 
         if (isAudio) {
@@ -471,7 +488,7 @@ app.all('/api/proxy', async (req, res) => {
           ffmpegArgs.push('-c:a', 'libmp3lame', '-q:a', '0', rawOutFile);
         } else {
           // Video processing: Scale without upscaling, preserving aspect ratio and even dimensions
-          if (targetHeight > 0) {
+          if (targetHeight > 0 && (!sourceHeight || sourceHeight > targetHeight)) {
             ffmpegArgs.push('-vf', `scale=-2:'min(ih,${targetHeight})':flags=lanczos`, '-c:v', 'libx264', '-preset', 'fast', '-crf', '20', '-pix_fmt', 'yuv420p');
           } else {
             ffmpegArgs.push('-c:v', 'copy');

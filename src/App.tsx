@@ -70,6 +70,8 @@ interface MediaQuality {
   proxyUrl?: string;
   format?: string;
   size?: string;
+  // False for video-only streams (no audio track in the file).
+  hasAudio?: boolean;
 }
 
 interface ExtractedMedia {
@@ -529,6 +531,17 @@ export function App() {
     if (!media) return '';
     if (media.isPhotoMode) {
       return `/api/slideshow/${media.id}.mp4?duration=${selectedPhotoDuration}&download=true&filename=${encodeURIComponent((media.title || 'tiktok_photos').replace(/["\r\n/\\]/g, '_') + '.mp4')}`;
+    }
+    // QUALITY FIX: the quality picker used to be appended to the proxy
+    // URL as a query param that /api/proxy ignores, so the main download
+    // button always fetched the top URL no matter what the user picked.
+    // When a specific resolution is selected, download that quality
+    // entry's own URL instead; 'auto'/'max' keep the best-with-audio
+    // default from the resolver.
+    if (selectedQuality !== 'auto' && selectedQuality !== 'max' && media.qualities) {
+      const match = media.qualities.find((q) => q.quality.toLowerCase() === selectedQuality);
+      if (match?.proxyUrl) return match.proxyUrl;
+      if (match?.url) return match.url;
     }
     const base = media.downloadVideoUrl || media.proxyVideoUrl || media.directVideoUrl || '';
     if (!base) return '';
