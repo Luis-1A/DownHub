@@ -134,13 +134,19 @@ export function detectPlatform(rawUrl: string): { key: string; label: string } {
 }
 
 // 1. TikTok via TikWM API (Fast watermark-free MP4 + Photo Mode synthesis to single MP4)
+// NOTE: TikWM's own processing takes ~8-10s per video (measured Dec 2026:
+// processed_time ~7.9s, total ~8-9.5s), so the timeout must stay well above
+// that. The old 8s timeout aborted almost every request, which made ALL
+// TikTok downloads fail with 422 (Cobalt and yt-dlp fallbacks are dead on
+// Vercel: Cobalt instances time out for TikTok and bin/yt-dlp can't run
+// on the read-only serverless filesystem).
 export async function tryTikTokTikWM(url: string): Promise<ExtractedMedia | null> {
   try {
     const res = await fetch(`https://www.tikwm.com/api/?url=${encodeURIComponent(url)}`, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
       },
-      signal: AbortSignal.timeout(8000)
+      signal: AbortSignal.timeout(20000)
     });
     if (!res.ok) return null;
     const json = (await res.json()) as any;
