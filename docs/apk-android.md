@@ -79,3 +79,58 @@ O código do YouTube não foi apagado (ver `YOUTUBE_DESATIVADO` em
 `src/App.tsx` e o gate em `api/resolve.ts` / `server.ts`). Quando o
 YouTube voltar a funcionar, é só desligar a flag e devolver o YouTube
 aos destaques.
+
+## Conteúdo do workflow (para adicionar manualmente)
+
+> O arquivo `.github/workflows/build-apk.yml` **não entrou neste PR**
+> porque a integração do GitHub usada pelo agente não tem permissão para
+> criar arquivos de workflow pela API (erro 403). Para ativar a build por
+> Actions, crie o arquivo com o conteúdo abaixo (pela interface web do
+> GitHub: Add file → Create new file) ou rode os passos da seção anterior
+> no Android Studio.
+
+```yaml
+# Build do APK Android do DownHub (via Capacitor). Disparo MANUAL
+# (workflow_dispatch) pela aba Actions do GitHub.
+name: Build APK Android (DownHub)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Java 17 (Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Instalar dependências e build do site
+        run: |
+          npm ci
+          npm run build
+      - name: Gerar ícones PNG do urso
+        run: python3 scripts/generate-bear-png.py
+      - name: Capacitor (init + Android + sync)
+        run: |
+          npm install @capacitor/core @capacitor/cli
+          npx cap init DownHub com.downhub.app --web-dir=dist
+          npx cap add android
+          npx cap sync
+      - name: Build APK (debug)
+        run: |
+          cd android
+          ./gradlew assembleDebug
+      - name: Publicar APK como artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: downhub-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+```
