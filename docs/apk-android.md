@@ -36,42 +36,72 @@ python3 scripts/generate-bear-png.py
 O workflow de APK abaixo já roda esse script sozinho antes do build,
 então o APK sai com o ícone do urso sem nenhum passo manual.
 
-## APK Android (caminho documentado — pendente de 1ª build)
+## APK Android — baixar direto pelo site
 
-Não existe APK pronto neste PR. O caminho escolhido é o **Capacitor**
-(embrulha o site já construído num app Android nativo, sem reescrever
-nada):
+O site tem o botão **"Baixar APK"** (na seção "Leve o DownHub com você 🐻"),
+que aponta para o arquivo da release do GitHub:
 
-```bash
-npm run build
-npm install @capacitor/core @capacitor/cli
-npx cap init DownHub com.downhub.app --web-dir=dist
-npx cap add android
-python3 scripts/generate-bear-png.py   # ícones do urso em PNG
-npx cap sync
-# abrir no Android Studio e gerar o APK, ou:
-cd android && ./gradlew assembleDebug
-# APK em: android/app/build/outputs/apk/debug/app-debug.apk
+```
+https://github.com/Luis-1A/DownHub/releases/latest/download/downhub.apk
 ```
 
-### Gerar o APK pelo GitHub Actions (sem Android Studio)
+O APK é gerado com o **Capacitor** (embrulha o site já construído num app
+Android nativo, sem reescrever nada), pacote `com.downhub.app`, versão 1.0,
+ícone do urso. É um APK **debug (não assinado)**: no celular Android, abra
+o arquivo e permita "instalar de fontes desconhecidas" para o
+navegador/gerenciador de arquivos. Um APK de **release assinado** (para a
+Play Store) é um passo separado: precisa de um keystore, que só o Luis pode
+criar/guardar — nunca commitar keystore ou senha no repositório.
 
-O workflow `.github/workflows/build-apk.yml` faz exatamente esses passos
-e deixa o APK como artefato da execução. Para rodar:
+Para publicar uma versão nova do APK: gere o APK (pelo Actions, abaixo, ou
+localmente), crie uma Release no GitHub e anexe o arquivo com o nome
+exato `downhub.apk`. O botão do site passa a baixar a versão nova
+automaticamente, sem mudar código.
+
+### Gerar o APK pelo GitHub Actions (caminho recomendado)
+
+O workflow `.github/workflows/build-apk.yml` faz: build do site (Vite) →
+gera os PNGs do urso → Capacitor init/add android → sync → Gradle
+`assembleDebug` → APK como artefato. Para rodar:
 
 1. Abra a aba **Actions** do repositório no GitHub.
 2. Escolha **Build APK Android (DownHub)** → **Run workflow**.
 3. Baixe o artefato `downhub-apk` — dentro está o `app-debug.apk`.
-4. No celular Android, abra o APK e permita "instalar de fontes
-   desconhecidas" para o navegador/gerenciador de arquivos.
+4. Renomeie para `downhub.apk` e anexe numa Release do GitHub.
 
-> **Honestidade:** esse workflow **não foi testado em CI neste PR**
-> (nenhuma execução do Actions foi feita). Ele pode precisar de ajuste
-> na primeira execução — versão do Java/Gradle, por exemplo. Se falhar,
-> o log do Actions mostra o passo exato. O APK de **release assinado**
-> (para publicar na Play Store) também é um passo separado: precisa de
-> um keystore, que só o Luis pode criar/guardar — nunca commitar keystore
-> ou senha no repositório.
+> **Atenção:** o arquivo `.github/workflows/build-apk.yml` ainda precisa
+> ser criado pela interface web do GitHub (Add file → Create new file,
+> com o conteúdo no fim deste documento). A integração do GitHub usada
+> pelo agente não tem permissão para criar arquivos de workflow pela API
+> (erro 403). Sem esse arquivo no repo, a aba Actions não mostra o
+> workflow.
+
+### Gerar o APK localmente (Android Studio ou linha de comando)
+
+```bash
+npm run build
+npm install @capacitor/core @capacitor/cli @capacitor/android
+npx cap init DownHub com.downhub.app --web-dir=dist
+npx cap add android
+python3 scripts/generate-bear-png.py   # ícones do urso em PNG
+# ícones do urso como ícone do app:
+#   copiar bear-512.png redimensionado para
+#   android/app/src/main/res/mipmap-*/ic_launcher.png (48/72/96/144/192)
+#   e para mipmap-xxxhdpi/ic_launcher_foreground.png (432)
+npx cap sync
+cd android && ./gradlew assembleDebug
+# APK em: android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+> **Bloqueio conhecido (11/12/2026):** compilar localmente nesta VM não
+> funciona — o Gradle precisa conversar com o seu daemon por TCP local
+> (loopback) e o sandbox bloqueia conexões TCP de processos Java
+> (`other_tcp` negado; testado com um servidor/cliente Java mínimo em
+> `127.0.0.1`, enquanto o mesmo teste em Python funciona). O daemon
+> sobe, escuta na porta, mas o cliente nunca consegue falar com ele
+> ("Could not dispatch a message to the daemon"). Se o Luis liberar a
+> permissão de rede direta nas configurações do Muse, o build local
+> passa a funcionar. Até lá, use o GitHub Actions.
 
 ## Reativar o YouTube um dia
 

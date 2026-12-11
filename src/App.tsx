@@ -1770,18 +1770,18 @@ export function App() {
             <h2 className="font-bold text-[var(--ink)] leading-snug">Leve o DownHub com você 🐻</h2>
             <p className="text-xs text-[var(--muted)] leading-relaxed mt-1">
               Instale como aplicativo no celular ou no computador — abre direto, sem barra do navegador.
-              O APK Android está a caminho: veja o passo a passo em{' '}
-              <a
-                href="https://github.com/Luis-1A/DownHub/blob/main/docs/apk-android.md"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline text-[var(--lilac)]"
-              >
-                docs/apk-android.md
-              </a>
-              .
+              Prefere o arquivo? Baixe o APK Android direto daqui, com o urso de ícone 🐻
             </p>
           </div>
+          <div className="flex-none flex flex-col gap-2">
+            <a
+              href="https://github.com/Luis-1A/DownHub/releases/latest/download/downhub.apk"
+              className="px-4 py-2.5 rounded-2xl bg-[var(--peach)] text-[#14301f] text-sm font-bold cursor-pointer hover:opacity-90 flex items-center justify-center gap-1.5"
+              title="Baixar o aplicativo Android (APK)"
+            >
+              <Download className="w-4 h-4" />
+              <span>Baixar APK</span>
+            </a>
           <button
             type="button"
             onClick={instalarApp}
@@ -1790,6 +1790,7 @@ export function App() {
             <Smartphone className="w-4 h-4" />
             <span>Instalar app</span>
           </button>
+          </div>
         </section>
       </main>
 
