@@ -322,8 +322,11 @@ export function App() {
   }, []);
 
   // Tema claro/escuro: aplica no <html> e persiste
+  // O CSS (src/index.css) usa [data-theme="light"] para o modo claro, então
+  // o valor escrito aqui precisa ser "light"/"dark" — "claro"/"escuro" não
+  // casava com nenhum seletor e o modo claro não mudava nada na tela.
   useEffect(() => {
-    document.documentElement.dataset.theme = tema;
+    document.documentElement.dataset.theme = tema === 'claro' ? 'light' : 'dark';
     try {
       localStorage.setItem('downhub:theme', tema);
     } catch {}
