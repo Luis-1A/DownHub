@@ -977,44 +977,15 @@ export function App() {
 
       {/* MAIN CONTAINER */}
       <main className="w-full max-w-[620px] mx-auto px-5 pt-8 pb-16 flex-1 flex flex-col justify-start">
-        {/* INTERACTIVE CSS BEAR + SPEECH BUBBLE */}
+        {/* MASCOTE URSO + BALÃO DE FALA */}
         <div className="palco">
-          <div
-            className={`urso ${formato === 'mp3' ? 'fones' : ''} ${historyOpen ? 'oculos' : ''}`}
-            data-humor={humor}
+          <img
+            src="/assets/urso-novo.webp"
+            alt="Urso mascote do DownHub acenando com o celular"
+            className="urso-novo"
             onClick={handleUrsoClick}
-            aria-hidden="true"
             title="Toque no urso para fazer carinho!"
-          >
-            <div className="orelha e" />
-            <div className="orelha d" />
-            <div className="corpo" />
-            <div className="cachecol" />
-            <div className="braco e" />
-            <div className="braco d" />
-            <div className="cabeca">
-              <div className="olho e"><div className="pupila" /></div>
-              <div className="olho d"><div className="pupila" /></div>
-              <div className="sobr e" />
-              <div className="sobr d" />
-              <div className="bochecha e" />
-              <div className="bochecha d" />
-              <div className="focinho" />
-              <div className="nariz" />
-              <div className="boca" />
-              <div className="lagrima" />
-              <div className="lente e" />
-              <div className="lente d" />
-              <div className="ponte" />
-            </div>
-            <div className="fone arco" />
-            <div className="fone e" />
-            <div className="fone d" />
-            <div className="fx" style={{ left: '4px', top: '30px', '--d': '0s' } as any}>✦</div>
-            <div className="fx" style={{ left: '160px', top: '24px', '--d': '0.3s' } as any}>✦</div>
-            <div className="fx" style={{ left: '28px', top: '2px', '--d': '0.6s' } as any}>✦</div>
-            <div className="fx" style={{ left: '138px', top: '2px', '--d': '0.9s' } as any}>✦</div>
-          </div>
+          />
 
           {/* Speech bubble - dismissible on click */}
           <div
