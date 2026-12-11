@@ -5,7 +5,7 @@ import { fileURLToPath } from 'url';
 import { Readable } from 'stream';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import { detectPlatform, resolveMediaUrl, ensureStandaloneYtDlp } from './server/extractors.ts';
+import { detectPlatform, resolveMediaUrl, ensureStandaloneYtDlp, resolveYtDlpPath } from './server/extractors.ts';
 import { renderTikTokSlideshowToMp4 } from './server/slideshow.ts';
 
 const execFileAsync = promisify(execFile);
@@ -297,7 +297,9 @@ app.all('/api/proxy', async (req, res) => {
     // 1. If sourceUrl is YouTube, download via yt-dlp with exact resolution selection
     const isYouTubeSource = sourceUrl.includes('youtube.com') || sourceUrl.includes('youtu.be');
     if (sourceUrl && (isYouTubeSource || (isDownload && !targetUrl))) {
-      const YTDLP_PATH = path.resolve(process.cwd(), 'bin/yt-dlp');
+      // Same yt-dlp resolution as the extractors: standalone ELF in /tmp
+      // when the repo's Python script can't run on this box.
+      const YTDLP_PATH = (await resolveYtDlpPath()) ?? path.resolve(process.cwd(), 'bin/yt-dlp');
       const ext = isAudio ? 'mp3' : 'mp4';
       let tmpFile = path.resolve('/tmp', `ph3_${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${ext}`);
 
