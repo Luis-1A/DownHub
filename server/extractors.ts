@@ -96,6 +96,159 @@ export function ensureStandaloneYtDlp(): boolean {
   return isRunnableYtDlp(YTDLP_PATH) || isRunnableYtDlp(YTDLP_TMP_PATH);
 }
 
+// ---------------------------------------------------------------------------
+// YouTube auth: cookies + PO Token, used TOGETHER.
+//
+// Why both: on a datacenter IP (Vercel) YouTube serves the "Sign in to
+// confirm you're not a bot" challenge. A PO Token alone does not bypass an
+// IP-based login challenge (the bgutil docs say so themselves), and cookies
+// alone can be rejected when the session looks stale to the bot check. The
+// combination — a logged-in session (cookies) + a fresh proof-of-origin
+// token — is the setup that actually downloads from flagged IPs.
+//
+// How the two pieces are supplied (both via environment, never committed):
+//   YOUTUBE_COOKIES — the contents of a Netscape cookies.txt exported from
+//     a browser logged in to YouTube (raw text, or base64 of it). Written
+//     to os.tmpdir()/youtube-cookies.txt with mode 0600 and passed to
+//     yt-dlp as --cookies. YOUTUBE_COOKIES_FILE (a path to a cookies file
+//     already on disk, for local dev) is accepted as an alternative.
+//   YTDLP_POT_PROVIDER_URL — base URL of a running PO Token provider
+//     server (protocol: POST /get_pot {client:"web", videoId} ->
+//     {poToken}). The server itself is NOT bundled in this repo: run it
+//     on your own machine / a small server and point this variable at it.
+//     If the variable is unset, YOUTUBE_PO_TOKEN (a static token, format
+//     "web.web_player+TOKEN" or just "TOKEN") is used instead, when set.
+//     A static token is weaker — tokens are per-video and short-lived —
+//     so the provider URL is the recommended path.
+// Security: cookie/token values are NEVER logged and NEVER returned in API
+// responses. Only their presence is logged. If the values leak, revoke the
+// YouTube session in the Google account and rotate them.
+// ---------------------------------------------------------------------------
+const YOUTUBE_COOKIES_TMP_PATH = path.join(os.tmpdir(), 'youtube-cookies.txt');
+
+let cachedCookiesPath: string | null | undefined;
+
+function decodeCookiesEnv(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  // Raw Netscape cookies.txt pasted as-is.
+  if (trimmed.includes('youtube.com') || trimmed.includes('# Netscape HTTP Cookie File')) return trimmed;
+  // Otherwise assume base64 of the file contents.
+  try {
+    const decoded = Buffer.from(trimmed, 'base64').toString('utf8');
+    if (decoded.includes('youtube.com') || decoded.includes('# Netscape HTTP Cookie File')) return decoded;
+  } catch {}
+  return null;
+}
+
+export function resolveYouTubeCookiesPath(): string | null {
+  if (cachedCookiesPath !== undefined) return cachedCookiesPath;
+  cachedCookiesPath = null;
+  try {
+    const fromFile = process.env.YOUTUBE_COOKIES_FILE;
+    if (fromFile && fs.existsSync(fromFile)) {
+      cachedCookiesPath = fromFile;
+      return cachedCookiesPath;
+    }
+    const fromEnv = process.env.YOUTUBE_COOKIES;
+    if (fromEnv) {
+      const content = decodeCookiesEnv(fromEnv);
+      if (content) {
+        fs.writeFileSync(YOUTUBE_COOKIES_TMP_PATH, content, { mode: 0o600 });
+        cachedCookiesPath = YOUTUBE_COOKIES_TMP_PATH;
+      }
+    }
+  } catch {}
+  return cachedCookiesPath;
+}
+
+/** True when any YouTube auth material is configured (cookies and/or PO token). */
+export function hasYouTubeAuth(): boolean {
+  return (
+    Boolean(resolveYouTubeCookiesPath()) ||
+    Boolean(process.env.YTDLP_POT_PROVIDER_URL) ||
+    Boolean(process.env.YOUTUBE_PO_TOKEN)
+  );
+}
+
+function normalizePoToken(raw: string): string | null {
+  const token = raw.trim();
+  if (!token) return null;
+  // Accept "web.web_player+TOKEN", "web+TOKEN" or a bare token.
+  if (token.includes('+')) return token;
+  return `web.web_player+${token}`;
+}
+
+async function fetchPoTokenFromProvider(videoId: string): Promise<string | null> {
+  const base = (process.env.YTDLP_POT_PROVIDER_URL || '').trim().replace(/\/+$/, '');
+  if (!base) return null;
+  try {
+    const res = await fetch(`${base}/get_pot`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ client: 'web', videoId }),
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as any;
+    return normalizePoToken(String(data?.poToken || ''));
+  } catch {
+    return null;
+  }
+}
+
+async function resolvePoToken(videoId: string): Promise<string | null> {
+  // Fresh per-video token from the provider server wins when configured.
+  const fromProvider = await fetchPoTokenFromProvider(videoId);
+  if (fromProvider) return fromProvider;
+  // Fallback: static token from env (weaker — tokens are per-video and
+  // short-lived — but better than nothing when no provider is running).
+  if (process.env.YOUTUBE_PO_TOKEN) return normalizePoToken(process.env.YOUTUBE_PO_TOKEN);
+  return null;
+}
+
+function stripPoTokenAndWebClient(args: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--extractor-args' && i + 1 < args.length) {
+      const value = args[i + 1];
+      if (value.startsWith('youtube:po_token') || value === 'youtube:player_client=web') {
+        i++; // skip the pair
+        continue;
+      }
+    }
+    out.push(args[i]);
+  }
+  return out;
+}
+
+/**
+ * Extra yt-dlp arguments for a YouTube URL: --cookies (when configured)
+ * plus a fresh PO Token (provider server or static env token). Returns []
+ * for non-YouTube URLs. Callers must never log the returned values.
+ */
+export async function buildYouTubeAuthArgs(url: string): Promise<string[]> {
+  if (detectPlatform(url).key !== 'youtube') return [];
+  const args: string[] = [];
+  const cookiesPath = resolveYouTubeCookiesPath();
+  if (cookiesPath) args.push('--cookies', cookiesPath);
+  const videoId = parseYouTubeId(url);
+  const poToken = videoId ? await resolvePoToken(videoId) : null;
+  if (poToken) {
+    args.push('--extractor-args', 'youtube:player_client=web');
+    args.push('--extractor-args', `youtube:po_token=${poToken}`);
+  }
+  return args;
+}
+
+/** Same as buildYouTubeAuthArgs, but with the web client swapped for android_vr (retry path). */
+export async function buildYouTubeAuthArgsWithClient(url: string, playerClient: string): Promise<string[]> {
+  const args = await buildYouTubeAuthArgs(url);
+  const stripped = stripPoTokenAndWebClient(args);
+  stripped.push('--extractor-args', `youtube:player_client=${playerClient}`);
+  return stripped;
+}
+
 import { registerTikTokSlideshow } from './slideshow.ts';
 
 export interface MediaQuality {
@@ -703,7 +856,7 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
   let binaryPath = await resolveYtDlpPath();
   if (!binaryPath) return null;
 
-  const runYtDlp = async (ytDlpBin: string): Promise<string> => {
+  const runYtDlp = async (ytDlpBin: string, extraArgs: string[] = []): Promise<string> => {
     const nodePath = process.execPath;
     const args = [
       '-j',
@@ -717,28 +870,52 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
     if (fs.existsSync('/usr/bin/ffmpeg')) {
       args.push('--ffmpeg-location', '/usr/bin/ffmpeg');
     }
+    args.push(...extraArgs);
     args.push(url);
 
     const { stdout } = await execFileAsync(ytDlpBin, args, { timeout: 25000 });
     return stdout || '';
   };
 
+  const isYouTube = detectPlatform(url).key === 'youtube';
+  // Cookies + PO Token together, only for YouTube. Values are never logged.
+  const authArgs = isYouTube ? await buildYouTubeAuthArgs(url) : [];
+  if (isYouTube) {
+    console.log(
+      `[pornhub3.0] YouTube auth: cookies=${Boolean(resolveYouTubeCookiesPath())} po_token=${authArgs.some((a) => a.startsWith('youtube:po_token'))}`
+    );
+  }
+
   try {
-    stdoutData = await runYtDlp(binaryPath);
-  } catch {
-    // The repo script can only fail here for environmental reasons (no
-    // Python on the box, ENOENT, ...). Retry once with the standalone ELF
-    // in /tmp; if that was already the binary in use, there is nothing
-    // left to try.
-    if (binaryPath !== YTDLP_PATH) return null;
-    cachedYtDlpPath = undefined;
-    ytDlpDownloadPromise = null;
-    const standalone = await resolveYtDlpPath();
-    if (!standalone || standalone === binaryPath) return null;
-    try {
-      stdoutData = await runYtDlp(standalone);
-    } catch {
-      return null;
+    stdoutData = await runYtDlp(binaryPath, authArgs);
+  } catch (err: any) {
+    const errText = String(err?.stderr || err?.message || '');
+    // Bot-check on the first attempt: retry once with a different player
+    // client (keeping cookies, dropping the web-bound PO token). This is
+    // the combination that actually downloads from flagged IPs.
+    if (isYouTube && /sign in to confirm|not a bot/i.test(errText) && authArgs.length > 0) {
+      console.warn('[pornhub3.0] YouTube bot-check on web client, retrying with android_vr client + cookies');
+      try {
+        stdoutData = await runYtDlp(binaryPath, await buildYouTubeAuthArgsWithClient(url, 'android_vr'));
+      } catch {
+        // fall through to the standalone-binary retry below
+      }
+    }
+    if (!stdoutData) {
+      // The repo script can only fail here for environmental reasons (no
+      // Python on the box, ENOENT, ...). Retry once with the standalone ELF
+      // in /tmp; if that was already the binary in use, there is nothing
+      // left to try.
+      if (binaryPath !== YTDLP_PATH) return null;
+      cachedYtDlpPath = undefined;
+      ytDlpDownloadPromise = null;
+      const standalone = await resolveYtDlpPath();
+      if (!standalone || standalone === binaryPath) return null;
+      try {
+        stdoutData = await runYtDlp(standalone, authArgs);
+      } catch {
+        return null;
+      }
     }
   }
 
