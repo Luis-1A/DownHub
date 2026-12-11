@@ -22,7 +22,7 @@ export default async function handler(req: any, res: any) {
       : req.query.filename;
     let filename = typeof rawFilename === 'string' && rawFilename.trim()
       ? rawFilename.trim()
-      : 'pornhub3.0_video.mp4';
+      : 'downhub_video.mp4';
 
     filename = String(filename);
 
@@ -74,7 +74,7 @@ export default async function handler(req: any, res: any) {
     res.setHeader('Accept-Ranges', acceptRanges);
 
     if (isDownload) {
-      const safeFilename = filename.replace(/["\r\n/\\]/g, '_').trim() || (isAudio ? 'pornhub3.0_audio.mp3' : 'pornhub3.0_video.mp4');
+      const safeFilename = filename.replace(/["\r\n/\\]/g, '_').trim() || (isAudio ? 'downhub_audio.mp3' : 'downhub_video.mp4');
       res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(safeFilename)}"`);
     } else {
       res.setHeader('Content-Disposition', 'inline');
