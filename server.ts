@@ -5,7 +5,7 @@ import { fileURLToPath } from 'url';
 import { Readable } from 'stream';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import { detectPlatform, resolveMediaUrl, ensureStandaloneYtDlp, resolveYtDlpPath } from './server/extractors.ts';
+import { detectPlatform, resolveMediaUrl, ensureStandaloneYtDlp, resolveYtDlpPath, buildYouTubeAuthArgs } from './server/extractors.ts';
 import { renderTikTokSlideshowToMp4 } from './server/slideshow.ts';
 
 const execFileAsync = promisify(execFile);
@@ -313,6 +313,9 @@ app.all('/api/proxy', async (req, res) => {
 
       const nodePath = process.execPath;
       const commonArgs: string[] = ['--no-warnings', '--no-playlist', '--socket-timeout', '20'];
+      // YouTube downloads use the same auth as extraction: cookies + PO
+      // Token together (values are never logged).
+      if (isYouTubeSource) commonArgs.push(...await buildYouTubeAuthArgs(sourceUrl));
       if (nodePath && fs.existsSync(nodePath)) {
         commonArgs.push('--js-runtimes', `node:${nodePath}`);
       }
