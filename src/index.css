@@ -173,6 +173,90 @@
   user-select: none;
 }
 
+/* Botão do mascote: o clique vai no <button> (alvo confiável no celular),
+   não só no <img> — imagem arrastável engolia o toque. */
+.urso-botao {
+  flex: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.urso-botao:focus-visible {
+  outline: 2px solid var(--lilac);
+  outline-offset: 4px;
+  border-radius: 18px;
+}
+
+/* ============================================================
+   MENU HAMBÚRGUER (home)
+   ============================================================ */
+.menu-painel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  z-index: 50;
+  width: 300px;
+  max-width: calc(100vw - 40px);
+  max-height: calc(100dvh - 96px);
+  overflow-y: auto;
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background: rgba(26, 46, 39, 0.97);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+  padding: 10px;
+  animation: menuAberto 0.18s ease-out;
+}
+[data-theme="light"] .menu-painel {
+  background: rgba(244, 248, 241, 0.97);
+}
+@keyframes menuAberto {
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-painel { animation: none; }
+}
+.menu-linha {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 12px;
+  border-radius: 14px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s;
+}
+.menu-linha:hover { background: rgba(255, 255, 255, 0.07); }
+[data-theme="light"] .menu-linha:hover { background: rgba(20, 35, 28, 0.06); }
+.menu-secao + .menu-linha {
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 14px 14px;
+}
+.menu-secao {
+  padding: 12px;
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
+}
+.menu-rotulo {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
 .urso {
   --pelo: #b98259;
   --pelo2: #98653f;

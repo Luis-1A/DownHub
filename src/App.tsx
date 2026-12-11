@@ -25,7 +25,8 @@ import {
   Sun,
   Moon,
   Smartphone,
-  ListVideo
+  ListVideo,
+  Menu
 } from 'lucide-react';
 import {
   testFirebaseConnection,
@@ -176,6 +177,10 @@ export function App() {
   const [abaDrawer, setAbaDrawer] = useState<'historico' | 'favoritos'>('historico');
   const [mostrarAvisoYouTube, setMostrarAvisoYouTube] = useState(false);
   const [loteAberto, setLoteAberto] = useState(false);
+  // Menu hambúrguer da home: agrupa tema, formato, plataformas, lote e instalar app
+  const [menuAberto, setMenuAberto] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const loteSecaoRef = useRef<HTMLDivElement>(null);
   const [loteTexto, setLoteTexto] = useState('');
   const [loteCarregando, setLoteCarregando] = useState(false);
   const [loteResultados, setLoteResultados] = useState<
@@ -264,8 +269,40 @@ export function App() {
     };
   }, [olharPara]);
 
-  // Bear click interaction (tickles and dizziness)
+  // Menu hambúrguer: fecha ao tocar fora dele ou ao apertar Escape
+  useEffect(() => {
+    if (!menuAberto) return;
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuAberto(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuAberto(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuAberto]);
+
+  // Bear click interaction (tickles and dizziness) — alterna o balão:
+  // se já tem fala na tela, o toque fecha; se não tem, abre com uma frase.
+  // (Antes só disparava a frase; com o balão inicial já aberto, o clique
+  // parecia não fazer nada — e o alvo era só o <img>, que no celular pode
+  // ser engolido pelo arrastar da imagem. Agora o clique vai no <button>
+  // que envolve o mascote, com draggable desligado.)
   const handleUrsoClick = () => {
+    if (balaoFala) {
+      tapTimesRef.current = [];
+      setBalaoFala(null);
+      setHumor('normal');
+      return;
+    }
     const now = Date.now();
     tapTimesRef.current = tapTimesRef.current.filter((t) => now - t < 2500).concat(now);
     if (tapTimesRef.current.length >= 5) {
@@ -939,28 +976,166 @@ export function App() {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={alternarTema}
-            className="flex items-center gap-1.5 bg-[var(--glass)] border border-[var(--line)] text-[var(--ink)] text-sm px-3 py-1.5 rounded-full cursor-pointer backdrop-blur-md hover:bg-white/10 transition-colors"
-            aria-label={tema === 'escuro' ? 'Mudar para modo claro' : 'Mudar para modo escuro'}
-            title={tema === 'escuro' ? 'Modo claro' : 'Modo escuro'}
-          >
-            {tema === 'escuro' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
-          {promptInstalar && (
+          {/* MENU HAMBÚRGUER — agrupa tema, formato, plataformas, lote e instalar app.
+              A home fica só com logo, Histórico, hambúrguer, urso, título e campo de baixar. */}
+          <div className="relative" ref={menuRef}>
             <button
               type="button"
-              onClick={instalarApp}
-              className="hidden sm:flex items-center gap-1.5 bg-[var(--lilac)] text-[#14301f] text-sm font-bold px-3 py-1.5 rounded-full cursor-pointer hover:bg-[#c3e8ae] transition-colors"
-              title="Instalar o app DownHub"
+              onClick={() => setMenuAberto((v) => !v)}
+              className="flex items-center gap-1.5 bg-[var(--glass)] border border-[var(--line)] text-[var(--ink)] text-sm px-3 py-1.5 rounded-full cursor-pointer backdrop-blur-md hover:bg-white/10 transition-colors"
+              aria-label={menuAberto ? 'Fechar menu' : 'Abrir menu'}
+              aria-expanded={menuAberto}
+              title="Menu"
             >
-              <Smartphone className="w-4 h-4" />
-              <span>Instalar app</span>
+              {menuAberto ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
-          )}
+
+            {menuAberto && (
+              <div className="menu-painel" role="menu" aria-label="Menu do DownHub">
+                <div className="flex items-center justify-between px-1 pb-1">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">Menu</span>
+                  <button
+                    type="button"
+                    onClick={() => setMenuAberto(false)}
+                    className="mini-btn"
+                    aria-label="Fechar menu"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* TEMA CLARO/ESCURO */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    alternarTema();
+                    setMenuAberto(false);
+                  }}
+                  className="menu-linha"
+                >
+                  {tema === 'escuro' ? <Sun className="w-4 h-4 text-[var(--peach)]" /> : <Moon className="w-4 h-4 text-[var(--peach)]" />}
+                  <span className="flex-1 text-left">{tema === 'escuro' ? 'Modo claro' : 'Modo escuro'}</span>
+                  <span className="text-xs text-[var(--muted)]">{tema === 'escuro' ? 'Escuro agora' : 'Claro agora'}</span>
+                </button>
+
+                {/* FORMATO: VÍDEO / ÁUDIO */}
+                <div className="menu-secao">
+                  <span className="menu-rotulo">Baixar como</span>
+                  <div className="seg-box w-full" role="group" aria-label="Formato de saída">
+                    <button
+                      type="button"
+                      data-fmt="mp4"
+                      aria-pressed={formato === 'mp4'}
+                      onClick={() => {
+                        handleFormatoChange('mp4');
+                        setMenuAberto(false);
+                      }}
+                      className="flex flex-1 items-center justify-center gap-1.5"
+                    >
+                      <Film className="w-3.5 h-3.5" />
+                      <span>Vídeo</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-fmt="mp3"
+                      aria-pressed={formato === 'mp3'}
+                      onClick={() => {
+                        handleFormatoChange('mp3');
+                        setMenuAberto(false);
+                      }}
+                      className="flex flex-1 items-center justify-center gap-1.5"
+                    >
+                      <Music className="w-3.5 h-3.5" />
+                      <span>Áudio</span>
+                    </button>
+                  </div>
+                  <div className="text-xs text-[var(--muted)] mt-2 flex items-center gap-1.5">
+                    {redeDetectada ? (
+                      <>
+                        <span className="w-2 h-2 rounded-full bg-[var(--ok)] animate-pulse" />
+                        <span><b className="text-[var(--ok)] font-semibold">{redeDetectada}</b> reconhecido</span>
+                      </>
+                    ) : (
+                      <span>Compatível com TikTok e Instagram</span>
+                    )}
+                  </div>
+                </div>
+
+                {/* PLATAFORMAS */}
+                <div className="menu-secao">
+                  <span className="menu-rotulo">Plataformas</span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-bold px-3 py-1.5 rounded-full bg-[var(--lilac)] text-[#14301f]">TikTok ✓</span>
+                    <span className="text-xs font-bold px-3 py-1.5 rounded-full bg-[var(--lilac)] text-[#14301f]">Instagram ✓</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMostrarAvisoYouTube(true);
+                        dispararHumor('triste', YOUTUBE_AVISO_URSO, 12000);
+                        setMenuAberto(false);
+                      }}
+                      className="text-xs font-semibold px-3 py-1.5 rounded-full bg-white/5 border border-[var(--line)] text-[var(--muted)] cursor-pointer"
+                      title="O YouTube não está funcionando no momento — toque para ver o aviso do urso"
+                    >
+                      YouTube — pausado 🐻
+                    </button>
+                  </div>
+                </div>
+
+                {/* DOWNLOAD EM LOTE */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoteAberto(true);
+                    setMenuAberto(false);
+                    setTimeout(() => loteSecaoRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+                  }}
+                  className="menu-linha"
+                >
+                  <ListVideo className="w-4 h-4 text-[var(--lilac)]" />
+                  <span className="flex-1 text-left">Baixar vários links de uma vez</span>
+                  <ChevronDown className="w-4 h-4 text-[var(--muted)]" />
+                </button>
+
+                {/* INSTALAR O APP */}
+                <div className="menu-secao">
+                  <div className="flex items-center gap-3">
+                    <img src="/icons/bear.svg" alt="Urso mascote do DownHub" className="w-12 h-12 flex-none rounded-2xl" />
+                    <div className="flex-1 min-w-0">
+                      <p className="font-bold text-sm text-[var(--ink)] leading-snug">Leve o DownHub com você 🐻</p>
+                      <p className="text-xs text-[var(--muted)] leading-relaxed mt-0.5">
+                        Instale como aplicativo — abre direto, sem barra do navegador.
+                        O APK Android está a caminho: veja o passo a passo em{' '}
+                        <a
+                          href="https://github.com/Luis-1A/DownHub/blob/main/docs/apk-android.md"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="underline text-[var(--lilac)]"
+                        >
+                          docs/apk-android.md
+                        </a>
+                        .
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      instalarApp();
+                      setMenuAberto(false);
+                    }}
+                    className="mt-3 w-full py-2.5 rounded-2xl bg-[var(--lilac)] text-[#14301f] text-sm font-bold cursor-pointer hover:bg-[#c3e8ae] flex items-center justify-center gap-1.5"
+                  >
+                    <Smartphone className="w-4 h-4" />
+                    <span>Instalar app</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
           <button
             onClick={() => {
+              setMenuAberto(false);
               setHistoryOpen(true);
             dispararHumor('atento', 'Vamos ver o que você já baixou…', 3000);
           }}
@@ -979,13 +1154,20 @@ export function App() {
       <main className="w-full max-w-[620px] mx-auto px-5 pt-8 pb-16 flex-1 flex flex-col justify-start">
         {/* MASCOTE URSO + BALÃO DE FALA */}
         <div className="palco">
-          <img
-            src="/assets/urso-novo.webp"
-            alt="Urso mascote do DownHub acenando com o celular"
-            className="urso-novo"
+          <button
+            type="button"
             onClick={handleUrsoClick}
+            className="urso-botao"
+            aria-label="Falar com o urso"
             title="Toque no urso para fazer carinho!"
-          />
+          >
+            <img
+              src="/assets/urso-novo.webp"
+              alt="Urso mascote do DownHub acenando com o celular"
+              className="urso-novo"
+              draggable={false}
+            />
+          </button>
 
           {/* Speech bubble - dismissible on click */}
           <div
@@ -1079,55 +1261,8 @@ export function App() {
           </button>
         </div>
 
-        {/* FORMAT SELECTOR & RECOGNIZED NETWORK */}
-        <div className="flex items-center justify-between gap-3 mt-4 flex-wrap">
-          <div className="seg-box" role="group" aria-label="Formato de saída">
-            <button
-              type="button"
-              data-fmt="mp4"
-              aria-pressed={formato === 'mp4'}
-              onClick={() => handleFormatoChange('mp4')}
-              className="flex items-center gap-1.5"
-            >
-              <Film className="w-3.5 h-3.5" />
-              <span>Vídeo</span>
-            </button>
-            <button
-              type="button"
-              data-fmt="mp3"
-              aria-pressed={formato === 'mp3'}
-              onClick={() => handleFormatoChange('mp3')}
-              className="flex items-center gap-1.5"
-            >
-              <Music className="w-3.5 h-3.5" />
-              <span>Áudio</span>
-            </button>
-          </div>
-
-          <div className="text-sm text-[var(--muted)] min-h-[1.4em] flex items-center gap-1.5">
-            {redeDetectada ? (
-              <>
-                <span className="w-2 h-2 rounded-full bg-[var(--ok)] animate-pulse" />
-                <span><b className="text-[var(--ok)] font-semibold">{redeDetectada}</b> reconhecido</span>
-              </>
-            ) : (
-              <span>Compatível com TikTok e Instagram</span>
-            )}
-          </div>
-        </div>
-
-
-        {/* PLATAFORMAS EM DESTAQUE */}
-        <div className="flex items-center gap-2 mt-4 flex-wrap" aria-label="Plataformas em destaque">
-          <span className="text-xs font-bold px-3 py-1.5 rounded-full bg-[var(--lilac)] text-[#14301f]">TikTok ✓</span>
-          <span className="text-xs font-bold px-3 py-1.5 rounded-full bg-[var(--lilac)] text-[#14301f]">Instagram ✓</span>
-          <span
-            className="text-xs font-semibold px-3 py-1.5 rounded-full bg-white/5 border border-[var(--line)] text-[var(--muted)]"
-            title="O YouTube não está funcionando no momento"
-          >
-            YouTube — pausado 🐻
-          </span>
-        </div>
+        {/* O seletor Vídeo/Áudio e os chips de plataforma agora vivem no menu
+            hambúrguer do header — a home fica só com urso, título e campo. */}
 
         {/* AVISO DO URSO: YOUTUBE DESATIVADO */}
         {mostrarAvisoYouTube && (
@@ -1166,22 +1301,24 @@ export function App() {
           </div>
         )}
 
-        {/* DOWNLOAD EM LOTE */}
-        <div className="mt-5">
-          <button
-            type="button"
-            onClick={() => setLoteAberto(!loteAberto)}
-            className="w-full flex items-center justify-center gap-2 text-sm font-semibold py-3 rounded-2xl bg-white/5 border border-[var(--line)] text-[var(--ink)] hover:bg-white/10 transition-colors cursor-pointer"
-          >
-            <ListVideo className="w-4 h-4 text-[var(--lilac)]" />
-            <span>{loteAberto ? 'Fechar download em lote' : 'Baixar vários links de uma vez'}</span>
-            {loteAberto ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </button>
-          {loteAberto && (
-            <div className="mt-2 p-4 rounded-2xl bg-[var(--glass)] border border-[var(--line)] animate-entrance">
-              <label htmlFor="lote" className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
-                Cole até 15 links, um por linha (TikTok e Instagram)
-              </label>
+        {/* DOWNLOAD EM LOTE — só aparece quando aberto pelo menu hambúrguer */}
+        {loteAberto && (
+          <div className="mt-5" ref={loteSecaoRef} id="secao-lote">
+            <div className="p-4 rounded-2xl bg-[var(--glass)] border border-[var(--line)] animate-entrance">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="lote" className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
+                  Cole até 15 links, um por linha (TikTok e Instagram)
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setLoteAberto(false)}
+                  className="mini-btn flex-none"
+                  aria-label="Fechar download em lote"
+                  title="Fechar"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
               <textarea
                 id="lote"
                 value={loteTexto}
@@ -1218,8 +1355,8 @@ export function App() {
                 </div>
               )}
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* ERROR MESSAGE DISPLAY */}
         {error && (
@@ -1669,36 +1806,8 @@ export function App() {
           </section>
         )}
 
-        {/* INSTALAR O APP (PWA + caminho do APK) — só na home, nunca na tela de download */}
-        {!media && (
-        <section className="mt-7 p-5 rounded-3xl bg-[var(--glass)] border border-[var(--line)] backdrop-blur-xl flex items-center gap-4 animate-entrance">
-          <img src="/icons/bear.svg" alt="Urso mascote do DownHub" className="w-16 h-16 flex-none rounded-2xl" />
-          <div className="flex-1 min-w-0">
-            <h2 className="font-bold text-[var(--ink)] leading-snug">Leve o DownHub com você 🐻</h2>
-            <p className="text-xs text-[var(--muted)] leading-relaxed mt-1">
-              Instale como aplicativo no celular ou no computador — abre direto, sem barra do navegador.
-              O APK Android está a caminho: veja o passo a passo em{' '}
-              <a
-                href="https://github.com/Luis-1A/DownHub/blob/main/docs/apk-android.md"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline text-[var(--lilac)]"
-              >
-                docs/apk-android.md
-              </a>
-              .
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={instalarApp}
-            className="flex-none px-4 py-2.5 rounded-2xl bg-[var(--lilac)] text-[#14301f] text-sm font-bold cursor-pointer hover:bg-[#c3e8ae] flex items-center gap-1.5"
-          >
-            <Smartphone className="w-4 h-4" />
-            <span>Instalar app</span>
-          </button>
-        </section>
-        )}
+        {/* O card "Leve o DownHub com você" agora vive no menu hambúrguer
+            do header — a home fica só com urso, título e campo de baixar. */}
       </main>
 
       {/* ============================================================
