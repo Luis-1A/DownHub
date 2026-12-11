@@ -217,12 +217,32 @@ app.post('/api/batch', async (req, res) => {
     const items = results.map((r, i) => {
       if (r.status === 'fulfilled') {
         const media = r.value;
+        const safeTitle = (typeof media.title === 'string' && media.title.trim())
+          ? media.title.replace(/[/\\?%*:|"<>]/g, '_').trim()
+          : 'downhub_video';
+
+        // Igual ao /api/batch do Vercel (api/batch.ts): nunca gera
+        // "/api/proxy?url=undefined" e o link já vem com download=true.
+        // TikTok Photo Mode usa o slideshow direto, como no fluxo individual.
+        let proxyVideoUrl: string | undefined;
+        if (media.isPhotoMode && media.id) {
+          proxyVideoUrl = `/api/slideshow/${media.id}.mp4?download=true&filename=${encodeURIComponent(safeTitle + '.mp4')}`;
+        } else if (media.directVideoUrl) {
+          proxyVideoUrl = `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(safeTitle + '.mp4')}&download=true`;
+        } else if (media.qualities && media.qualities.length > 0) {
+          proxyVideoUrl = `/api/proxy?url=${encodeURIComponent(media.qualities[0].url)}&filename=${encodeURIComponent(safeTitle + '.mp4')}&download=true`;
+        }
+
+        if (!proxyVideoUrl) {
+          return { url: cleanUrls[i], success: false, error: 'Falha ao processar link' };
+        }
+
         return {
           url: cleanUrls[i],
           success: true,
           media: {
             ...media,
-            proxyVideoUrl: `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(media.title + '.mp4')}`
+            proxyVideoUrl
           }
         };
       } else {
