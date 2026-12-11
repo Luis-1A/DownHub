@@ -257,6 +257,10 @@ export interface MediaQuality {
   url: string;
   format?: string;
   size?: string;
+  // True when this stream already carries audio. Video-only DASH streams
+  // (YouTube 1080p+ has no progressive format with audio) must be
+  // labelled as such and must never be served as the default download.
+  hasAudio?: boolean;
 }
 
 export function sortQualitiesDescending(qualities: MediaQuality[]): MediaQuality[] {
@@ -728,7 +732,10 @@ export async function tryCobalt(url: string, mode: 'auto' | 'audio' = 'auto'): P
       },
       body: JSON.stringify({
         url,
-        videoQuality: '1080',
+        // Cobalt's maximum: cap the fallback at 2160p (4K) instead of
+        // 1080p, so videos that offer higher resolutions are not
+        // needlessly downscaled by the fallback path.
+        videoQuality: '2160',
         downloadMode: mode === 'audio' ? 'audio' : 'auto',
         audioFormat: 'mp3'
       }),
@@ -928,6 +935,10 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
     const rawQualities: MediaQuality[] = [];
     let bestAudioUrl = '';
     let bestAudioBitrate = 0;
+    // Video formats ranked best-first (with-audio first, then by height).
+    // Declared here so the default URL below works even when yt-dlp
+    // returns no formats list at all.
+    let ranked: { f: any; hasAudio: boolean }[] = [];
 
     if (Array.isArray(info.formats)) {
       // Find audio streams
@@ -941,7 +952,7 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
         }
       }
 
-      // Collect video streams
+      // Collect video streams, one entry per height.
       const validVideoFormats = info.formats.filter((f: any) =>
         f.url &&
         (f.protocol === 'https' || f.protocol === 'http') &&
@@ -950,39 +961,73 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
         f.protocol !== 'mhtml'
       );
 
-      const seenHeights = new Set<number>();
-
+      //
+      // QUALITY BUG (fixed here): YouTube serves 1080p+ only as video-only
+      // DASH streams (acodec 'none') — modern uploads have NO progressive
+      // format with audio at all (verified Dec 2026 on Rick Astley:
+      // 48 formats, 0 with video+audio; the 2160p/1440p/1080p streams
+      // are all silent). The old code picked the highest height
+      // regardless of audio, so the default "best quality" download was
+      // a SILENT video, while the UI claimed "Áudio Original". It also
+      // pushed one entry per mp4 format at the same height, so 1080p
+      // appeared 3+ times.
+      //
+      // Fix: keep a single best entry per height (prefer a stream that
+      // already carries audio, then mp4, then highest bitrate), list the
+      // with-audio streams FIRST, and only then the video-only ones,
+      // labelled "(sem áudio)". The default download is the best stream
+      // WITH audio; a video-only stream is used only when no format
+      // with audio exists at all, and the media is flagged hasAudio=false
+      // so the UI warns instead of promising audio.
+      const bestByHeight = new Map<number, { f: any; hasAudio: boolean }>();
       for (const f of validVideoFormats) {
         const height = f.height || (f.resolution ? parseInt(f.resolution.split('x')[1], 10) : 0);
         if (height < 240) continue; // Skip ultra-low quality artifacts
+        const hasAudio = Boolean(f.acodec && f.acodec !== 'none');
+        const score = (hasAudio ? 100000 : 0) + (f.ext === 'mp4' ? 10000 : 0) + (f.tbr || 0);
+        const prev = bestByHeight.get(height);
+        const prevScore = prev
+          ? ((prev.hasAudio ? 100000 : 0) + (prev.f.ext === 'mp4' ? 10000 : 0) + (prev.f.tbr || 0))
+          : -1;
+        if (!prev || score > prevScore) bestByHeight.set(height, { f, hasAudio });
+      }
 
+      const rankedFormats = [...bestByHeight.values()].sort((a, b) => {
+        // With-audio first, then highest resolution.
+        if (a.hasAudio !== b.hasAudio) return a.hasAudio ? -1 : 1;
+        const ha = a.f.height || 0;
+        const hb = b.f.height || 0;
+        return hb - ha;
+      });
+      ranked = rankedFormats;
+
+      for (const { f, hasAudio } of ranked) {
+        const height = f.height || (f.resolution ? parseInt(f.resolution.split('x')[1], 10) : 0);
         const resLabel = height ? `${height}p` : f.format_note || 'HD';
         const sizeMb = f.filesize
           ? `${(f.filesize / (1024 * 1024)).toFixed(1)} MB`
           : f.filesize_approx
           ? `~${(f.filesize_approx / (1024 * 1024)).toFixed(1)} MB`
           : undefined;
-
-        // Prefer mp4 extension when multiple streams exist for same resolution
-        const key = height || Math.random();
-        if (!seenHeights.has(key) || f.ext === 'mp4') {
-          seenHeights.add(key);
-          rawQualities.push({
-            quality: height ? `${height}p` : (f.format_id || 'hd'),
-            label: `${resLabel} (${f.ext || 'mp4'})${f.acodec && f.acodec !== 'none' ? ' + Áudio' : ''}`,
-            url: f.url,
-            format: f.ext,
-            size: sizeMb
-          });
-        }
+        rawQualities.push({
+          quality: height ? `${height}p` : (f.format_id || 'hd'),
+          label: `${resLabel} (${f.ext || 'mp4'})${hasAudio ? ' + Áudio' : ' (sem áudio)'}`,
+          url: f.url,
+          format: f.ext,
+          size: sizeMb,
+          hasAudio
+        });
       }
     }
 
-    // Sort descending so highest resolution (1080p / 720p) is always FIRST
-    const sortedQualities = sortQualitiesDescending(rawQualities);
+    // The list is already in download order: best with-audio first,
+    // then video-only by resolution. Do NOT re-sort by height alone —
+    // that would put a silent 2160p stream back on top.
+    const sortedQualities = rawQualities;
 
-    // Pick top resolution for direct video URL
-    const topVideoUrl = sortedQualities.length > 0 ? sortedQualities[0].url : (info.url || '');
+    // Pick the best stream WITH audio for the default download URL.
+    const chosen = ranked.length > 0 ? ranked[0] : null;
+    const topVideoUrl = chosen ? chosen.f.url : (info.url || '');
     if (!topVideoUrl && sortedQualities.length === 0) return null;
 
     return {
@@ -996,20 +1041,27 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
       directVideoUrl: topVideoUrl,
       audioUrl: bestAudioUrl || undefined,
       qualities: sortedQualities.length > 0 ? sortedQualities : [
-        { quality: '1080p', label: 'Full HD 1080p (MP4)', url: topVideoUrl }
+        { quality: '1080p', label: 'Full HD 1080p (MP4)', url: topVideoUrl, hasAudio: Boolean(info.acodec && info.acodec !== 'none') }
       ],
       views: info.view_count ? `${Number(info.view_count).toLocaleString()} views` : undefined,
       description: info.description ? info.description.slice(0, 200) : undefined,
       sourceUrl: url,
-      height: info.height || (info.resolution ? parseInt(info.resolution.split('x')[1], 10) : undefined),
-      width: info.width || (info.resolution ? parseInt(info.resolution.split('x')[0], 10) : undefined),
+      // Describe the file actually served (the chosen format), NOT
+      // yt-dlp's default merged selection: info.vcodec/acodec describe
+      // a merge that never happens on the direct-download path, which
+      // made the UI claim H.264 + audio for a silent VP9 file.
+      height: chosen?.f.height || info.height || (info.resolution ? parseInt(info.resolution.split('x')[1], 10) : undefined),
+      width: chosen?.f.width || info.width || (info.resolution ? parseInt(info.resolution.split('x')[0], 10) : undefined),
       fps: info.fps ? Math.round(info.fps) : undefined,
-      filesize: info.filesize || info.filesize_approx || undefined,
-      filesizeText: info.filesize ? `${(info.filesize / (1024 * 1024)).toFixed(1)} MB` : (info.filesize_approx ? `~${(info.filesize_approx / (1024 * 1024)).toFixed(1)} MB` : undefined),
-      format: info.ext ? info.ext.toUpperCase() : 'MP4',
-      vcodec: info.vcodec || undefined,
-      acodec: info.acodec || undefined,
-      hasAudio: Boolean(bestAudioUrl || (info.acodec && info.acodec !== 'none'))
+      filesize: chosen?.f.filesize || chosen?.f.filesize_approx || info.filesize || info.filesize_approx || undefined,
+      filesizeText: (() => {
+        const s = chosen?.f.filesize || chosen?.f.filesize_approx || info.filesize || info.filesize_approx;
+        return s ? `${(s / (1024 * 1024)).toFixed(1)} MB` : undefined;
+      })(),
+      format: chosen?.f.ext ? chosen.f.ext.toUpperCase() : (info.ext ? info.ext.toUpperCase() : 'MP4'),
+      vcodec: chosen?.f.vcodec || undefined,
+      acodec: chosen && chosen.f.acodec && chosen.f.acodec !== 'none' ? chosen.f.acodec : undefined,
+      hasAudio: chosen ? chosen.hasAudio : Boolean(bestAudioUrl || (info.acodec && info.acodec !== 'none'))
     };
   } catch (parseErr) {
     console.warn('[pornhub3.0] Error parsing yt-dlp output:', parseErr);
