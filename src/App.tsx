@@ -159,169 +159,229 @@ interface HistoryItem {
 
 // ---------------------------------------------------------------------------
 // URSO MASCOTE (SVG desenhado em código — mexe e reage)
-// Corpo inteiro, cachecol de mel, uma pata acenando e o celular na outra,
-// igual ao urso da imagem que ele substitui — só que vivo: respira, pisca,
-// acena, as pupilas (.pupila) seguem o ponteiro pelo olharPara() e cada
-// humor do dispararHumor() vira uma reação via data-humor no CSS
-// (src/index.css, seção "URSO MASCOTE"). Partes separadas por classe:
-// cabeca, orelha, olho/pupila, sobr, boca (variantes), braco-acena,
-// braco-celular/celular, cachecol-pontas, lagrima, fx, sinal, zzz.
+// Mesmo modelo do primeiro urso do Luis: cabeça larga, olhões brancos com
+// pupila escura, focinho claro, bochechas rosadas, cachecol de mel e os dois
+// braços acenando. As reações vêm do data-humor do dispararHumor(); as
+// pupilas (.pupila) seguem o ponteiro pelo olharPara(). Acessórios do
+// desenho original: fones de ouvido no formato mp3 e óculos com o histórico
+// aberto. Partes separadas por classe para o CSS animar cada uma.
 // ---------------------------------------------------------------------------
-function UrsoMascote({ humor }: { humor: string }) {
+function UrsoMascote({
+  humor,
+  formato,
+  historyOpen,
+}: {
+  humor: string;
+  formato: 'mp4' | 'mp3';
+  historyOpen: boolean;
+}) {
   return (
     <svg
-      className="urso"
+      className={`urso ${formato === 'mp3' ? 'fones' : ''} ${historyOpen ? 'oculos' : ''}`}
       data-humor={humor}
-      viewBox="0 0 385 320"
+      viewBox="0 0 380 336"
       aria-hidden="true"
       focusable="false"
     >
-      {/* rabo */}
-      <circle cx="102" cy="250" r="17" fill="#8a5327" />
-      {/* corpo */}
-      <path
-        d="M118 166 C104 204 101 248 111 280 C117 299 138 307 162 305 C170 304 175 300 178 296 C181 300 186 304 194 305 C218 307 239 299 245 280 C255 248 252 204 238 166 C219 150 137 150 118 166 Z"
-        fill="#a96b3f"
-      />
-      <path
-        d="M238 166 C252 204 255 248 245 280 C241 293 230 301 216 304 C234 258 234 202 224 157 C230 159 235 162 238 166 Z"
-        fill="#8a5327"
-        opacity="0.18"
-      />
-      {/* pés */}
-      <ellipse cx="138" cy="303" rx="27" ry="12" fill="#9c6236" />
-      <ellipse cx="220" cy="303" rx="27" ry="12" fill="#9c6236" />
+      <defs>
+        <radialGradient id="urso-pelo" cx="38%" cy="26%" r="86%">
+          <stop offset="0%" stopColor="#c99768" />
+          <stop offset="56%" stopColor="#b98259" />
+          <stop offset="100%" stopColor="#a56f45" />
+        </radialGradient>
+        <radialGradient id="urso-corpo" cx="42%" cy="12%" r="95%">
+          <stop offset="0%" stopColor="#b57a4e" />
+          <stop offset="58%" stopColor="#98653f" />
+          <stop offset="100%" stopColor="#875633" />
+        </radialGradient>
+        <radialGradient id="urso-focinho" cx="42%" cy="28%" r="82%">
+          <stop offset="0%" stopColor="#fff0d6" />
+          <stop offset="62%" stopColor="#f3d9bd" />
+          <stop offset="100%" stopColor="#eac79c" />
+        </radialGradient>
+        <linearGradient id="urso-cachecol" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#ffd06b" />
+          <stop offset="58%" stopColor="#ffbd59" />
+          <stop offset="100%" stopColor="#f2a93f" />
+        </linearGradient>
+        <linearGradient id="urso-cachecol-no" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#f2a24a" />
+          <stop offset="100%" stopColor="#e8913a" />
+        </linearGradient>
+        <linearGradient id="urso-fone" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#3d4a5e" />
+          <stop offset="100%" stopColor="#2f3a4a" />
+        </linearGradient>
+        <filter id="urso-soft" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="5" />
+        </filter>
+        <clipPath id="urso-clip-cabeca">
+          <path d="M190 48 C268 48 330 96 330 170 C330 238 270 292 190 292 C110 292 50 238 50 170 C50 96 112 48 190 48 Z" />
+        </clipPath>
+        <clipPath id="urso-clip-corpo">
+          <path d="M30 336 L30 316 C30 266 102 236 190 236 C278 236 350 266 350 316 L350 336 Z" />
+        </clipPath>
+      </defs>
 
-      {/* cachecol de mel: pontas balançando + volta + nó */}
-      <g className="cachecol-pontas">
-        <path d="M164 182 Q180 188 197 184 L193 250 Q179 258 164 249 Q161 214 164 182 Z" fill="#f5b93f" />
-        <path d="M199 182 Q215 178 229 176 L236 238 Q220 250 205 241 Q200 210 199 182 Z" fill="#f7c948" />
-        <path d="M166 236 L193 238 M167 244 L192 246" stroke="#dd9426" strokeWidth="3" strokeLinecap="round" />
-        <path d="M207 228 L233 225 M209 236 L234 233" stroke="#dd9426" strokeWidth="3" strokeLinecap="round" />
+      {/* orelhas redondas com interior claro, como no desenho original */}
+      <g className="orelha orelha-e">
+        <circle cx="100" cy="68" r="52" fill="url(#urso-pelo)" />
+        <circle cx="100" cy="70" r="26" fill="#f3d9bd" />
+        <circle cx="100" cy="73" r="17" fill="#e9c69b" opacity="0.55" />
+        <path d="M66 42 Q82 28 102 25" stroke="#d8a878" strokeWidth="6" fill="none" strokeLinecap="round" opacity="0.75" />
       </g>
-      <path d="M104 150 Q178 178 252 150 Q258 168 252 184 Q178 212 104 184 Q98 168 104 150 Z" fill="#f5b93f" />
-      <path d="M104 150 Q178 178 252 150 Q254 158 253 165 Q178 193 103 165 Q102 158 104 150 Z" fill="#f7c948" />
-      <path
-        d="M126 162 Q131 172 129 182 M230 162 Q225 172 227 182"
-        stroke="#dd9426"
-        strokeWidth="3"
-        fill="none"
-        strokeLinecap="round"
-        opacity="0.65"
-      />
-      <ellipse cx="204" cy="184" rx="17" ry="13" fill="#f0ae2e" transform="rotate(-14 204 184)" />
-      <path d="M194 176 Q204 184 214 192" stroke="#dd9426" strokeWidth="3" fill="none" strokeLinecap="round" opacity="0.7" />
+      <g className="orelha orelha-d">
+        <circle cx="280" cy="68" r="52" fill="url(#urso-pelo)" />
+        <circle cx="280" cy="70" r="26" fill="#f3d9bd" />
+        <circle cx="280" cy="73" r="17" fill="#e9c69b" opacity="0.55" />
+        <path d="M314 42 Q298 28 278 25" stroke="#d8a878" strokeWidth="6" fill="none" strokeLinecap="round" opacity="0.75" />
+      </g>
 
-      {/* cabeça */}
+      {/* corpo: a cúpula marrom mais escura do modelo original */}
+      <path
+        className="corpo"
+        d="M30 336 L30 316 C30 266 102 236 190 236 C278 236 350 266 350 316 L350 336 Z"
+        fill="url(#urso-corpo)"
+      />
+      <g clipPath="url(#urso-clip-corpo)">
+        <path d="M350 316 C350 266 278 236 190 236 C262 252 310 288 322 336 L350 336 Z" fill="#6f4525" opacity="0.16" />
+        <ellipse cx="126" cy="262" rx="76" ry="24" fill="#d8a878" opacity="0.14" filter="url(#urso-soft)" />
+      </g>
+
+      {/* cachecol de mel com nó laranja */}
+      <path
+        className="cachecol"
+        d="M92 282 Q190 312 288 282"
+        fill="none"
+        stroke="url(#urso-cachecol)"
+        strokeWidth="34"
+        strokeLinecap="round"
+      />
+      <path d="M104 282 Q112 292 110 304 M276 282 Q268 292 270 304" stroke="#e8913a" strokeWidth="4" fill="none" strokeLinecap="round" opacity="0.55" />
+      <g className="cachecol-pontas">
+        <rect x="168" y="288" width="44" height="40" rx="13" fill="url(#urso-cachecol-no)" />
+        <path d="M177 299 Q190 307 203 299" stroke="#c96f24" strokeWidth="4" fill="none" strokeLinecap="round" opacity="0.55" />
+      </g>
+
+      {/* braços dos dois lados, com a almofadinha clara na ponta */}
+      <g className="braco braco-acena">
+        <rect x="16" y="224" width="56" height="120" rx="28" fill="url(#urso-pelo)" />
+        <path d="M58 232 C66 268 66 308 56 340 L38 344 C52 308 54 268 46 230 Z" fill="#8a5a34" opacity="0.12" />
+        <circle cx="44" cy="316" r="14" fill="#f3d9bd" />
+      </g>
+      <g className="braco braco-celular">
+        <rect x="308" y="224" width="56" height="120" rx="28" fill="url(#urso-pelo)" />
+        <path d="M322 232 C314 268 314 308 324 340 L342 344 C328 308 326 268 334 230 Z" fill="#8a5a34" opacity="0.12" />
+        <circle cx="336" cy="316" r="14" fill="#f3d9bd" />
+      </g>
+
+      {/* arco dos fones atrás da cabeça; as conchas vêm na frente */}
+      <path
+        className="fone arco"
+        d="M52 198 C52 96 112 44 190 44 C268 44 328 96 328 198"
+        fill="none"
+        stroke="#2f3a4a"
+        strokeWidth="16"
+        strokeLinecap="round"
+      />
+
+      {/* cabeça larga do modelo original */}
       <g className="cabeca">
-        <g className="orelha orelha-e">
-          <circle cx="112" cy="48" r="28" fill="#a96b3f" />
-          <circle cx="110" cy="50" r="14" fill="#7a4520" />
-        </g>
-        <g className="orelha orelha-d">
-          <circle cx="244" cy="48" r="28" fill="#a96b3f" />
-          <circle cx="246" cy="50" r="14" fill="#7a4520" />
-        </g>
         <path
-          d="M178 16 C229 16 263 51 265 95 C266 107 263 117 267 127 L254 122 C250 145 221 165 178 165 C135 165 106 145 102 122 L89 127 C93 117 90 107 91 95 C93 51 127 16 178 16 Z"
-          fill="#a96b3f"
+          d="M190 48 C268 48 330 96 330 170 C330 238 270 292 190 292 C110 292 50 238 50 170 C50 96 112 48 190 48 Z"
+          fill="url(#urso-pelo)"
         />
-        {/* sobrancelhas */}
-        <path className="sobr sobr-e" d="M131 72 Q146 64 161 70" stroke="#6f3f1c" strokeWidth="5" fill="none" strokeLinecap="round" />
-        <path className="sobr sobr-d" d="M195 70 Q210 64 225 72" stroke="#6f3f1c" strokeWidth="5" fill="none" strokeLinecap="round" />
-        {/* olhos abertos (pupila segue o ponteiro) */}
+        <g clipPath="url(#urso-clip-cabeca)">
+          <path d="M330 170 C330 238 270 292 190 292 C258 270 302 224 312 150 C318 100 296 62 254 48 C300 62 330 108 330 170 Z" fill="#8a5a34" opacity="0.12" />
+          <ellipse cx="132" cy="82" rx="78" ry="30" fill="#e2b07e" opacity="0.16" filter="url(#urso-soft)" />
+        </g>
+
+        {/* sobrancelhas: escondidas no normal, aparecem nas reações */}
+        <path className="sobr sobr-e" d="M100 114 Q121 104 142 112" stroke="#3a2218" strokeWidth="9" fill="none" strokeLinecap="round" />
+        <path className="sobr sobr-d" d="M238 112 Q259 104 280 114" stroke="#3a2218" strokeWidth="9" fill="none" strokeLinecap="round" />
+
+        {/* olhões brancos com pupila escura e brilho */}
         <g className="olho olho-e">
+          <circle cx="132" cy="162" r="30" fill="#ffffff" />
           <g className="pupila">
-            <ellipse cx="146" cy="92" rx="10.5" ry="13" fill="#2e1a0c" />
-            <circle cx="142.5" cy="87" r="3.4" fill="#fff" />
-            <circle cx="150" cy="97" r="1.7" fill="#fff" opacity="0.85" />
+            <circle cx="132" cy="162" r="16" fill="#3a2218" />
+            <circle cx="126" cy="155" r="5.5" fill="#ffffff" />
+            <circle cx="139" cy="170" r="2.6" fill="#ffffff" opacity="0.9" />
           </g>
+          <circle cx="148" cy="146" r="6" fill="#ffffff" opacity="0.9" />
         </g>
         <g className="olho olho-d">
+          <circle cx="248" cy="162" r="30" fill="#ffffff" />
           <g className="pupila">
-            <ellipse cx="210" cy="92" rx="10.5" ry="13" fill="#2e1a0c" />
-            <circle cx="206.5" cy="87" r="3.4" fill="#fff" />
-            <circle cx="214" cy="97" r="1.7" fill="#fff" opacity="0.85" />
+            <circle cx="248" cy="162" r="16" fill="#3a2218" />
+            <circle cx="242" cy="155" r="5.5" fill="#ffffff" />
+            <circle cx="255" cy="170" r="2.6" fill="#ffffff" opacity="0.9" />
           </g>
+          <circle cx="264" cy="146" r="6" fill="#ffffff" opacity="0.9" />
         </g>
-        {/* olhos fechados de alegria / de sono / em X (tonto) */}
-        <path className="olho-fechado" d="M133 95 Q146 82 159 95" stroke="#2e1a0c" strokeWidth="5" fill="none" strokeLinecap="round" />
-        <path className="olho-fechado" d="M197 95 Q210 82 223 95" stroke="#2e1a0c" strokeWidth="5" fill="none" strokeLinecap="round" />
-        <path className="olho-sono" d="M133 89 Q146 99 159 89" stroke="#2e1a0c" strokeWidth="5" fill="none" strokeLinecap="round" />
-        <path className="olho-sono" d="M197 89 Q210 99 223 89" stroke="#2e1a0c" strokeWidth="5" fill="none" strokeLinecap="round" />
-        <path className="olho-tonto" d="M137 83 L155 101 M155 83 L137 101" stroke="#2e1a0c" strokeWidth="5" fill="none" strokeLinecap="round" />
-        <path className="olho-tonto" d="M201 83 L219 101 M219 83 L201 101" stroke="#2e1a0c" strokeWidth="5" fill="none" strokeLinecap="round" />
-        {/* bochechas */}
-        <ellipse className="bochecha" cx="120" cy="117" rx="13" ry="8" fill="#e8907a" opacity="0.55" />
-        <ellipse className="bochecha" cx="236" cy="117" rx="13" ry="8" fill="#e8907a" opacity="0.55" />
-        {/* focinho e nariz */}
-        <ellipse cx="178" cy="125" rx="37" ry="28" fill="#eac79c" />
-        <ellipse cx="178" cy="110" rx="14" ry="10" fill="#5c3418" />
-        <ellipse cx="173" cy="106" rx="4.5" ry="2.6" fill="#fff" opacity="0.45" />
-        {/* bocas (uma por humor, o CSS alterna) */}
-        <path className="boca-sorriso" d="M159 129 Q178 146 197 129" stroke="#5c3418" strokeWidth="4.5" fill="none" strokeLinecap="round" />
+        <path className="olho-fechado" d="M104 166 Q132 138 160 166" stroke="#3a2218" strokeWidth="8" fill="none" strokeLinecap="round" />
+        <path className="olho-fechado" d="M220 166 Q248 138 276 166" stroke="#3a2218" strokeWidth="8" fill="none" strokeLinecap="round" />
+        <path className="olho-sono" d="M106 156 Q132 176 158 156" stroke="#3a2218" strokeWidth="8" fill="none" strokeLinecap="round" />
+        <path className="olho-sono" d="M222 156 Q248 176 274 156" stroke="#3a2218" strokeWidth="8" fill="none" strokeLinecap="round" />
+        <path className="olho-tonto" d="M116 146 L148 178 M148 146 L116 178" stroke="#3a2218" strokeWidth="8" fill="none" strokeLinecap="round" />
+        <path className="olho-tonto" d="M232 146 L264 178 M264 146 L232 178" stroke="#3a2218" strokeWidth="8" fill="none" strokeLinecap="round" />
+
+        {/* bochechas rosadas */}
+        <ellipse className="bochecha" cx="90" cy="224" rx="20" ry="12" fill="#ff7d6e" opacity="0.6" />
+        <ellipse className="bochecha" cx="290" cy="224" rx="20" ry="12" fill="#ff7d6e" opacity="0.6" />
+
+        {/* focinho claro, nariz oval e boca em ω */}
+        <ellipse className="focinho" cx="190" cy="226" rx="64" ry="46" fill="url(#urso-focinho)" />
+        <ellipse className="nariz" cx="190" cy="204" rx="24" ry="16" fill="#3a2218" />
+        <ellipse cx="181" cy="198" rx="7" ry="3.6" fill="#ffffff" opacity="0.45" transform="rotate(-14 181 198)" />
+        <path
+          className="boca-sorriso"
+          d="M190 216 L190 232 M190 232 Q174 248 158 236 M190 232 Q206 248 222 236"
+          stroke="#3a2218"
+          strokeWidth="7"
+          fill="none"
+          strokeLinecap="round"
+        />
         <g className="boca-aberta">
-          <path d="M157 127 Q178 156 199 127 Q178 138 157 127 Z" fill="#7a2e2e" />
-          <ellipse cx="178" cy="136" rx="9" ry="4" fill="#e77a8a" />
+          <path d="M162 232 Q190 268 218 232 Q190 246 162 232 Z" fill="#8a2f35" />
+          <ellipse cx="190" cy="252" rx="13" ry="6" fill="#ff8fa3" />
         </g>
-        <path className="boca-triste" d="M162 142 Q178 130 194 142" stroke="#5c3418" strokeWidth="4.5" fill="none" strokeLinecap="round" />
-        <ellipse className="boca-o" cx="178" cy="137" rx="7" ry="9" fill="#7a2e2e" />
-        <path className="boca-reta" d="M165 136 Q178 132 191 137" stroke="#5c3418" strokeWidth="4.5" fill="none" strokeLinecap="round" />
-        {/* lágrima (triste) */}
-        <path className="lagrima" d="M131 102 C137 112 138 118 131 122 C124 118 125 110 131 102 Z" fill="#8fd3ff" />
+        <path className="boca-triste" d="M166 252 Q190 234 214 252" stroke="#3a2218" strokeWidth="7" fill="none" strokeLinecap="round" />
+        <ellipse className="boca-o" cx="190" cy="244" rx="10" ry="13" fill="#8a2f35" />
+        <path className="boca-reta" d="M168 244 Q190 238 212 246" stroke="#3a2218" strokeWidth="7" fill="none" strokeLinecap="round" />
+        <path className="lagrima" d="M116 192 C125 205 126 215 116 220 C106 215 107 204 116 192 Z" fill="#8fd3ff" />
+
+        {/* óculos do histórico aberto */}
+        <circle className="lente lente-e" cx="132" cy="162" r="38" fill="#ffffff" fillOpacity="0.14" stroke="#3a2218" strokeWidth="8" />
+        <circle className="lente lente-d" cx="248" cy="162" r="38" fill="#ffffff" fillOpacity="0.14" stroke="#3a2218" strokeWidth="8" />
+        <path className="ponte" d="M170 158 L210 158" stroke="#3a2218" strokeWidth="8" strokeLinecap="round" />
       </g>
 
-      {/* braço que acena */}
-      <g className="braco braco-acena">
-        <path d="M122 200 Q80 170 63 124" stroke="#a96b3f" strokeWidth="37" fill="none" strokeLinecap="round" />
-        <circle cx="61" cy="116" r="22" fill="#a96b3f" />
-        <circle cx="78" cy="110" r="8.5" fill="#a96b3f" />
+      {/* conchas dos fones (formato mp3) */}
+      <g className="fone fone-e">
+        <rect x="20" y="128" width="44" height="84" rx="22" fill="url(#urso-fone)" />
+        <rect x="29" y="137" width="26" height="66" rx="13" fill="none" stroke="#ffbd59" strokeWidth="7" />
+        <rect x="38" y="150" width="8" height="40" rx="4" fill="#46536a" />
+      </g>
+      <g className="fone fone-d">
+        <rect x="316" y="128" width="44" height="84" rx="22" fill="url(#urso-fone)" />
+        <rect x="325" y="137" width="26" height="66" rx="13" fill="none" stroke="#ffbd59" strokeWidth="7" />
+        <rect x="334" y="150" width="8" height="40" rx="4" fill="#46536a" />
       </g>
 
-      {/* braço do celular + celular com ícone de download */}
-      <g className="braco braco-celular">
-        <path d="M236 204 Q276 202 294 178" stroke="#a96b3f" strokeWidth="35" fill="none" strokeLinecap="round" />
-        <g className="celular">
-          <g transform="rotate(7 306 160)">
-            <rect x="272" y="102" width="68" height="114" rx="13" fill="#2b2f36" />
-            <rect x="279" y="112" width="54" height="90" rx="7" fill="#ffffff" />
-            <path d="M298 128 h16 v15 h9 l-17 19 l-17-19 h9 Z" fill="#4a90d9" />
-            <path d="M288 166 v7 q0 7 7 7 h22 q7 0 7-7 v-7" stroke="#4a90d9" strokeWidth="5" fill="none" strokeLinecap="round" />
-            <rect x="286" y="188" width="40" height="6.5" rx="3.25" fill="#d7e6f5" />
-            <rect x="286" y="188" width="26" height="6.5" rx="3.25" fill="#4a90d9" />
-          </g>
-          {/* dedos segurando o celular */}
-          <ellipse cx="341" cy="146" rx="9" ry="12" fill="#a96b3f" transform="rotate(10 341 146)" />
-          <ellipse cx="343" cy="166" rx="9" ry="12" fill="#a96b3f" transform="rotate(10 343 166)" />
-          <ellipse cx="341" cy="186" rx="9" ry="12" fill="#a96b3f" transform="rotate(10 341 186)" />
-          <ellipse cx="272" cy="162" rx="8.5" ry="13" fill="#a96b3f" transform="rotate(-8 272 162)" />
-        </g>
-      </g>
-
-      {/* brilhos da festa */}
-      <g transform="translate(46 62)">
-        <path className="fx" style={{ '--d': '0s' } as React.CSSProperties} d="M0 -13 Q2.5 -2.5 13 0 Q2.5 2.5 0 13 Q-2.5 2.5 -13 0 Q-2.5 -2.5 0 -13 Z" fill="#ffbd59" />
-      </g>
-      <g transform="translate(340 50) scale(0.8)">
-        <path className="fx" style={{ '--d': '0.35s' } as React.CSSProperties} d="M0 -13 Q2.5 -2.5 13 0 Q2.5 2.5 0 13 Q-2.5 2.5 -13 0 Q-2.5 -2.5 0 -13 Z" fill="#a8d98f" />
-      </g>
-      <g transform="translate(318 262) scale(0.7)">
-        <path className="fx" style={{ '--d': '0.7s' } as React.CSSProperties} d="M0 -13 Q2.5 -2.5 13 0 Q2.5 2.5 0 13 Q-2.5 2.5 -13 0 Q-2.5 -2.5 0 -13 Z" fill="#ff9db0" />
-      </g>
-      <g transform="translate(34 200) scale(0.75)">
-        <path className="fx" style={{ '--d': '1.05s' } as React.CSSProperties} d="M0 -13 Q2.5 -2.5 13 0 Q2.5 2.5 0 13 Q-2.5 2.5 -13 0 Q-2.5 -2.5 0 -13 Z" fill="#8fd3ff" />
-      </g>
-
-      {/* sinais de confuso / surpreso e zzz do sono */}
-      <text className="sinal sinal-confuso" x="256" y="60" fill="#ffd166">?</text>
-      <text className="sinal sinal-surpreso" x="258" y="60" fill="#ff8fa3">!</text>
-      <text className="zzz" x="250" y="68" fill="#9fd8ff">z</text>
-      <text className="zzz zzz-2" x="266" y="50" fill="#9fd8ff">z</text>
-      <text className="zzz zzz-3" x="284" y="30" fill="#9fd8ff">z</text>
+      {/* efeitos */}
+      <g transform="translate(24 72)"><path className="fx" style={{ '--d': '0s' } as React.CSSProperties} d="M0 -14 Q3 -3 14 0 Q3 3 0 14 Q-3 3 -14 0 Q-3 -3 0 -14 Z" fill="#ffbd59" /></g>
+      <g transform="translate(340 60) scale(0.85)"><path className="fx" style={{ '--d': '0.35s' } as React.CSSProperties} d="M0 -14 Q3 -3 14 0 Q3 3 0 14 Q-3 3 -14 0 Q-3 -3 0 -14 Z" fill="#a8d98f" /></g>
+      <g transform="translate(66 24) scale(0.75)"><path className="fx" style={{ '--d': '0.7s' } as React.CSSProperties} d="M0 -14 Q3 -3 14 0 Q3 3 0 14 Q-3 3 -14 0 Q-3 -3 0 -14 Z" fill="#ff9db0" /></g>
+      <g transform="translate(304 24) scale(0.8)"><path className="fx" style={{ '--d': '1.05s' } as React.CSSProperties} d="M0 -14 Q3 -3 14 0 Q3 3 0 14 Q-3 3 -14 0 Q-3 -3 0 -14 Z" fill="#8fd3ff" /></g>
+      <text className="sinal sinal-confuso" x="322" y="72" fill="#ffd166" fontSize="36" fontWeight="800">?</text>
+      <text className="sinal sinal-surpreso" x="324" y="72" fill="#ff8fa3" fontSize="36" fontWeight="800">!</text>
+      <text className="zzz" x="316" y="82" fill="#9fd8ff" fontSize="20" fontWeight="800">z</text>
+      <text className="zzz zzz-2" x="334" y="60" fill="#9fd8ff" fontSize="25" fontWeight="800">z</text>
+      <text className="zzz zzz-3" x="352" y="36" fill="#9fd8ff" fontSize="31" fontWeight="800">z</text>
     </svg>
   );
 }
-
 export function App() {
   const [url, setUrl] = useState('');
   const [formato, setFormato] = useState<'mp4' | 'mp3'>('mp4');
@@ -1331,7 +1391,7 @@ export function App() {
             aria-label="Falar com o urso"
             title="Toque no urso para fazer carinho!"
           >
-            <UrsoMascote humor={humor} />
+            <UrsoMascote humor={humor} formato={formato} historyOpen={historyOpen} />
           </button>
 
           {/* Speech bubble - dismissible on click */}
