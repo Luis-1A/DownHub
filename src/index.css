@@ -151,7 +151,7 @@
 }
 
 /* ============================================================
-   URSO AMIGO (desenhado com CSS)
+   URSO MASCOTE + BALÃO DE FALA (palco da home)
    ============================================================ */
 .palco {
   display: flex;
@@ -160,21 +160,10 @@
   margin: 0 0 14px -6px;
 }
 
-/* Novo mascote (imagem): substitui o urso desenhado em CSS. O arquivo
-   tem fundo transparente, então funciona no tema escuro e no claro. */
-.urso-novo {
-  flex: none;
-  width: 190px;
-  height: auto;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  filter: drop-shadow(0 14px 22px rgba(0, 0, 0, 0.4));
-  animation: respira 4s ease-in-out infinite;
-  user-select: none;
-}
+/* O mascote em si (SVG animado) está na seção do urso, mais abaixo. */
 
 /* Botão do mascote: o clique vai no <button> (alvo confiável no celular),
-   não só no <img> — imagem arrastável engolia o toque. */
+   envolvendo o SVG inteiro. */
 .urso-botao {
   flex: none;
   background: none;
@@ -257,281 +246,311 @@
   margin-bottom: 8px;
 }
 
+/* ============================================================
+   URSO MASCOTE (SVG desenhado em código — mexe e reage)
+   Substitui a imagem estática: corpo inteiro, cachecol de mel,
+   uma pata acenando e o celular na outra. As reações vêm do
+   data-humor que o App.tsx coloca no <svg> (sistema dispararHumor)
+   e as pupilas (.pupila) seguem o ponteiro pelo olharPara().
+   ============================================================ */
 .urso {
-  --pelo: #b98259;
-  --pelo2: #98653f;
-  --foc: #f3d9bd;
+  --pelo: #a96b3f;
+  --pelo2: #8a5327;
+  --foc: #eac79c;
   --esc: #3a2218;
-  position: relative;
+  display: block;
   flex: none;
   width: 190px;
-  height: 168px;
+  height: auto;
+  overflow: visible;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   filter: drop-shadow(0 14px 22px rgba(0, 0, 0, 0.4));
   animation: respira 4s ease-in-out infinite;
   user-select: none;
 }
-.urso div {
-  position: absolute;
-}
 @keyframes respira {
-  50% {
-    transform: translateY(-4px);
-  }
+  50% { transform: translateY(-4px); }
 }
 
-/* Orelhas */
-.orelha {
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  background: var(--pelo);
-  top: 8px;
-  transition: transform 0.3s;
-}
-.orelha::after {
-  content: "";
-  position: absolute;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: var(--foc);
-  left: 13px;
-  top: 14px;
-}
-.orelha.e { left: 24px; }
-.orelha.d { left: 114px; }
-
-/* Corpo e cachecol */
-.corpo {
-  width: 160px;
-  height: 50px;
-  border-radius: 80px 80px 0 0;
-  background: var(--pelo2);
-  left: 15px;
-  top: 118px;
-}
-.cachecol {
-  width: 100px;
-  height: 20px;
-  border-radius: 12px;
-  background: var(--peach);
-  left: 45px;
-  top: 138px;
-}
-
-/* Braços */
-.braco {
-  width: 28px;
-  height: 60px;
-  border-radius: 14px;
-  background: var(--pelo);
-  top: 112px;
-  transform-origin: 50% 16px;
+/* Partes animáveis: origem nas articulações (ombros, pescoço, base da orelha) */
+.urso .cabeca {
+  transform-box: fill-box;
+  transform-origin: 50% 97%;
   transition: transform 0.35s cubic-bezier(0.3, 1.5, 0.5, 1);
 }
-.braco::after {
-  content: "";
-  position: absolute;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--foc);
-  left: 7px;
-  bottom: 7px;
+.urso .orelha {
+  transform-box: fill-box;
+  transition: transform 0.35s cubic-bezier(0.3, 1.5, 0.5, 1);
 }
-.braco.e {
-  left: 8px;
-  transform: rotate(10deg);
-  animation: acenaE 3.6s ease-in-out infinite;
+.urso .orelha-e { transform-origin: 79% 86%; }
+.urso .orelha-d { transform-origin: 21% 86%; }
+.urso .braco {
+  transform-box: fill-box;
+  transition: transform 0.4s cubic-bezier(0.3, 1.5, 0.5, 1);
 }
-.braco.d {
-  left: 154px;
-  transform: rotate(-10deg);
-  animation: acenaD 3.6s ease-in-out infinite;
+.urso .braco-acena {
+  transform-origin: 82% 85%;
+  animation: acena 3.6s ease-in-out infinite;
 }
-@keyframes acenaD {
-  0%, 55%, 100% { transform: rotate(-10deg); }
-  63% { transform: rotate(-125deg); }
-  71% { transform: rotate(-100deg); }
-  79% { transform: rotate(-125deg); }
-  87% { transform: rotate(-100deg); }
-  93% { transform: rotate(-10deg); }
+.urso .braco-celular { transform-origin: 13% 85%; }
+.urso .celular { animation: celular-bob 2.8s ease-in-out infinite alternate; }
+.urso .cachecol-pontas {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+  animation: cachecol-balanca 3.2s ease-in-out infinite alternate;
 }
-@keyframes acenaE {
-  0%, 55%, 100% { transform: rotate(10deg); }
-  63% { transform: rotate(125deg); }
-  71% { transform: rotate(100deg); }
-  79% { transform: rotate(125deg); }
-  87% { transform: rotate(100deg); }
-  93% { transform: rotate(10deg); }
+.urso .sobr {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  transition: transform 0.25s, opacity 0.25s;
 }
+.urso .bochecha { transition: opacity 0.25s; }
 
-/* Cabeça e rosto */
-.cabeca {
-  width: 140px;
-  height: 122px;
-  border-radius: 50% 50% 46% 46%;
-  background: var(--pelo);
-  left: 25px;
-  top: 24px;
-  transition: transform 0.3s;
-}
-.cabeca div {
-  position: absolute;
-}
-.olho {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: #fff;
-  top: 42px;
+/* Olhos: piscam; a pupila é movida pelo olharPara() (transform inline) */
+.urso .olho {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
   animation: pisca 5s infinite;
-  transition: transform 0.2s;
+  transition: opacity 0.18s;
 }
-.olho.e { left: 26px; }
-.olho.d { left: 84px; }
-.pupila {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--esc);
-  left: 7px;
-  top: 7px;
-  transition: transform 0.12s ease-out;
-}
-.pupila::after {
-  content: "";
-  position: absolute;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #fff;
-  left: 2px;
-  top: 2px;
-}
-/* Brilho extra no olho: olhar mais vivo sem mudar o desenho. */
-.olho::after {
-  content: "";
-  position: absolute;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.9);
-  right: 4px;
-  top: 4px;
-}
+.urso .pupila { transition: transform 0.12s ease-out; }
 @keyframes pisca {
   0%, 94%, 100% { transform: scaleY(1); }
   97% { transform: scaleY(0.08); }
 }
-.sobr {
-  width: 22px;
-  height: 5px;
-  border-radius: 3px;
-  background: var(--esc);
-  top: 30px;
+
+/* Variantes de rosto/efeitos: escondidas até o humor pedir */
+.urso .olho-fechado,
+.urso .olho-sono,
+.urso .olho-tonto,
+.urso .boca-aberta,
+.urso .boca-triste,
+.urso .boca-o,
+.urso .boca-reta,
+.urso .lagrima,
+.urso .fx,
+.urso .sinal,
+.urso .zzz {
   opacity: 0;
-  transition: transform 0.25s, opacity 0.25s;
+  transition: opacity 0.18s;
 }
-.sobr.e { left: 24px; }
-.sobr.d { left: 86px; }
-.bochecha {
-  width: 20px;
-  height: 12px;
-  border-radius: 50%;
-  background: rgba(255, 125, 110, 0.6);
-  top: 82px;
+.urso .boca-sorriso { transition: opacity 0.18s; }
+.urso .boca-o,
+.urso .boca-reta {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
 }
-.bochecha.e { left: 10px; }
-.bochecha.d { left: 112px; }
-.focinho {
-  width: 64px;
-  height: 46px;
-  border-radius: 50%;
-  background: var(--foc);
-  left: 38px;
-  top: 66px;
+.urso .sinal {
+  font-size: 34px;
+  font-weight: 800;
+  font-family: inherit;
 }
-.nariz {
-  width: 24px;
-  height: 16px;
-  border-radius: 50% 50% 60% 60%;
-  background: var(--esc);
-  left: 58px;
-  top: 70px;
+.urso .sinal-confuso { fill: #ffd166; }
+.urso .sinal-surpreso { fill: #ff8fa3; }
+.urso .zzz {
+  fill: #9fd8ff;
+  font-size: 19px;
+  font-weight: 800;
+  font-family: inherit;
 }
-.boca {
-  width: 28px;
-  height: 13px;
-  border-bottom: 3px solid var(--esc);
-  border-radius: 0 0 28px 28px;
-  left: 56px;
-  top: 88px;
-  transition: all 0.2s;
+.urso .zzz-2 { font-size: 24px; }
+.urso .zzz-3 { font-size: 30px; }
+
+/* Idle: aceno suave com rajada periódica, celular balançando, cachecol idem */
+@keyframes acena {
+  0%, 52%, 100% { transform: rotate(0deg); }
+  60% { transform: rotate(-15deg); }
+  68% { transform: rotate(7deg); }
+  76% { transform: rotate(-15deg); }
+  84% { transform: rotate(7deg); }
+  92% { transform: rotate(0deg); }
 }
-.lagrima {
-  width: 9px;
-  height: 13px;
-  border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
-  background: #8fd3ff;
-  left: 34px;
-  top: 74px;
-  opacity: 0;
+@keyframes acena-rapido {
+  from { transform: rotate(-16deg); }
+  to { transform: rotate(10deg); }
+}
+@keyframes celular-bob {
+  from { transform: translateY(0); }
+  to { transform: translateY(-3px); }
+}
+@keyframes cachecol-balanca {
+  from { transform: rotate(-2deg); }
+  to { transform: rotate(2.5deg); }
 }
 
-/* Acessórios */
-.lente, .ponte, .fone, .fx {
-  display: none;
+/* ---------- REAÇÕES (data-humor) ---------- */
+
+/* feliz: pulinhos, boca aberta, aceno animado */
+.urso[data-humor="feliz"] { animation: pulinho 0.85s ease-in-out infinite alternate; }
+@keyframes pulinho {
+  from { transform: translateY(0); }
+  to { transform: translateY(-6px); }
 }
-.lente {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  border: 4px solid var(--esc);
-  background: rgba(255, 255, 255, 0.14);
-  top: 38px;
+.urso[data-humor="feliz"] .boca-sorriso { opacity: 0; }
+.urso[data-humor="feliz"] .boca-aberta { opacity: 1; }
+.urso[data-humor="feliz"] .bochecha { opacity: 0.85; }
+.urso[data-humor="feliz"] .sobr { transform: translateY(-2px); }
+.urso[data-humor="feliz"] .braco-acena { animation: acena-rapido 0.55s ease-in-out infinite alternate; }
+
+/* festa: salta, olhos fechados de alegria, celular pro alto, brilhos */
+.urso[data-humor="festa"] { animation: salta 0.5s ease-in-out infinite alternate; }
+@keyframes salta {
+  from { transform: translateY(0); }
+  to { transform: translateY(-14px); }
 }
-.lente.e { left: 22px; }
-.lente.d { left: 80px; }
-.ponte {
-  width: 20px;
-  height: 4px;
-  background: var(--esc);
-  left: 60px;
-  top: 55px;
+.urso[data-humor="festa"] .olho,
+.urso[data-humor="cocegas"] .olho,
+.urso[data-humor="sono"] .olho,
+.urso[data-humor="tonto"] .olho { opacity: 0; }
+.urso[data-humor="festa"] .olho-fechado,
+.urso[data-humor="cocegas"] .olho-fechado { opacity: 1; }
+.urso[data-humor="festa"] .boca-sorriso,
+.urso[data-humor="cocegas"] .boca-sorriso { opacity: 0; }
+.urso[data-humor="festa"] .boca-aberta,
+.urso[data-humor="cocegas"] .boca-aberta { opacity: 1; }
+.urso[data-humor="festa"] .bochecha,
+.urso[data-humor="cocegas"] .bochecha { opacity: 0.9; }
+.urso[data-humor="festa"] .braco-acena { animation: acena-rapido 0.38s ease-in-out infinite alternate; }
+.urso[data-humor="festa"] .braco-celular { transform: rotate(-30deg); }
+.urso[data-humor="festa"] .fx { animation: sobe 1.2s ease-out infinite var(--d, 0s); }
+@keyframes sobe {
+  0% { opacity: 0; transform: translateY(18px) scale(0.5); }
+  30% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-32px) scale(1.15); }
 }
-.urso.oculos .lente,
-.urso.oculos .ponte {
-  display: block;
+
+/* cócegas: treme rindo */
+.urso[data-humor="cocegas"] { animation: treme 0.12s linear infinite alternate; }
+@keyframes treme {
+  from { transform: rotate(-3deg); }
+  to { transform: rotate(3deg); }
 }
-.fone.arco {
-  width: 146px;
-  height: 78px;
-  left: 22px;
-  top: 20px;
-  border: 8px solid #2f3a4a;
-  border-bottom: 0;
-  border-radius: 74px 74px 0 0;
+.urso[data-humor="cocegas"] .cabeca { transform: rotate(3deg); }
+.urso[data-humor="cocegas"] .braco-acena { animation: acena-rapido 0.3s ease-in-out infinite alternate; }
+.urso[data-humor="cocegas"] .braco-celular { animation: treme-braco 0.14s linear infinite alternate; }
+@keyframes treme-braco {
+  from { transform: rotate(-6deg); }
+  to { transform: rotate(7deg); }
 }
-.fone.e, .fone.d {
-  width: 22px;
-  height: 42px;
-  border-radius: 11px;
-  background: #2f3a4a;
-  top: 64px;
-  box-shadow: inset 0 0 0 4px #2f3a4a, inset 0 0 0 8px var(--peach);
+
+/* pensando: balança, olhar pra cima, pata na bochecha */
+.urso[data-humor="pensando"] { animation: balanca 1.4s ease-in-out infinite alternate; }
+@keyframes balanca {
+  from { transform: rotate(-2deg); }
+  to { transform: rotate(2deg) translateY(-4px); }
 }
-.fone.e { left: 10px; }
-.fone.d { left: 158px; }
-.urso.fones .fone {
-  display: block;
+.urso[data-humor="pensando"] .cabeca { transform: rotate(-6deg); }
+.urso[data-humor="pensando"] .pupila { transform: translate(-4px, -6px) !important; }
+.urso[data-humor="pensando"] .sobr-e { transform: translateY(-5px) rotate(-6deg); }
+.urso[data-humor="pensando"] .sobr-d { transform: translateY(1px) rotate(8deg); }
+.urso[data-humor="pensando"] .boca-sorriso { opacity: 0; }
+.urso[data-humor="pensando"] .boca-reta { opacity: 1; }
+.urso[data-humor="pensando"] .braco-acena { animation: none; transform: rotate(34deg); }
+.urso[data-humor="pensando"] .braco-celular { transform: rotate(6deg); }
+
+/* atento: orelhas em pé, cabeça inclinada, pata levantada */
+.urso[data-humor="atento"] { animation: respira 3s ease-in-out infinite; }
+.urso[data-humor="atento"] .cabeca { transform: rotate(4deg); }
+.urso[data-humor="atento"] .orelha { transform: translateY(-3px) scale(1.05); }
+.urso[data-humor="atento"] .sobr { transform: translateY(-4px); }
+.urso[data-humor="atento"] .braco-acena { animation: none; transform: rotate(-8deg); }
+.urso[data-humor="atento"] .braco-celular { transform: rotate(-7deg); }
+
+/* surpreso: susto, olhos arregalados, boca em O */
+.urso[data-humor="surpreso"] { animation: susto 0.5s ease-out, respira 4s ease-in-out 0.5s infinite; }
+@keyframes susto {
+  0% { transform: translateY(0); }
+  35% { transform: translateY(-11px); }
+  100% { transform: translateY(0); }
 }
-.fx {
-  color: var(--peach);
-  font-size: 18px;
-  opacity: 0;
+.urso[data-humor="surpreso"] .cabeca { transform: translateY(-4px); }
+.urso[data-humor="surpreso"] .sobr { transform: translateY(-9px); }
+.urso[data-humor="surpreso"] .olho { animation: none; transform: scale(1.28); }
+.urso[data-humor="surpreso"] .boca-sorriso { opacity: 0; }
+.urso[data-humor="surpreso"] .boca-o { opacity: 1; }
+.urso[data-humor="surpreso"] .braco-acena { animation: none; transform: rotate(-20deg); }
+.urso[data-humor="surpreso"] .braco-celular { transform: rotate(-16deg); }
+.urso[data-humor="surpreso"] .sinal-surpreso { opacity: 1; animation: sinal-pop 0.5s ease-out; }
+@keyframes sinal-pop {
+  0% { opacity: 0; transform: translateY(8px) scale(0.4); }
+  60% { opacity: 1; transform: translateY(-3px) scale(1.15); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* confuso: inclina devagar, sobrancelhas tortas, "?" */
+.urso[data-humor="confuso"] { animation: inclina 2.2s ease-in-out infinite alternate; }
+@keyframes inclina {
+  from { transform: rotate(-3deg); }
+  to { transform: rotate(3deg); }
+}
+.urso[data-humor="confuso"] .cabeca { transform: rotate(-7deg); }
+.urso[data-humor="confuso"] .sobr-e { transform: translateY(-6px) rotate(-9deg); }
+.urso[data-humor="confuso"] .sobr-d { transform: rotate(11deg); }
+.urso[data-humor="confuso"] .boca-sorriso { opacity: 0; }
+.urso[data-humor="confuso"] .boca-reta { opacity: 1; transform: rotate(-7deg); }
+.urso[data-humor="confuso"] .sinal-confuso { opacity: 1; animation: sinal-pop 0.6s ease-out; }
+
+/* triste: murcha — cabeça baixa, orelhas caídas, lágrima, braços caídos */
+.urso[data-humor="triste"] { animation: respira 6s ease-in-out infinite; }
+.urso[data-humor="triste"] .cabeca { transform: translateY(7px) rotate(2deg); }
+.urso[data-humor="triste"] .orelha-e { transform: rotate(-26deg) translateY(3px); }
+.urso[data-humor="triste"] .orelha-d { transform: rotate(26deg) translateY(3px); }
+.urso[data-humor="triste"] .sobr-e { transform: translateY(2px) rotate(-16deg); }
+.urso[data-humor="triste"] .sobr-d { transform: translateY(2px) rotate(16deg); }
+.urso[data-humor="triste"] .boca-sorriso { opacity: 0; }
+.urso[data-humor="triste"] .boca-triste { opacity: 1; }
+.urso[data-humor="triste"] .bochecha { opacity: 0.25; }
+.urso[data-humor="triste"] .lagrima { animation: cai 1.6s ease-in infinite; }
+@keyframes cai {
+  0% { opacity: 0; transform: translateY(0); }
+  20% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(24px); }
+}
+.urso[data-humor="triste"] .braco-acena { animation: none; transform: rotate(-112deg); }
+.urso[data-humor="triste"] .braco-celular { transform: rotate(16deg); }
+.urso[data-humor="triste"] .celular { animation: none; }
+
+/* sono: olhos fechados, cabeça pendendo, zzz */
+.urso[data-humor="sono"] { animation: respira 6.5s ease-in-out infinite; }
+.urso[data-humor="sono"] .cabeca { transform: rotate(-7deg) translateY(4px); }
+.urso[data-humor="sono"] .olho-sono { opacity: 1; }
+.urso[data-humor="sono"] .sobr { transform: translateY(2px); opacity: 0.75; }
+.urso[data-humor="sono"] .boca-sorriso { opacity: 0; }
+.urso[data-humor="sono"] .boca-o { opacity: 1; transform: scale(0.72); }
+.urso[data-humor="sono"] .bochecha { opacity: 0.35; }
+.urso[data-humor="sono"] .braco-acena { animation: none; transform: rotate(-108deg); }
+.urso[data-humor="sono"] .braco-celular { transform: rotate(13deg); }
+.urso[data-humor="sono"] .celular { animation: none; }
+.urso[data-humor="sono"] .zzz { animation: zzz-sobe 2.6s ease-in-out infinite; }
+.urso[data-humor="sono"] .zzz-2 { animation-delay: 0.45s; }
+.urso[data-humor="sono"] .zzz-3 { animation-delay: 0.9s; }
+@keyframes zzz-sobe {
+  0% { opacity: 0; transform: translateY(6px); }
+  35% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-12px); }
+}
+
+/* tonto: balança rápido, olhos em X, cabeça rodando */
+.urso[data-humor="tonto"] { animation: inclina 0.55s ease-in-out infinite alternate; }
+.urso[data-humor="tonto"] .cabeca { animation: tonto-cabeca 0.7s ease-in-out infinite alternate; }
+@keyframes tonto-cabeca {
+  from { transform: rotate(-8deg); }
+  to { transform: rotate(8deg) translateY(3px); }
+}
+.urso[data-humor="tonto"] .olho-tonto { opacity: 1; }
+.urso[data-humor="tonto"] .sobr-e { transform: rotate(12deg); }
+.urso[data-humor="tonto"] .sobr-d { transform: rotate(-12deg); }
+.urso[data-humor="tonto"] .boca-sorriso { opacity: 0; }
+.urso[data-humor="tonto"] .boca-reta { opacity: 1; transform: rotate(6deg); }
+.urso[data-humor="tonto"] .bochecha { opacity: 0.7; }
+.urso[data-humor="tonto"] .braco-acena { animation: none; transform: rotate(-30deg); }
+.urso[data-humor="tonto"] .braco-celular { transform: rotate(10deg); }
+
+@media (prefers-reduced-motion: reduce) {
+  .urso, .urso * {
+    animation: none !important;
+  }
 }
 
 /* BALÃO DE FALA */
@@ -554,181 +573,6 @@
 .balao.on {
   opacity: 1;
   transform: none;
-}
-
-/* ---------- REAÇÕES (data-humor) ---------- */
-.urso:is([data-humor=feliz], [data-humor=festa], [data-humor=cocegas]) .olho {
-  background: none;
-  height: 15px;
-  top: 50px;
-  border-top: 5px solid var(--esc);
-  border-radius: 50% 50% 0 0;
-  animation: none;
-}
-.urso:is([data-humor=feliz], [data-humor=festa], [data-humor=cocegas], [data-humor=sono]) .pupila {
-  display: none;
-}
-.urso:is([data-humor=feliz], [data-humor=festa], [data-humor=cocegas]) .boca {
-  width: 30px;
-  height: 16px;
-  left: 55px;
-  border: 0;
-  border-radius: 0 0 30px 30px;
-  background: #8a2f35;
-}
-
-/* festa */
-.urso[data-humor=festa] {
-  animation: salta 0.5s ease-in-out infinite alternate;
-}
-@keyframes salta {
-  to { transform: translateY(-14px); }
-}
-.urso[data-humor=festa] .braco {
-  animation: none;
-  z-index: 3;
-}
-.urso[data-humor=festa] .braco.d { transform: rotate(-160deg); }
-.urso[data-humor=festa] .braco.e { transform: rotate(160deg); }
-.urso[data-humor=festa] .fx {
-  display: block;
-  animation: sobe 1.2s ease-out infinite var(--d, 0s);
-}
-@keyframes sobe {
-  0% { opacity: 0; transform: translateY(20px) scale(0.5); }
-  30% { opacity: 1; }
-  100% { opacity: 0; transform: translateY(-34px) scale(1.15); }
-}
-
-/* cócegas */
-.urso[data-humor=cocegas] {
-  animation: treme 0.12s linear infinite alternate;
-}
-@keyframes treme {
-  from { transform: rotate(-3deg); }
-  to { transform: rotate(3deg); }
-}
-
-/* pensando */
-.urso[data-humor=pensando] {
-  animation: balanca 1.4s ease-in-out infinite alternate;
-}
-@keyframes balanca {
-  from { transform: rotate(-2deg); }
-  to { transform: rotate(2deg) translateY(-4px); }
-}
-.urso[data-humor=pensando] .pupila {
-  transform: translate(-4px, -6px) !important;
-}
-.urso[data-humor=pensando] .braco.d {
-  animation: none;
-  z-index: 3;
-  transform: rotate(58deg);
-}
-.urso[data-humor=pensando] .boca {
-  width: 14px;
-  left: 63px;
-  height: 6px;
-}
-
-/* atento / surpreso / confuso / triste */
-.urso:is([data-humor=atento], [data-humor=surpreso], [data-humor=confuso], [data-humor=triste]) .sobr {
-  opacity: 1;
-}
-.urso[data-humor=atento] .sobr {
-  transform: translateY(-4px);
-}
-.urso[data-humor=surpreso] .sobr {
-  transform: translateY(-10px);
-}
-.urso[data-humor=surpreso] .olho {
-  transform: scale(1.2);
-  animation: none;
-}
-.urso[data-humor=surpreso] .boca {
-  width: 14px;
-  height: 16px;
-  left: 63px;
-  border: 3px solid var(--esc);
-  border-radius: 50%;
-}
-.urso[data-humor=confuso] .sobr.e {
-  transform: translateY(-6px) rotate(-8deg);
-}
-.urso[data-humor=confuso] .sobr.d {
-  transform: rotate(10deg);
-}
-.urso[data-humor=confuso] .boca {
-  width: 18px;
-  left: 61px;
-  transform: rotate(-8deg);
-}
-.urso[data-humor=confuso] {
-  animation: inclina 2s ease-in-out infinite alternate;
-}
-@keyframes inclina {
-  from { transform: rotate(-3deg); }
-  to { transform: rotate(3deg); }
-}
-
-/* triste */
-.urso[data-humor=triste] .sobr.e { transform: rotate(-18deg); }
-.urso[data-humor=triste] .sobr.d { transform: rotate(18deg); }
-.urso[data-humor=triste] .boca {
-  border-bottom: 0;
-  border-top: 3px solid var(--esc);
-  border-radius: 24px 24px 0 0;
-  top: 92px;
-}
-.urso[data-humor=triste] .lagrima {
-  animation: cai 1.5s ease-in infinite;
-}
-@keyframes cai {
-  0% { opacity: 0; transform: translateY(0); }
-  20% { opacity: 1; }
-  100% { opacity: 0; transform: translateY(22px); }
-}
-.urso[data-humor=triste] .orelha.e { transform: rotate(-30deg) translateY(4px); }
-.urso[data-humor=triste] .orelha.d { transform: rotate(30deg) translateY(4px); }
-.urso[data-humor=triste] .braco { animation: none; }
-
-/* sono */
-.urso[data-humor=sono] {
-  animation: respira 6s ease-in-out infinite;
-}
-.urso[data-humor=sono] .olho {
-  background: var(--esc);
-  height: 5px;
-  top: 57px;
-  border-radius: 5px;
-  animation: none;
-}
-.urso[data-humor=sono] .cabeca { transform: rotate(-6deg); }
-.urso[data-humor=sono] .braco { animation: none; }
-.urso[data-humor=sono] .boca {
-  width: 12px;
-  height: 12px;
-  left: 64px;
-  border: 3px solid var(--esc);
-  border-radius: 50%;
-}
-
-/* tonto */
-.urso[data-humor=tonto] {
-  animation: inclina 0.5s ease-in-out infinite alternate;
-}
-.urso[data-humor=tonto] .pupila {
-  animation: roda 0.6s linear infinite;
-}
-@keyframes roda {
-  from { transform: rotate(0) translateX(6px); }
-  to { transform: rotate(360deg) translateX(6px); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .urso, .urso *, .urso-novo {
-    animation: none !important;
-  }
 }
 
 /* ============================================================

@@ -157,6 +157,171 @@ interface HistoryItem {
   cloudSynced?: boolean;
 }
 
+// ---------------------------------------------------------------------------
+// URSO MASCOTE (SVG desenhado em código — mexe e reage)
+// Corpo inteiro, cachecol de mel, uma pata acenando e o celular na outra,
+// igual ao urso da imagem que ele substitui — só que vivo: respira, pisca,
+// acena, as pupilas (.pupila) seguem o ponteiro pelo olharPara() e cada
+// humor do dispararHumor() vira uma reação via data-humor no CSS
+// (src/index.css, seção "URSO MASCOTE"). Partes separadas por classe:
+// cabeca, orelha, olho/pupila, sobr, boca (variantes), braco-acena,
+// braco-celular/celular, cachecol-pontas, lagrima, fx, sinal, zzz.
+// ---------------------------------------------------------------------------
+function UrsoMascote({ humor }: { humor: string }) {
+  return (
+    <svg
+      className="urso"
+      data-humor={humor}
+      viewBox="0 0 385 320"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {/* rabo */}
+      <circle cx="102" cy="250" r="17" fill="#8a5327" />
+      {/* corpo */}
+      <path
+        d="M118 166 C104 204 101 248 111 280 C117 299 138 307 162 305 C170 304 175 300 178 296 C181 300 186 304 194 305 C218 307 239 299 245 280 C255 248 252 204 238 166 C219 150 137 150 118 166 Z"
+        fill="#a96b3f"
+      />
+      <path
+        d="M238 166 C252 204 255 248 245 280 C241 293 230 301 216 304 C234 258 234 202 224 157 C230 159 235 162 238 166 Z"
+        fill="#8a5327"
+        opacity="0.18"
+      />
+      {/* pés */}
+      <ellipse cx="138" cy="303" rx="27" ry="12" fill="#9c6236" />
+      <ellipse cx="220" cy="303" rx="27" ry="12" fill="#9c6236" />
+
+      {/* cachecol de mel: pontas balançando + volta + nó */}
+      <g className="cachecol-pontas">
+        <path d="M164 182 Q180 188 197 184 L193 250 Q179 258 164 249 Q161 214 164 182 Z" fill="#f5b93f" />
+        <path d="M199 182 Q215 178 229 176 L236 238 Q220 250 205 241 Q200 210 199 182 Z" fill="#f7c948" />
+        <path d="M166 236 L193 238 M167 244 L192 246" stroke="#dd9426" strokeWidth="3" strokeLinecap="round" />
+        <path d="M207 228 L233 225 M209 236 L234 233" stroke="#dd9426" strokeWidth="3" strokeLinecap="round" />
+      </g>
+      <path d="M104 150 Q178 178 252 150 Q258 168 252 184 Q178 212 104 184 Q98 168 104 150 Z" fill="#f5b93f" />
+      <path d="M104 150 Q178 178 252 150 Q254 158 253 165 Q178 193 103 165 Q102 158 104 150 Z" fill="#f7c948" />
+      <path
+        d="M126 162 Q131 172 129 182 M230 162 Q225 172 227 182"
+        stroke="#dd9426"
+        strokeWidth="3"
+        fill="none"
+        strokeLinecap="round"
+        opacity="0.65"
+      />
+      <ellipse cx="204" cy="184" rx="17" ry="13" fill="#f0ae2e" transform="rotate(-14 204 184)" />
+      <path d="M194 176 Q204 184 214 192" stroke="#dd9426" strokeWidth="3" fill="none" strokeLinecap="round" opacity="0.7" />
+
+      {/* cabeça */}
+      <g className="cabeca">
+        <g className="orelha orelha-e">
+          <circle cx="112" cy="48" r="28" fill="#a96b3f" />
+          <circle cx="110" cy="50" r="14" fill="#7a4520" />
+        </g>
+        <g className="orelha orelha-d">
+          <circle cx="244" cy="48" r="28" fill="#a96b3f" />
+          <circle cx="246" cy="50" r="14" fill="#7a4520" />
+        </g>
+        <path
+          d="M178 16 C229 16 263 51 265 95 C266 107 263 117 267 127 L254 122 C250 145 221 165 178 165 C135 165 106 145 102 122 L89 127 C93 117 90 107 91 95 C93 51 127 16 178 16 Z"
+          fill="#a96b3f"
+        />
+        {/* sobrancelhas */}
+        <path className="sobr sobr-e" d="M131 72 Q146 64 161 70" stroke="#6f3f1c" strokeWidth="5" fill="none" strokeLinecap="round" />
+        <path className="sobr sobr-d" d="M195 70 Q210 64 225 72" stroke="#6f3f1c" strokeWidth="5" fill="none" strokeLinecap="round" />
+        {/* olhos abertos (pupila segue o ponteiro) */}
+        <g className="olho olho-e">
+          <g className="pupila">
+            <ellipse cx="146" cy="92" rx="10.5" ry="13" fill="#2e1a0c" />
+            <circle cx="142.5" cy="87" r="3.4" fill="#fff" />
+            <circle cx="150" cy="97" r="1.7" fill="#fff" opacity="0.85" />
+          </g>
+        </g>
+        <g className="olho olho-d">
+          <g className="pupila">
+            <ellipse cx="210" cy="92" rx="10.5" ry="13" fill="#2e1a0c" />
+            <circle cx="206.5" cy="87" r="3.4" fill="#fff" />
+            <circle cx="214" cy="97" r="1.7" fill="#fff" opacity="0.85" />
+          </g>
+        </g>
+        {/* olhos fechados de alegria / de sono / em X (tonto) */}
+        <path className="olho-fechado" d="M133 95 Q146 82 159 95" stroke="#2e1a0c" strokeWidth="5" fill="none" strokeLinecap="round" />
+        <path className="olho-fechado" d="M197 95 Q210 82 223 95" stroke="#2e1a0c" strokeWidth="5" fill="none" strokeLinecap="round" />
+        <path className="olho-sono" d="M133 89 Q146 99 159 89" stroke="#2e1a0c" strokeWidth="5" fill="none" strokeLinecap="round" />
+        <path className="olho-sono" d="M197 89 Q210 99 223 89" stroke="#2e1a0c" strokeWidth="5" fill="none" strokeLinecap="round" />
+        <path className="olho-tonto" d="M137 83 L155 101 M155 83 L137 101" stroke="#2e1a0c" strokeWidth="5" fill="none" strokeLinecap="round" />
+        <path className="olho-tonto" d="M201 83 L219 101 M219 83 L201 101" stroke="#2e1a0c" strokeWidth="5" fill="none" strokeLinecap="round" />
+        {/* bochechas */}
+        <ellipse className="bochecha" cx="120" cy="117" rx="13" ry="8" fill="#e8907a" opacity="0.55" />
+        <ellipse className="bochecha" cx="236" cy="117" rx="13" ry="8" fill="#e8907a" opacity="0.55" />
+        {/* focinho e nariz */}
+        <ellipse cx="178" cy="125" rx="37" ry="28" fill="#eac79c" />
+        <ellipse cx="178" cy="110" rx="14" ry="10" fill="#5c3418" />
+        <ellipse cx="173" cy="106" rx="4.5" ry="2.6" fill="#fff" opacity="0.45" />
+        {/* bocas (uma por humor, o CSS alterna) */}
+        <path className="boca-sorriso" d="M159 129 Q178 146 197 129" stroke="#5c3418" strokeWidth="4.5" fill="none" strokeLinecap="round" />
+        <g className="boca-aberta">
+          <path d="M157 127 Q178 156 199 127 Q178 138 157 127 Z" fill="#7a2e2e" />
+          <ellipse cx="178" cy="136" rx="9" ry="4" fill="#e77a8a" />
+        </g>
+        <path className="boca-triste" d="M162 142 Q178 130 194 142" stroke="#5c3418" strokeWidth="4.5" fill="none" strokeLinecap="round" />
+        <ellipse className="boca-o" cx="178" cy="137" rx="7" ry="9" fill="#7a2e2e" />
+        <path className="boca-reta" d="M165 136 Q178 132 191 137" stroke="#5c3418" strokeWidth="4.5" fill="none" strokeLinecap="round" />
+        {/* lágrima (triste) */}
+        <path className="lagrima" d="M131 102 C137 112 138 118 131 122 C124 118 125 110 131 102 Z" fill="#8fd3ff" />
+      </g>
+
+      {/* braço que acena */}
+      <g className="braco braco-acena">
+        <path d="M122 200 Q80 170 63 124" stroke="#a96b3f" strokeWidth="37" fill="none" strokeLinecap="round" />
+        <circle cx="61" cy="116" r="22" fill="#a96b3f" />
+        <circle cx="78" cy="110" r="8.5" fill="#a96b3f" />
+      </g>
+
+      {/* braço do celular + celular com ícone de download */}
+      <g className="braco braco-celular">
+        <path d="M236 204 Q276 202 294 178" stroke="#a96b3f" strokeWidth="35" fill="none" strokeLinecap="round" />
+        <g className="celular">
+          <g transform="rotate(7 306 160)">
+            <rect x="272" y="102" width="68" height="114" rx="13" fill="#2b2f36" />
+            <rect x="279" y="112" width="54" height="90" rx="7" fill="#ffffff" />
+            <path d="M298 128 h16 v15 h9 l-17 19 l-17-19 h9 Z" fill="#4a90d9" />
+            <path d="M288 166 v7 q0 7 7 7 h22 q7 0 7-7 v-7" stroke="#4a90d9" strokeWidth="5" fill="none" strokeLinecap="round" />
+            <rect x="286" y="188" width="40" height="6.5" rx="3.25" fill="#d7e6f5" />
+            <rect x="286" y="188" width="26" height="6.5" rx="3.25" fill="#4a90d9" />
+          </g>
+          {/* dedos segurando o celular */}
+          <ellipse cx="341" cy="146" rx="9" ry="12" fill="#a96b3f" transform="rotate(10 341 146)" />
+          <ellipse cx="343" cy="166" rx="9" ry="12" fill="#a96b3f" transform="rotate(10 343 166)" />
+          <ellipse cx="341" cy="186" rx="9" ry="12" fill="#a96b3f" transform="rotate(10 341 186)" />
+          <ellipse cx="272" cy="162" rx="8.5" ry="13" fill="#a96b3f" transform="rotate(-8 272 162)" />
+        </g>
+      </g>
+
+      {/* brilhos da festa */}
+      <g transform="translate(46 62)">
+        <path className="fx" style={{ '--d': '0s' } as React.CSSProperties} d="M0 -13 Q2.5 -2.5 13 0 Q2.5 2.5 0 13 Q-2.5 2.5 -13 0 Q-2.5 -2.5 0 -13 Z" fill="#ffbd59" />
+      </g>
+      <g transform="translate(340 50) scale(0.8)">
+        <path className="fx" style={{ '--d': '0.35s' } as React.CSSProperties} d="M0 -13 Q2.5 -2.5 13 0 Q2.5 2.5 0 13 Q-2.5 2.5 -13 0 Q-2.5 -2.5 0 -13 Z" fill="#a8d98f" />
+      </g>
+      <g transform="translate(318 262) scale(0.7)">
+        <path className="fx" style={{ '--d': '0.7s' } as React.CSSProperties} d="M0 -13 Q2.5 -2.5 13 0 Q2.5 2.5 0 13 Q-2.5 2.5 -13 0 Q-2.5 -2.5 0 -13 Z" fill="#ff9db0" />
+      </g>
+      <g transform="translate(34 200) scale(0.75)">
+        <path className="fx" style={{ '--d': '1.05s' } as React.CSSProperties} d="M0 -13 Q2.5 -2.5 13 0 Q2.5 2.5 0 13 Q-2.5 2.5 -13 0 Q-2.5 -2.5 0 -13 Z" fill="#8fd3ff" />
+      </g>
+
+      {/* sinais de confuso / surpreso e zzz do sono */}
+      <text className="sinal sinal-confuso" x="256" y="60" fill="#ffd166">?</text>
+      <text className="sinal sinal-surpreso" x="258" y="60" fill="#ff8fa3">!</text>
+      <text className="zzz" x="250" y="68" fill="#9fd8ff">z</text>
+      <text className="zzz zzz-2" x="266" y="50" fill="#9fd8ff">z</text>
+      <text className="zzz zzz-3" x="284" y="30" fill="#9fd8ff">z</text>
+    </svg>
+  );
+}
+
 export function App() {
   const [url, setUrl] = useState('');
   const [formato, setFormato] = useState<'mp4' | 'mp3'>('mp4');
@@ -1166,12 +1331,7 @@ export function App() {
             aria-label="Falar com o urso"
             title="Toque no urso para fazer carinho!"
           >
-            <img
-              src="/assets/urso-novo.webp"
-              alt="Urso mascote do DownHub acenando com o celular"
-              className="urso-novo"
-              draggable={false}
-            />
+            <UrsoMascote humor={humor} />
           </button>
 
           {/* Speech bubble - dismissible on click */}
