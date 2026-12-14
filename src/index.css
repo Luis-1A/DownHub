@@ -636,3 +636,15 @@
 .urso-botao{display:block;margin-inline:auto;background:none;border:none;padding:0;cursor:pointer}
 .urso{width:min(74vw,310px)}
 .balao{margin-inline:auto;text-align:center;border-radius:18px}
+
+/* Cenario combinando com o urso: clareira quente de mel — pedido do Luis 14/12/2026 */
+body{background:radial-gradient(120% 70% at 50% 0%,#1d3a2c 0%,#12261e 45%,#0c1a14 100%)}
+.aurora i:nth-child(1){background:#3d9b6e;opacity:.5}
+.aurora i:nth-child(2){background:#ff9e3d;opacity:.38}
+.palco{position:relative;padding-top:6px}
+.palco::before{content:"";position:absolute;left:50%;top:46%;width:min(88vw,430px);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(255,189,89,.34) 0%,rgba(255,158,61,.16) 42%,rgba(255,158,61,0) 70%);pointer-events:none;animation:dh-clareira 5.5s ease-in-out infinite}
+.palco::after{content:"";position:absolute;left:50%;bottom:52px;width:min(56vw,250px);height:34px;transform:translateX(-50%);border-radius:50%;background:radial-gradient(ellipse,rgba(0,0,0,.42) 0%,rgba(0,0,0,0) 70%);pointer-events:none}
+@keyframes dh-clareira{0%,100%{opacity:.85;scale:1}50%{opacity:1;scale:1.05}}
+.floresta{opacity:.92;filter:drop-shadow(0 -6px 18px rgba(255,158,61,.12))}
+.vaga{background:#ffd98a;box-shadow:0 0 12px 4px rgba(255,189,89,.65)}
+.balao{background:rgba(255,243,224,.10);border-color:rgba(255,217,138,.28)}
