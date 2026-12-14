@@ -630,3 +630,9 @@
   border-radius: 18px;
   background: #10201b;
 }
+
+/* Urso maior e centralizado — pedido do Luis 14/12/2026 */
+.palco{display:flex;flex-direction:column;align-items:center;text-align:center}
+.urso-botao{display:block;margin-inline:auto;background:none;border:none;padding:0;cursor:pointer}
+.urso{width:min(74vw,310px)}
+.balao{margin-inline:auto;text-align:center;border-radius:18px}
