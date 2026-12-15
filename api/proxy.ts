@@ -33,7 +33,9 @@ export default async function handler(req: any, res: any) {
     const headers: Record<string, string> = {
       'User-Agent':
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-      'Accept': '*/*'
+      'Accept': '*/*',
+      // Sem gzip/br pra CDN: evita recompressão/quebra de Range no stream
+      'Accept-Encoding': 'identity'
     };
 
     const isTunnel = targetUrl.includes('/tunnel?') || targetUrl.includes('cobalt') || targetUrl.includes('otomir23.me');
@@ -43,7 +45,11 @@ export default async function handler(req: any, res: any) {
 
     try {
       const u = new URL(targetUrl);
-      headers['Referer'] = `${u.protocol}//${u.hostname}/`;
+      // Referer da plataforma, não do CDN: tiktokcdn/instagram barram
+      // (403/503) quando o Referer é o próprio host do arquivo.
+      if (/tiktokcdn|tiktokv\.com|muscdn/.test(u.hostname)) headers['Referer'] = 'https://www.tiktok.com/';
+      else if (/cdninstagram|fbcdn/.test(u.hostname)) headers['Referer'] = 'https://www.instagram.com/';
+      else headers['Referer'] = `${u.protocol}//${u.hostname}/`;
     } catch {}
 
     const upstream = await fetch(targetUrl, {
