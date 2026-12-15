@@ -41,7 +41,7 @@ export default async function handler(req: any, res: any) {
     const mode = format === 'audio' ? 'audio' : 'auto';
 
     const media = await resolveMediaUrl(cleanUrl, mode);
-    if (!media || (!media.directVideoUrl && !media.embedUrl && (!media.qualities || media.qualities.length === 0))) {
+    if (!media || (!media.directVideoUrl && !media.imageUrl && !media.embedUrl && (!media.qualities || media.qualities.length === 0))) {
       return res.status(422).json({
         success: false,
         error: 'Não foi possível extrair a mídia deste link. Verifique se a postagem é pública.'
@@ -60,6 +60,13 @@ export default async function handler(req: any, res: any) {
       : media.directVideoUrl
         ? `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(safeTitle + '.mp3')}&asAudio=true`
         : '';
+    // Post de foto: proxy da imagem (download e uso no canvas sem CORS)
+    const proxyImageUrl = media.imageUrl
+      ? `/api/proxy?url=${encodeURIComponent(media.imageUrl)}&filename=${encodeURIComponent(safeTitle + '.jpg')}`
+      : '';
+    const proxyImages = Array.isArray(media.images)
+      ? media.images.map((u: string, i: number) => `/api/proxy?url=${encodeURIComponent(u)}&filename=${encodeURIComponent(safeTitle + `_${i + 1}.jpg`)}`)
+      : undefined;
 
     return res.status(200).json({
       success: true,
@@ -67,6 +74,8 @@ export default async function handler(req: any, res: any) {
         ...media,
         proxyVideoUrl,
         proxyAudioUrl,
+        proxyImageUrl,
+        proxyImages,
         qualities: (media.qualities || []).map((q) => ({
           ...q,
           proxyUrl: `/api/proxy?url=${encodeURIComponent(q.url)}&filename=${encodeURIComponent(safeTitle + `_${q.quality}.mp4`)}`
