@@ -122,6 +122,14 @@ interface ExtractedMedia {
   audioUrl?: string;
   proxyAudioUrl?: string;
   downloadAudioUrl?: string;
+  // Post só de foto (Instagram): mostra a foto e oferece baixar só ela
+  // ou construir um vídeo dela (canvas + MediaRecorder) com a música
+  // da publicação quando audioUrl vier preenchido.
+  mediaType?: 'video' | 'image';
+  imageUrl?: string;
+  proxyImageUrl?: string;
+  images?: string[];
+  proxyImages?: string[];
   qualities: MediaQuality[];
   views?: string;
   youtubeId?: string;
@@ -378,6 +386,16 @@ export function App() {
   const [selectedQuality, setSelectedQuality] = useState<'auto' | 'max' | '1080p' | '720p' | '480p' | '360p'>('auto');
   const [selectedVolume, setSelectedVolume] = useState<'50' | '75' | '100' | '125' | '150'>('100');
   const [selectedPhotoDuration, setSelectedPhotoDuration] = useState<number>(3);
+
+  // Foto (Instagram/TikTok photo mode): foto escolhida, duração do vídeo
+  // construído no navegador e resultado da montagem
+  const [fotoIndice, setFotoIndice] = useState(0);
+  const [duracaoVideoFoto, setDuracaoVideoFoto] = useState<number>(10);
+  const [construindoVideo, setConstruindoVideo] = useState(false);
+  const [progressoVideoFoto, setProgressoVideoFoto] = useState(0);
+  const [videoFotoUrl, setVideoFotoUrl] = useState<string | null>(null);
+  const [videoFotoExt, setVideoFotoExt] = useState<'mp4' | 'webm'>('webm');
+  const [erroVideoFoto, setErroVideoFoto] = useState<string | null>(null);
 
   // Video Player state & adaptive aspect ratio
   const [isPlaying, setIsPlaying] = useState(false);
@@ -831,6 +849,10 @@ export function App() {
     setMedia(null);
     setVideoDims(null);
     setAspectRatio(null);
+    setFotoIndice(0);
+    setVideoFotoUrl(null);
+    setErroVideoFoto(null);
+    setProgressoVideoFoto(0);
     dispararHumor('pensando', 'Procurando… 🔍');
 
     try {
@@ -887,7 +909,7 @@ export function App() {
         platformLabel: item.platformLabel,
         thumbnail: item.thumbnail,
         url: rawUrl,
-        downloadUrl: item.proxyVideoUrl || item.directVideoUrl,
+        downloadUrl: item.proxyVideoUrl || item.directVideoUrl || item.proxyImageUrl || item.imageUrl || '',
         timestamp: Date.now(),
         format: formato === 'mp3' ? 'audio' : 'video'
       });
@@ -974,6 +996,269 @@ export function App() {
       playerContainerRef.current.requestFullscreen().catch(() => {});
     } else {
       document.exitFullscreen().catch(() => {});
+    }
+  };
+
+  // Fotos da publicação (Instagram foto / TikTok photo mode), via proxy
+  const fotosPublicacao = useMemo(() => {
+    if (!media) return [] as string[];
+    if (media.proxyImages && media.proxyImages.length > 0) return media.proxyImages;
+    if (media.proxyImageUrl) return [media.proxyImageUrl];
+    if (media.images && media.images.length > 0) return media.images;
+    if (media.imageUrl) return [media.imageUrl];
+    return [] as string[];
+  }, [media]);
+  const ehFoto = Boolean(media && (media.mediaType === 'image' || (media.isPhotoMode && fotosPublicacao.length > 0)));
+  const fotoAtual = fotosPublicacao[Math.min(fotoIndice, Math.max(fotosPublicacao.length - 1, 0))] || '';
+  const musicaPublicacao = media?.proxyAudioUrl || media?.downloadAudioUrl || media?.audioUrl || '';
+
+  // Último recurso: canvas + MediaRecorder em tempo real (Safari é
+  // inconsistente e pode sair WebM). Caminho principal é WebCodecs abaixo.
+  const construirVideoFotoMediaRecorder = async () => {
+    if (!media || !fotoAtual || construindoVideo) return;
+    setConstruindoVideo(true);
+    setErroVideoFoto(null);
+    setVideoFotoUrl(null);
+    setProgressoVideoFoto(0);
+    dispararHumor('pensando', 'Montando seu vídeo da foto… 🎬');
+    try {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error('Não consegui carregar a foto pra montar o vídeo.'));
+        img.src = fotoAtual;
+      });
+      const maxLado = 1080;
+      const escala = Math.min(1, maxLado / Math.max(img.naturalWidth || 1080, img.naturalHeight || 1080));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(2, Math.round((img.naturalWidth || 1080) * escala) & ~1);
+      canvas.height = Math.max(2, Math.round((img.naturalHeight || 1080) * escala) & ~1);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Seu navegador não deixou montar o vídeo.');
+      const desenhar = () => ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      desenhar();
+
+      const stream = (canvas as any).captureStream(30) as MediaStream;
+      let audioCtx: AudioContext | null = null;
+      let fonteAudio: AudioBufferSourceNode | null = null;
+      if (musicaPublicacao) {
+        try {
+          const resp = await fetch(musicaPublicacao);
+          if (!resp.ok) throw new Error('audio fetch');
+          const buf = await resp.arrayBuffer();
+          audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+          const audioBuf = await audioCtx.decodeAudioData(buf);
+          const destino = audioCtx.createMediaStreamDestination();
+          fonteAudio = audioCtx.createBufferSource();
+          fonteAudio.buffer = audioBuf;
+          fonteAudio.loop = true; // música curta repete até o tempo escolhido
+          fonteAudio.connect(destino);
+          destino.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
+        } catch {
+          audioCtx = null;
+          fonteAudio = null;
+        }
+      }
+
+      const mime = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm']
+        .find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) || '';
+      const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+      const recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 5_000_000 } : undefined);
+      const pedacos: Blob[] = [];
+      recorder.ondataavailable = (e) => { if (e.data.size > 0) pedacos.push(e.data); };
+      const terminado = new Promise<void>((resolve) => { recorder.onstop = () => resolve(); });
+
+      const duracaoMs = Math.min(60, Math.max(1, duracaoVideoFoto)) * 1000;
+      recorder.start(250);
+      fonteAudio?.start();
+      const inicio = performance.now();
+      await new Promise<void>((resolve) => {
+        const tick = () => {
+          desenhar();
+          const decorrido = performance.now() - inicio;
+          setProgressoVideoFoto(Math.min(100, Math.round((decorrido / duracaoMs) * 100)));
+          if (decorrido >= duracaoMs) resolve();
+          else requestAnimationFrame(tick);
+        };
+        tick();
+      });
+      try { fonteAudio?.stop(); } catch {}
+      recorder.stop();
+      await terminado;
+      if (audioCtx) audioCtx.close().catch(() => {});
+
+      const blob = new Blob(pedacos, { type: mime || 'video/webm' });
+      setVideoFotoExt(ext as 'mp4' | 'webm');
+      setVideoFotoUrl(URL.createObjectURL(blob));
+      setProgressoVideoFoto(100);
+      dispararHumor('festa', musicaPublicacao && fonteAudio ? 'Vídeo montado com a música! 🎬🎵' : 'Vídeo montado! 🎬', 4000);
+    } catch (err: any) {
+      setErroVideoFoto(err?.message || 'Não consegui montar o vídeo neste navegador.');
+      dispararHumor('triste', 'Ops… não consegui montar o vídeo 😢', 4000);
+    } finally {
+      setConstruindoVideo(false);
+    }
+  };
+
+  // Caminho principal (dica do Claude via Luis): WebCodecs + mp4-muxer,
+  // MP4 H.264+AAC nativo e rápido (não é tempo real). mp4-muxer entra por
+  // import dinâmico só no clique (~156 KB), não incha a home. Formato
+  // 9:16 com fundo desfocado da própria foto, dimensões pares, teto 60s,
+  // áudio cortado na duração com fade-out de 1s e limitado à música.
+  // Sem WebCodecs/suporte, cai pro MediaRecorder acima.
+  const construirVideoFoto = async () => {
+    if (!media || !fotoAtual || construindoVideo) return;
+    const W = window as any;
+    if (!W.VideoEncoder || !W.VideoFrame) {
+      await construirVideoFotoMediaRecorder();
+      return;
+    }
+    setConstruindoVideo(true);
+    setErroVideoFoto(null);
+    setVideoFotoUrl(null);
+    setProgressoVideoFoto(0);
+    dispararHumor('pensando', 'Montando seu vídeo da foto… 🎬');
+    try {
+      // Foto via proxy do site (sem CORS), como Blob + createImageBitmap
+      const fotoResp = await fetch(fotoAtual);
+      if (!fotoResp.ok) throw new Error('Não consegui carregar a foto pra montar o vídeo.');
+      const bitmap = await createImageBitmap(await fotoResp.blob());
+
+      // Música da publicação (se veio), decodificada pra cortar/fade
+      let audioBuf: AudioBuffer | null = null;
+      if (musicaPublicacao) {
+        try {
+          const resp = await fetch(musicaPublicacao);
+          if (resp.ok) {
+            const actx = new (window.AudioContext || (window as any).webkitAudioContext)();
+            audioBuf = await actx.decodeAudioData(await resp.arrayBuffer());
+            actx.close().catch(() => {});
+          }
+        } catch { audioBuf = null; }
+      }
+
+      const duracaoSeg = Math.max(1, Math.min(60, duracaoVideoFoto, audioBuf ? Math.floor(audioBuf.duration) || duracaoVideoFoto : 60));
+
+      // 9:16, fundo desfocado + foto inteira no meio; cai pra 540x960 se preciso
+      const desenharQuadro = (largura: number, altura: number) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = largura;
+        canvas.height = altura;
+        const ctx = canvas.getContext('2d')!;
+        const escalaFundo = Math.max(largura / bitmap.width, altura / bitmap.height) * 1.1;
+        ctx.filter = 'blur(40px) brightness(0.7)';
+        ctx.drawImage(bitmap, (largura - bitmap.width * escalaFundo) / 2, (altura - bitmap.height * escalaFundo) / 2, bitmap.width * escalaFundo, bitmap.height * escalaFundo);
+        ctx.filter = 'none';
+        const escalaFoto = Math.min(largura / bitmap.width, altura / bitmap.height);
+        ctx.drawImage(bitmap, (largura - bitmap.width * escalaFoto) / 2, (altura - bitmap.height * escalaFoto) / 2, bitmap.width * escalaFoto, bitmap.height * escalaFoto);
+        return canvas;
+      };
+
+      let largura = 720;
+      let altura = 1280;
+      let configVideo: any = null;
+      for (const [w, h] of [[720, 1280], [540, 960]] as const) {
+        for (const codec of ['avc1.640028', 'avc1.4D4028', 'avc1.42001f']) {
+          const cfg = { codec, width: w, height: h, bitrate: 4_000_000, framerate: 30 };
+          try {
+            const suporte = await W.VideoEncoder.isConfigSupported(cfg);
+            if (suporte?.supported) { largura = w; altura = h; configVideo = cfg; break; }
+          } catch {}
+        }
+        if (configVideo) break;
+      }
+      if (!configVideo) throw new Error('sem-webcodecs');
+
+      const temAudio = Boolean(audioBuf && W.AudioEncoder);
+      if (temAudio) {
+        const suporteAudio = await W.AudioEncoder.isConfigSupported({
+          codec: 'mp4a.40.2', sampleRate: audioBuf!.sampleRate, numberOfChannels: Math.min(2, audioBuf!.numberOfChannels), bitrate: 128_000
+        }).catch(() => null);
+        if (!suporteAudio?.supported) audioBuf = null;
+      }
+
+      const { Muxer, ArrayBufferTarget } = await import('mp4-muxer');
+      const muxer = new Muxer({
+        target: new ArrayBufferTarget(),
+        video: { codec: 'avc', width: largura, height: altura },
+        ...(audioBuf ? { audio: { codec: 'aac', sampleRate: audioBuf.sampleRate, numberOfChannels: Math.min(2, audioBuf.numberOfChannels) } } : {}),
+        fastStart: 'in-memory'
+      });
+
+      let erroEncode: Error | null = null;
+      const videoEncoder = new W.VideoEncoder({
+        output: (chunk: any, meta: any) => muxer.addVideoChunk(chunk, meta),
+        error: (e: Error) => { erroEncode = e; }
+      });
+      videoEncoder.configure(configVideo);
+
+      const canvas = desenharQuadro(largura, altura);
+      const fps = 30;
+      const totalFrames = Math.round(duracaoSeg * fps);
+      for (let i = 0; i < totalFrames; i++) {
+        if (erroEncode) throw erroEncode;
+        const frame = new W.VideoFrame(canvas, { timestamp: Math.round((i / fps) * 1_000_000), duration: Math.round(1_000_000 / fps) });
+        videoEncoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
+        frame.close();
+        if (i % 15 === 0) {
+          setProgressoVideoFoto(Math.round((i / totalFrames) * (audioBuf ? 80 : 95)));
+          if (videoEncoder.encodeQueueSize > 10) await new Promise((r) => setTimeout(r, 10));
+        }
+      }
+      await videoEncoder.flush();
+      videoEncoder.close();
+
+      if (audioBuf) {
+        const canais = Math.min(2, audioBuf.numberOfChannels);
+        const audioEncoder = new W.AudioEncoder({
+          output: (chunk: any, meta: any) => muxer.addAudioChunk(chunk, meta),
+          error: (e: Error) => { erroEncode = e; }
+        });
+        audioEncoder.configure({ codec: 'mp4a.40.2', sampleRate: audioBuf.sampleRate, numberOfChannels: canais, bitrate: 128_000 });
+        const totalAmostras = Math.min(audioBuf.length, Math.floor(duracaoSeg * audioBuf.sampleRate));
+        const fadeAmostras = Math.min(audioBuf.sampleRate, totalAmostras); // fade-out de 1s
+        const bloco = 1024;
+        for (let inicio = 0; inicio < totalAmostras; inicio += bloco) {
+          if (erroEncode) throw erroEncode;
+          const qtd = Math.min(bloco, totalAmostras - inicio);
+          const dados = new Float32Array(qtd * canais);
+          for (let c = 0; c < canais; c++) {
+            const canal = audioBuf.getChannelData(c);
+            for (let i = 0; i < qtd; i++) {
+              const pos = inicio + i;
+              const ganho = pos > totalAmostras - fadeAmostras ? (totalAmostras - pos) / fadeAmostras : 1;
+              dados[c * qtd + i] = canal[pos] * ganho;
+            }
+          }
+          const audioData = new W.AudioData({
+            format: 'f32-planar',
+            sampleRate: audioBuf.sampleRate,
+            numberOfFrames: qtd,
+            numberOfChannels: canais,
+            timestamp: Math.round((inicio / audioBuf.sampleRate) * 1_000_000),
+            data: dados
+          });
+          audioEncoder.encode(audioData);
+          audioData.close();
+        }
+        await audioEncoder.flush();
+        audioEncoder.close();
+      }
+
+      muxer.finalize();
+      const blob = new Blob([(muxer.target as any).buffer], { type: 'video/mp4' });
+      setVideoFotoExt('mp4');
+      setVideoFotoUrl(URL.createObjectURL(blob));
+      setProgressoVideoFoto(100);
+      dispararHumor('festa', audioBuf ? 'Vídeo montado com a música! 🎬🎵' : 'Vídeo montado! 🎬', 4000);
+    } catch (err: any) {
+      // Fallback honesto: tenta MediaRecorder antes de desistir
+      setConstruindoVideo(false);
+      await construirVideoFotoMediaRecorder();
+      return;
+    } finally {
+      setConstruindoVideo(false);
     }
   };
 
@@ -1562,7 +1847,42 @@ export function App() {
                 className="player-adaptive relative w-full"
                 style={playerStyle}
               >
-                {media.botChallenge || media.embedUrl ? (
+                {ehFoto && fotoAtual ? (
+                  // Post de foto: foto grande no site (+ música se veio)
+                  <div className="relative w-full h-full flex items-center justify-center bg-black">
+                    <img
+                      src={fotoAtual}
+                      alt={media.title}
+                      className="w-full h-full object-contain"
+                      onLoad={(e) => {
+                        const el = e.currentTarget;
+                        if (el.naturalWidth && el.naturalHeight) {
+                          setVideoDims({ width: el.naturalWidth, height: el.naturalHeight });
+                          setAspectRatio(el.naturalWidth / el.naturalHeight);
+                        }
+                      }}
+                    />
+                    {fotosPublicacao.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          aria-label="Foto anterior"
+                          onClick={() => { setFotoIndice((i) => (i - 1 + fotosPublicacao.length) % fotosPublicacao.length); setVideoFotoUrl(null); }}
+                          className="absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/60 text-white grid place-items-center cursor-pointer"
+                        >‹</button>
+                        <button
+                          type="button"
+                          aria-label="Próxima foto"
+                          onClick={() => { setFotoIndice((i) => (i + 1) % fotosPublicacao.length); setVideoFotoUrl(null); }}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/60 text-white grid place-items-center cursor-pointer"
+                        >›</button>
+                        <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-black/60 text-white text-[11px] font-mono">
+                          {Math.min(fotoIndice, fotosPublicacao.length - 1) + 1}/{fotosPublicacao.length}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                ) : media.botChallenge || media.embedUrl ? (
                   // Embedded player iframe with responsive proportions
                   <iframe
                     src={media.embedUrl || media.directVideoUrl}
@@ -1655,6 +1975,13 @@ export function App() {
                   {media.platformLabel}
                 </span>
 
+                {media.mediaType === 'image' && (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--peach)] text-[#1c1815] flex items-center gap-1">
+                    <span>🖼️</span>
+                    <span>Foto{musicaPublicacao ? ' com música' : ''}</span>
+                  </span>
+                )}
+
                 {media.isPhotoMode && (
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--peach)] text-[#1c1815] flex items-center gap-1">
                     <span>✨</span>
@@ -1695,7 +2022,7 @@ export function App() {
             {/* ============================================================
                QUALITY & VOLUME & PHOTO DURATION SELECTORS
                ============================================================ */}
-            {!media.botChallenge && (
+            {!media.botChallenge && media.mediaType !== 'image' && (
               <div className="px-5 pt-1 pb-3 grid gap-4 border-t border-[var(--line)]">
                 {/* 1. SELETOR DE QUALIDADE DO VÍDEO — só as que existem, nada de "Não disp." */}
                 <div>
@@ -1845,8 +2172,117 @@ export function App() {
 
             {/* DOWNLOAD BUTTONS (BEST VIDEO & BEST AUDIO) */}
             <div className="p-5 pt-2 grid gap-2.5">
+              {/* FOTO: baixar só a foto ou construir vídeo com a música */}
+              {ehFoto && fotoAtual && (
+                <div className="grid gap-2.5 p-3 rounded-2xl bg-[rgba(255,194,142,0.08)] border border-[rgba(255,194,142,0.25)]">
+                  {musicaPublicacao ? (
+                    <div className="grid gap-1.5">
+                      <span className="text-xs font-bold text-[var(--peach)] flex items-center gap-1.5">
+                        <Music className="w-3.5 h-3.5" /> Música da publicação
+                      </span>
+                      <audio src={musicaPublicacao} controls loop className="w-full h-9" />
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[var(--muted)] leading-relaxed">
+                      A música da publicação não veio junto (a plataforma não entrega o áudio da foto sem login), então o vídeo construído sai sem som.
+                    </p>
+                  )}
+
+                  <a
+                    href={fotoAtual}
+                    download={`${(media.title || 'foto').replace(/["\r\n/\\]/g, '_')}.jpg`}
+                    onClick={() => dispararHumor('festa', 'Baixando só a foto! 🖼️', 3500)}
+                    className="flex items-center justify-between gap-3 bg-white/10 hover:bg-white/15 border border-[var(--line)] text-[var(--ink)] p-4 rounded-2xl font-bold transition-all active:scale-[0.99]"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-full bg-white/10 grid place-items-center">🖼️</div>
+                      <div>
+                        <div className="leading-tight">Baixar só a foto</div>
+                        <div className="text-xs text-[var(--muted)] font-normal">
+                          {fotosPublicacao.length > 1 ? `Foto ${Math.min(fotoIndice, fotosPublicacao.length - 1) + 1} de ${fotosPublicacao.length} • JPG` : 'Imagem original • JPG'}
+                        </div>
+                      </div>
+                    </div>
+                    <Download className="w-4 h-4" />
+                  </a>
+
+                  <div>
+                    <label className="text-xs font-bold uppercase tracking-wider text-[var(--muted)] flex items-center gap-1.5 mb-2">
+                      <Clock className="w-3.5 h-3.5 text-[var(--peach)]" />
+                      <span>Quanto tempo o vídeo vai ter?</span>
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[5, 10, 15, 30].map((sec) => (
+                        <button
+                          key={sec}
+                          type="button"
+                          onClick={() => setDuracaoVideoFoto(sec)}
+                          className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all ${
+                            duracaoVideoFoto === sec
+                              ? 'bg-[var(--peach)] border-[var(--peach)] text-[#1c1815] font-bold'
+                              : 'bg-white/5 border-[var(--line)] text-[var(--ink)] hover:bg-white/10'
+                          }`}
+                        >
+                          {sec}s
+                        </button>
+                      ))}
+                      <input
+                        type="number"
+                        min={1}
+                        max={60}
+                        value={duracaoVideoFoto}
+                        onChange={(e) => setDuracaoVideoFoto(Math.min(60, Math.max(1, parseInt(e.target.value, 10) || 1)))}
+                        className="w-20 py-2 px-2 rounded-xl bg-black/20 border border-[var(--line)] text-xs text-[var(--ink)] outline-none"
+                        aria-label="Duração do vídeo em segundos"
+                      />
+                      <span className="self-center text-xs text-[var(--muted)]">segundos</span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={construirVideoFoto}
+                    disabled={construindoVideo}
+                    className="flex items-center justify-between gap-3 bg-[var(--lilac)] hover:bg-[#c3e8ae] text-[#14301f] p-4 rounded-2xl font-bold transition-all shadow-md active:scale-[0.99] cursor-pointer disabled:opacity-70"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-full bg-[#14301f]/10 grid place-items-center">
+                        <Film className="w-4 h-4" />
+                      </div>
+                      <div className="text-left">
+                        <div className="leading-tight">{construindoVideo ? `Construindo vídeo… ${progressoVideoFoto}%` : 'Construir vídeo'}</div>
+                        <div className="text-xs opacity-75 font-medium">
+                          Foto parada por {duracaoVideoFoto}s{musicaPublicacao ? ' + música da publicação' : ' • sem som'}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="text-xs uppercase tracking-wider bg-[#14301f]/15 px-2.5 py-1 rounded-full">{duracaoVideoFoto}s</span>
+                  </button>
+
+                  {construindoVideo && (
+                    <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+                      <div className="h-full bg-[var(--peach)] transition-all" style={{ width: `${progressoVideoFoto}%` }} />
+                    </div>
+                  )}
+                  {erroVideoFoto && <p className="text-xs text-[var(--bad)]">⚠️ {erroVideoFoto}</p>}
+                  {videoFotoUrl && (
+                    <div className="grid gap-2">
+                      <video src={videoFotoUrl} controls playsInline className="w-full max-h-72 rounded-xl bg-black object-contain" />
+                      <a
+                        href={videoFotoUrl}
+                        download={`${(media.title || 'foto').replace(/["\r\n/\\]/g, '_')}.${videoFotoExt}`}
+                        onClick={() => dispararHumor('festa', 'Baixando o vídeo construído! 🎬', 3500)}
+                        className="flex items-center justify-center gap-2 bg-[var(--peach)] text-[#1c1815] p-3.5 rounded-2xl font-bold active:scale-[0.99]"
+                      >
+                        <Download className="w-4 h-4" /> Baixar vídeo construído ({videoFotoExt.toUpperCase()})
+                      </a>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Primary Video Action */}
-              {(!bestVideoUrl || media.botChallenge) ? (
+              {media.mediaType !== 'image' && ((!bestVideoUrl || media.botChallenge) ? (
                 <a
                   href={media.sourceUrl}
                   target="_blank"
@@ -1894,10 +2330,10 @@ export function App() {
                     <span>{media.isPhotoMode ? `${selectedPhotoDuration}s` : (selectedQuality === 'auto' ? 'AUTO' : selectedQuality.toUpperCase())}</span>
                   </div>
                 </a>
-              )}
+              ))}
 
               {/* Primary Audio Download */}
-              {bestAudioUrl && !media.botChallenge && (
+              {bestAudioUrl && !media.botChallenge && media.mediaType !== 'image' && (
                 <a
                   href={bestAudioUrl}
                   download={`${(media.title || 'audio').replace(/["\r\n/\\]/g, '_')}.mp3`}
