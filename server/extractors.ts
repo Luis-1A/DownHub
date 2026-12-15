@@ -526,7 +526,7 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
     });
     const result = (await client.download(url)) as any;
     if (result && Array.isArray(result.media) && result.media.length > 0) {
-      const topMedia = result.media.find((m: any) => m.type === 'video' && m.url) || result.media[0];
+      const topMedia = result.media.find((m: any) => m.type === 'video' && m.url && !m.url.includes('/thumb')) || result.media.find((m: any) => m.url && !m.url.includes('/thumb'));
       if (topMedia && topMedia.url) {
         return {
           id: shortcode || Date.now().toString(),
@@ -551,7 +551,7 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
     if (typeof snapsaveFn === 'function') {
       const snapRes = (await snapsaveFn(url, { retry: 1, retryDelay: 500 })) as any;
       if (snapRes && snapRes.success && snapRes.data?.media && Array.isArray(snapRes.data.media)) {
-        const video = snapRes.data.media.find((m: any) => m.type === 'video' && m.url) || snapRes.data.media[0];
+        const video = snapRes.data.media.find((m: any) => m.type === 'video' && m.url && !m.url.includes('/thumb')) || snapRes.data.media.find((m: any) => m.url && !m.url.includes('/thumb'));
         if (video && video.url) {
           return {
             id: shortcode || Date.now().toString(),
