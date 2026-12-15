@@ -1,0 +1,1955 @@
+import { execFile } from 'child_process';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { promisify } from 'util';
+
+const execFileAsync = promisify(execFile);
+const YTDLP_PATH = path.resolve(process.cwd(), 'bin/yt-dlp');
+
+// yt-dlp binary resolution.
+//
+// The repo ships bin/yt-dlp as a Python script (3 MB), which only runs where
+// a Python interpreter exists. On Vercel's Node runtime there is no Python
+// and the deployment directory is read-only, so the old code — which tried
+// to curl the standalone Linux ELF binary OVER the repo path at import time
+// — failed silently and every yt-dlp call died instantly (ENOENT / Python
+// errors). With Cobalt also dead for YouTube (its instances now require a
+// YouTube login / JWT auth), YouTube had no working engine left and
+// /api/resolve answered 422 for every YouTube link.
+//
+// Fix: resolve to a runnable binary in this order —
+//   1. the repo's bin/yt-dlp, when it is runnable here (ELF binary, or a
+//      script whose interpreter exists, e.g. local dev with Python);
+//   2. a previously downloaded standalone binary cached in os.tmpdir()
+//      (writable on Vercel and kept across warm invocations);
+//   3. download the standalone yt-dlp_linux ELF (~41 MB) from GitHub
+//      releases into os.tmpdir() and verify its ELF magic bytes.
+const YTDLP_STANDALONE_URL = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux';
+const YTDLP_TMP_PATH = path.join(os.tmpdir(), 'yt-dlp');
+
+function isElfBinary(filePath: string): boolean {
+  try {
+    const fd = fs.openSync(filePath, 'r');
+    const buf = Buffer.alloc(4);
+    fs.readSync(fd, buf, 0, 4, 0);
+    fs.closeSync(fd);
+    // ELF magic bytes (0x7F, 'E', 'L', 'F')
+    return buf[0] === 0x7f && buf[1] === 0x45 && buf[2] === 0x4c && buf[3] === 0x46;
+  } catch {
+    return false;
+  }
+}
+
+function hasPython3(): boolean {
+  return fs.existsSync('/usr/bin/python3') || fs.existsSync('/usr/local/bin/python3');
+}
+
+function isRunnableYtDlp(filePath: string): boolean {
+  try {
+    if (!fs.existsSync(filePath)) return false;
+    fs.chmodSync(filePath, 0o755);
+    if (isElfBinary(filePath)) return true;
+    // A #! script (the repo's Python yt-dlp) runs when its interpreter exists.
+    const head = fs.readFileSync(filePath, 'utf8').slice(0, 32);
+    return head.startsWith('#!') && head.includes('python') && hasPython3();
+  } catch {
+    return false;
+  }
+}
+
+let cachedYtDlpPath: string | null | undefined;
+let ytDlpDownloadPromise: Promise<string | null> | null = null;
+
+async function downloadStandaloneYtDlp(): Promise<string | null> {
+  if (ytDlpDownloadPromise) return ytDlpDownloadPromise;
+  ytDlpDownloadPromise = (async () => {
+    try {
+      await execFileAsync('curl', ['-sL', YTDLP_STANDALONE_URL, '-o', YTDLP_TMP_PATH], { timeout: 60000 });
+      fs.chmodSync(YTDLP_TMP_PATH, 0o755);
+      return isElfBinary(YTDLP_TMP_PATH) ? YTDLP_TMP_PATH : null;
+    } catch {
+      return null;
+    }
+  })();
+  return ytDlpDownloadPromise;
+}
+
+export async function resolveYtDlpPath(): Promise<string | null> {
+  if (cachedYtDlpPath !== undefined) return cachedYtDlpPath;
+  if (isRunnableYtDlp(YTDLP_PATH)) {
+    cachedYtDlpPath = YTDLP_PATH;
+    return cachedYtDlpPath;
+  }
+  if (isRunnableYtDlp(YTDLP_TMP_PATH)) {
+    cachedYtDlpPath = YTDLP_TMP_PATH;
+    return cachedYtDlpPath;
+  }
+  cachedYtDlpPath = await downloadStandaloneYtDlp();
+  return cachedYtDlpPath;
+}
+
+// Sync best-effort check kept for existing call sites (server startup).
+// It never downloads anything: the real resolution is async, via
+// resolveYtDlpPath(), on the first yt-dlp call.
+export function ensureStandaloneYtDlp(): boolean {
+  return isRunnableYtDlp(YTDLP_PATH) || isRunnableYtDlp(YTDLP_TMP_PATH);
+}
+
+// ---------------------------------------------------------------------------
+// YouTube auth: cookies + PO Token, used TOGETHER.
+//
+// Why both: on a datacenter IP (Vercel) YouTube serves the "Sign in to
+// confirm you're not a bot" challenge. A PO Token alone does not bypass an
+// IP-based login challenge (the bgutil docs say so themselves), and cookies
+// alone can be rejected when the session looks stale to the bot check. The
+// combination — a logged-in session (cookies) + a fresh proof-of-origin
+// token — is the setup that actually downloads from flagged IPs.
+//
+// How the two pieces are supplied (both via environment, never committed):
+//   YOUTUBE_COOKIES — the contents of a Netscape cookies.txt exported from
+//     a browser logged in to YouTube (raw text, or base64 of it). Written
+//     to os.tmpdir()/youtube-cookies.txt with mode 0600 and passed to
+//     yt-dlp as --cookies. YOUTUBE_COOKIES_FILE (a path to a cookies file
+//     already on disk, for local dev) is accepted as an alternative.
+//   YTDLP_POT_PROVIDER_URL — base URL of a running PO Token provider
+//     server (protocol: POST /get_pot {client:"web", videoId} ->
+//     {poToken}). The server itself is NOT bundled in this repo: run it
+//     on your own machine / a small server and point this variable at it.
+//     If the variable is unset, YOUTUBE_PO_TOKEN (a static token, format
+//     "web.web_player+TOKEN" or just "TOKEN") is used instead, when set.
+//     A static token is weaker — tokens are per-video and short-lived —
+//     so the provider URL is the recommended path.
+// Security: cookie/token values are NEVER logged and NEVER returned in API
+// responses. Only their presence is logged. If the values leak, revoke the
+// YouTube session in the Google account and rotate them.
+// ---------------------------------------------------------------------------
+const YOUTUBE_COOKIES_TMP_PATH = path.join(os.tmpdir(), 'youtube-cookies.txt');
+
+let cachedCookiesPath: string | null | undefined;
+
+function decodeCookiesEnv(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  // Raw Netscape cookies.txt pasted as-is.
+  if (trimmed.includes('youtube.com') || trimmed.includes('# Netscape HTTP Cookie File')) return trimmed;
+  // Otherwise assume base64 of the file contents.
+  try {
+    const decoded = Buffer.from(trimmed, 'base64').toString('utf8');
+    if (decoded.includes('youtube.com') || decoded.includes('# Netscape HTTP Cookie File')) return decoded;
+  } catch {}
+  return null;
+}
+
+export function resolveYouTubeCookiesPath(): string | null {
+  if (cachedCookiesPath !== undefined) return cachedCookiesPath;
+  cachedCookiesPath = null;
+  try {
+    const fromFile = process.env.YOUTUBE_COOKIES_FILE;
+    if (fromFile && fs.existsSync(fromFile)) {
+      cachedCookiesPath = fromFile;
+      return cachedCookiesPath;
+    }
+    const fromEnv = process.env.YOUTUBE_COOKIES;
+    if (fromEnv) {
+      const content = decodeCookiesEnv(fromEnv);
+      if (content) {
+        fs.writeFileSync(YOUTUBE_COOKIES_TMP_PATH, content, { mode: 0o600 });
+        cachedCookiesPath = YOUTUBE_COOKIES_TMP_PATH;
+      }
+    }
+  } catch {}
+  return cachedCookiesPath;
+}
+
+/** True when any YouTube auth material is configured (cookies and/or PO token). */
+export function hasYouTubeAuth(): boolean {
+  return (
+    Boolean(resolveYouTubeCookiesPath()) ||
+    Boolean(process.env.YTDLP_POT_PROVIDER_URL) ||
+    Boolean(process.env.YOUTUBE_PO_TOKEN)
+  );
+}
+
+function normalizePoToken(raw: string): string | null {
+  const token = raw.trim();
+  if (!token) return null;
+  // Accept "web.web_player+TOKEN", "web+TOKEN" or a bare token.
+  if (token.includes('+')) return token;
+  return `web.web_player+${token}`;
+}
+
+async function fetchPoTokenFromProvider(videoId: string): Promise<string | null> {
+  const base = (process.env.YTDLP_POT_PROVIDER_URL || '').trim().replace(/\/+$/, '');
+  if (!base) return null;
+  try {
+    const res = await fetch(`${base}/get_pot`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ client: 'web', videoId }),
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as any;
+    return normalizePoToken(String(data?.poToken || ''));
+  } catch {
+    return null;
+  }
+}
+
+async function resolvePoToken(videoId: string): Promise<string | null> {
+  // Fresh per-video token from the provider server wins when configured.
+  const fromProvider = await fetchPoTokenFromProvider(videoId);
+  if (fromProvider) return fromProvider;
+  // Fallback: static token from env (weaker — tokens are per-video and
+  // short-lived — but better than nothing when no provider is running).
+  if (process.env.YOUTUBE_PO_TOKEN) return normalizePoToken(process.env.YOUTUBE_PO_TOKEN);
+  return null;
+}
+
+function stripPoTokenAndWebClient(args: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--extractor-args' && i + 1 < args.length) {
+      const value = args[i + 1];
+      if (value.startsWith('youtube:po_token') || value === 'youtube:player_client=web') {
+        i++; // skip the pair
+        continue;
+      }
+    }
+    out.push(args[i]);
+  }
+  return out;
+}
+
+/**
+ * Extra yt-dlp arguments for a YouTube URL: --cookies (when configured)
+ * plus a fresh PO Token (provider server or static env token). Returns []
+ * for non-YouTube URLs. Callers must never log the returned values.
+ */
+export async function buildYouTubeAuthArgs(url: string): Promise<string[]> {
+  if (detectPlatform(url).key !== 'youtube') return [];
+  const args: string[] = [];
+  const cookiesPath = resolveYouTubeCookiesPath();
+  if (cookiesPath) args.push('--cookies', cookiesPath);
+  const videoId = parseYouTubeId(url);
+  const poToken = videoId ? await resolvePoToken(videoId) : null;
+  if (poToken) {
+    args.push('--extractor-args', 'youtube:player_client=web');
+    args.push('--extractor-args', `youtube:po_token=${poToken}`);
+  }
+  return args;
+}
+
+/** Same as buildYouTubeAuthArgs, but with the web client swapped for android_vr (retry path). */
+export async function buildYouTubeAuthArgsWithClient(url: string, playerClient: string): Promise<string[]> {
+  const args = await buildYouTubeAuthArgs(url);
+  const stripped = stripPoTokenAndWebClient(args);
+  stripped.push('--extractor-args', `youtube:player_client=${playerClient}`);
+  return stripped;
+}
+
+import { registerTikTokSlideshow } from './slideshow.ts';
+
+export interface MediaQuality {
+  quality: string;
+  label: string;
+  url: string;
+  format?: string;
+  size?: string;
+  audioBitrateKbps?: number;
+}
+
+// Sonda leve de MP4: lê o moov via Range e mede de verdade as trilhas.
+// Além de confirmar áudio/vídeo, calcula o bitrate do áudio pelos tamanhos
+// das amostras (stsz) e a resolução pelo tkhd. Isso importa porque o
+// TikTok entrega MP4 com AAC de 32-80 kbps mesmo no "HD", enquanto a
+// faixa de música separada costuma vir a 128 kbps — só saber que existe
+// trilha de áudio não basta pra escolher bem.
+// Cache curto (5 min) do resultado da sonda por arquivo — não guarda URL
+// final pra entregar, só evita re-sondar o mesmo candidato em rajada.
+export interface SondaMp4 {
+  temAudio: boolean;
+  temVideo: boolean;
+  audioBitrateKbps?: number;
+  audioSampleRate?: number;
+  audioChannels?: number;
+  width?: number;
+  height?: number;
+  videoCodec?: string;
+  videoBitrateKbps?: number;
+  audioCodec?: string;
+  duration?: number;
+}
+const sondaCache = new Map<string, { exp: number; valor: SondaMp4 | null }>();
+
+export async function sondarMp4(url: string): Promise<SondaMp4 | null> {
+  const chave = (() => { try { const u = new URL(url); return u.hostname + u.pathname; } catch { return url; } })();
+  const hit = sondaCache.get(chave);
+  if (hit && hit.exp > Date.now()) return hit.valor;
+  let valor = await sondarMp4SemCache(url);
+  if (!valor) valor = await sondarMp4SemCache(url); // CDN falha intermitente: 1 retry
+  sondaCache.set(chave, { exp: Date.now() + 5 * 60 * 1000, valor });
+  return valor;
+}
+
+interface CaixaMp4 { tipo: string; inicio: number; fim: number; dados: number }
+function caixasMp4(buf: Buffer, inicio: number, fim: number): CaixaMp4[] {
+  const out: CaixaMp4[] = [];
+  let pos = inicio;
+  while (pos + 8 <= fim && pos + 8 <= buf.length) {
+    let tamanho = buf.readUInt32BE(pos);
+    const tipo = buf.toString('latin1', pos + 4, pos + 8);
+    let cabecalho = 8;
+    if (tamanho === 1) {
+      if (pos + 16 > buf.length) break;
+      tamanho = Number(buf.readBigUInt64BE(pos + 8));
+      cabecalho = 16;
+    } else if (tamanho === 0) {
+      tamanho = fim - pos;
+    }
+    if (tamanho < cabecalho) break;
+    out.push({ tipo, inicio: pos, fim: Math.min(pos + tamanho, fim), dados: pos + cabecalho });
+    if (pos + tamanho > fim) break; // caixa cortada pelo Range: ainda pode conter o moov parcial
+    pos += tamanho;
+  }
+  return out;
+}
+function acharCaixa(buf: Buffer, inicio: number, fim: number, tipo: string): CaixaMp4 | undefined {
+  return caixasMp4(buf, inicio, fim).find((c) => c.tipo === tipo);
+}
+
+function bitrateStszKbps(buf: Buffer, stbl: CaixaMp4 | undefined, duracao: number): number | undefined {
+  const stsz = stbl ? acharCaixa(buf, stbl.dados, stbl.fim, 'stsz') : undefined;
+  if (!stsz || duracao <= 0 || stsz.dados + 12 > buf.length) return undefined;
+  const tamanhoFixo = buf.readUInt32BE(stsz.dados + 4);
+  const qtd = buf.readUInt32BE(stsz.dados + 8);
+  let bytes = 0;
+  if (tamanhoFixo > 0) bytes = tamanhoFixo * qtd;
+  else {
+    const disponiveis = Math.min(qtd, Math.floor((Math.min(stsz.fim, buf.length) - (stsz.dados + 12)) / 4));
+    if (disponiveis !== qtd) return undefined; // parcial subestima
+    for (let i = 0; i < qtd; i++) bytes += buf.readUInt32BE(stsz.dados + 12 + i * 4);
+  }
+  return bytes > 0 ? Math.round((bytes * 8) / duracao / 1000) : undefined;
+}
+// Fallback esds: DecoderConfigDescriptor traz maxBitrate/avgBitrate.
+function bitrateEsdsKbps(buf: Buffer, stsd: CaixaMp4 | undefined): number | undefined {
+  if (!stsd) return undefined;
+  const pos = buf.indexOf('esds', stsd.dados);
+  if (pos < 0 || pos + 4 >= Math.min(stsd.fim, buf.length)) return undefined;
+  // Varre descritores (tag + comprimento variável) até o 0x04.
+  let i = pos + 4 + 4; // tipo + version/flags
+  const fim = Math.min(stsd.fim, buf.length);
+  const lerComprimento = () => {
+    let len = 0; let b = 0;
+    do { if (i >= fim) return -1; b = buf[i++]; len = (len << 7) | (b & 0x7f); } while (b & 0x80);
+    return len;
+  };
+  while (i < fim) {
+    const tag = buf[i++];
+    const len = lerComprimento();
+    if (len < 0) return undefined;
+    if (tag === 0x04) {
+      // objectType(1) streamType(1) bufferSizeDB(3) maxBitrate(4) avgBitrate(4)
+      if (i + 13 > fim) return undefined;
+      const max = buf.readUInt32BE(i + 5);
+      const avg = buf.readUInt32BE(i + 9);
+      const bps = avg > 0 ? avg : max;
+      return bps > 0 ? Math.round(bps / 1000) : undefined;
+    }
+    if (tag === 0x03) { i += 3; continue; } // ES_ID(2)+flags(1), descritores filhos seguem
+    i += len;
+  }
+  return undefined;
+}
+
+// Fallback btrt (depois do esds): bufferSizeDB, maxBitrate, avgBitrate.
+function bitrateBtrtKbps(buf: Buffer, stsd: CaixaMp4 | undefined): number | undefined {
+  if (!stsd) return undefined;
+  const pos = buf.indexOf('btrt', stsd.dados);
+  if (pos < 0 || pos + 16 > Math.min(stsd.fim, buf.length)) return undefined;
+  const max = buf.readUInt32BE(pos + 8);
+  const avg = buf.readUInt32BE(pos + 12);
+  const bps = avg > 0 ? avg : max;
+  return bps > 0 ? Math.round(bps / 1000) : undefined;
+}
+
+export function analisarMoovMp4(buf: Buffer): SondaMp4 | null {
+  const moov = acharCaixa(buf, 0, buf.length, 'moov');
+  if (!moov) return null;
+  const sonda: SondaMp4 = { temAudio: false, temVideo: false };
+  for (const trak of caixasMp4(buf, moov.dados, moov.fim).filter((c) => c.tipo === 'trak')) {
+    const mdia = acharCaixa(buf, trak.dados, trak.fim, 'mdia');
+    if (!mdia) continue;
+    const hdlr = acharCaixa(buf, mdia.dados, mdia.fim, 'hdlr');
+    if (!hdlr || hdlr.dados + 12 > buf.length) continue;
+    const handler = buf.toString('latin1', hdlr.dados + 8, hdlr.dados + 12);
+    const mdhd = acharCaixa(buf, mdia.dados, mdia.fim, 'mdhd');
+    let duracao = 0;
+    if (mdhd && mdhd.dados < buf.length) {
+      const versao = buf[mdhd.dados];
+      if (versao === 1 && mdhd.dados + 32 <= buf.length) {
+        const timescale = buf.readUInt32BE(mdhd.dados + 20);
+        const dur = Number(buf.readBigUInt64BE(mdhd.dados + 24));
+        if (timescale > 0) duracao = dur / timescale;
+      } else if (mdhd.dados + 20 <= buf.length) {
+        const timescale = buf.readUInt32BE(mdhd.dados + 12);
+        const dur = buf.readUInt32BE(mdhd.dados + 16);
+        if (timescale > 0) duracao = dur / timescale;
+      }
+    }
+    if (duracao > 0) sonda.duration = Math.max(sonda.duration || 0, duracao);
+    const minf = acharCaixa(buf, mdia.dados, mdia.fim, 'minf');
+    const stbl = minf ? acharCaixa(buf, minf.dados, minf.fim, 'stbl') : undefined;
+    const stsd = stbl ? acharCaixa(buf, stbl.dados, stbl.fim, 'stsd') : undefined;
+    const codec = stsd && stsd.dados + 16 <= buf.length
+      ? buf.toString('latin1', stsd.dados + 12, stsd.dados + 16)
+      : undefined;
+    if (handler === 'vide') {
+      sonda.temVideo = true;
+      sonda.videoCodec = codec;
+      sonda.videoBitrateKbps = bitrateStszKbps(buf, stbl, duracao);
+      const tkhd = acharCaixa(buf, trak.dados, trak.fim, 'tkhd');
+      if (tkhd && tkhd.fim - 8 >= tkhd.dados && tkhd.fim <= buf.length) {
+        sonda.width = Math.round(buf.readUInt32BE(tkhd.fim - 8) / 65536) || undefined;
+        sonda.height = Math.round(buf.readUInt32BE(tkhd.fim - 4) / 65536) || undefined;
+      }
+    } else if (handler === 'soun') {
+      sonda.temAudio = true;
+      // stsd de áudio: canais e sample rate ficam no fim da entrada.
+      if (stsd && stsd.dados + 8 <= buf.length) {
+        const entrada = stsd.dados + 8;
+        if (entrada + 36 <= buf.length) {
+          sonda.audioChannels = buf.readUInt16BE(entrada + 24) || undefined;
+          sonda.audioSampleRate = Math.round(buf.readUInt32BE(entrada + 32) / 65536) || undefined;
+        }
+      }
+      sonda.audioCodec = codec;
+      sonda.audioBitrateKbps = bitrateStszKbps(buf, stbl, duracao) ?? bitrateEsdsKbps(buf, stsd) ?? bitrateBtrtKbps(buf, stsd);
+    }
+  }
+  return sonda.temAudio || sonda.temVideo ? sonda : null;
+}
+
+async function sondarMp4SemCache(url: string): Promise<SondaMp4 | null> {
+  try {
+    // Anti-SSRF reforçado: só HTTPS, allowlist exata de sufixos de CDN,
+    // sem IP/localhost/.local/.internal, sem redirect pra fora da lista.
+    const u = new URL(url);
+    if (u.protocol !== 'https:') return null;
+    const host = u.hostname.toLowerCase();
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(':') || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return null;
+    const permitidos = ['.cdninstagram.com', '.fbcdn.net', '.rapidcdn.app', '.tiktokcdn-us.com', '.tiktokcdn.com', '.tiktokv.com', '.tiktokv.us', '.tiktok.com', '.muscdn.com'];
+    if (!permitidos.some((s) => host.endsWith(s))) return null;
+    // 512 KB: vídeo longo tem moov grande (stsz de milhares de amostras).
+    const res = await fetch(url, {
+      headers: { Range: 'bytes=0-524287', 'Accept-Encoding': 'identity', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', Referer: host.includes('instagram') || host.includes('fbcdn') ? 'https://www.instagram.com/' : 'https://www.tiktok.com/' },
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000)
+    });
+    if (res.status !== 206 && res.status !== 200) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    const sonda = analisarMoovMp4(buf);
+    if (sonda) return sonda;
+    // moov no fim: busca a cauda usando o total do Content-Range.
+    const total = Number(res.headers.get('content-range')?.split('/')[1] || 0);
+    if (total > buf.length) {
+      const inicio = Math.max(0, total - 2 * 1024 * 1024);
+      const cauda = await fetch(url, {
+        headers: { Range: `bytes=${inicio}-${total - 1}`, 'Accept-Encoding': 'identity', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', Referer: host.includes('instagram') || host.includes('fbcdn') ? 'https://www.instagram.com/' : 'https://www.tiktok.com/' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(3500)
+      }).catch(() => null);
+      if (cauda && (cauda.status === 206 || cauda.status === 200)) {
+        const bufCauda = Buffer.from(await cauda.arrayBuffer());
+        const posMoov = bufCauda.indexOf('moov');
+        if (posMoov >= 4) return analisarMoovMp4(bufCauda.subarray(posMoov - 4));
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+// Pontuação do par vídeo+áudio: resolução pesa, mas áudio horrível derruba
+// o candidato. Sem isso, um 1080p com AAC 32 kbps vencia um 720p com
+// 128 kbps só pelo tamanho do arquivo.
+export function pontuarCandidato(sonda: SondaMp4 | null, bytes = 0): number {
+  if (bytes > 0 && bytes < 16384) return -100;
+  if (sonda && sonda.temVideo && !sonda.temAudio) return -50;
+  const px = (sonda?.width || 0) * (sonda?.height || 0);
+  const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+  // Nota de áudio pela escala de kbps total; desconhecido = neutro 0,5.
+  let notaAudio = 0.5;
+  const kbps = sonda?.audioBitrateKbps;
+  if (kbps) {
+    // Escala do ChatGPT (kbps total): <48=0, 48-63=5, 64-95=15,
+    // 96-127=35, 128-159=60, 160-191=80, 192-255=92, >=256=100.
+    // HE-AAC/Opus entram pelo bitrate efetivo antes da escala.
+    const mult = /opus/i.test(sonda?.audioCodec || '') ? 1.4
+      : (sonda?.audioSampleRate || 0) <= 24000 && kbps <= 64 ? 1.6 : 1;
+    const efetivo = kbps * mult;
+    notaAudio = (efetivo < 48 ? 0 : efetivo < 64 ? 5 : efetivo < 96 ? 15 :
+      efetivo < 128 ? 35 : efetivo < 160 ? 60 : efetivo < 192 ? 80 :
+      efetivo < 256 ? 92 : 100) / 100;
+  }
+  // Nota de vídeo: bitrate efetivo por megapixel; HEVC rende como
+  // H.264 a ~0,6x do bitrate, então normaliza dividindo por 0,6.
+  let notaVideo = 0.5;
+  if (sonda?.videoBitrateKbps && px > 0) {
+    const hevc = /hvc|hev/i.test(sonda.videoCodec || '');
+    const efetivo = sonda.videoBitrateKbps / (hevc ? 0.6 : 1);
+    notaVideo = clamp01(((efetivo / (px / 1e6)) - 200) / 800);
+  }
+  // Consenso Claude+Gemini+ChatGPT: resolução em log2 (dominante, mas
+  // com retorno decrescente) + áudio/vídeo ponderados + limiar duro:
+  // áudio <64 kbps perde de propósito pra um vídeo menor com som bom,
+  // 64-80 ainda é penalizado, satura em ~128 kbps.
+  const baseResolucao = px > 0 ? Math.log2(px / 518400) : sonda ? -0.5 : -1;
+  let score = baseResolucao + 0.8 * notaAudio + 0.3 * notaVideo;
+  if (kbps && kbps < 64) score -= 1.2;
+  else if (kbps && kbps < 80) score -= 0.45;
+  return score;
+}
+
+export function sortQualitiesDescending(qualities: MediaQuality[]): MediaQuality[] {
+  const getScore = (q: MediaQuality) => {
+    const raw = `${q.quality} ${q.label}`.toLowerCase();
+    const numMatch = raw.match(/(\d{3,4})p?/);
+    if (numMatch) return parseInt(numMatch[1], 10);
+    if (raw.includes('4k') || raw.includes('2160')) return 2160;
+    if (raw.includes('2k') || raw.includes('1440')) return 1440;
+    if (raw.includes('1080')) return 1080;
+    if (raw.includes('720')) return 720;
+    if (raw.includes('480')) return 480;
+    if (raw.includes('360')) return 360;
+    if (raw.includes('240')) return 240;
+    if (raw.includes('hd') || raw.includes('best') || raw.includes('max')) return 1000;
+    return 100;
+  };
+  return [...qualities].sort((a, b) => getScore(b) - getScore(a));
+}
+
+export interface ExtractedMedia {
+  id: string;
+  title: string;
+  author: string;
+  duration: number; // in seconds
+  thumbnail: string;
+  platform: string;
+  platformLabel: string;
+  directVideoUrl: string;
+  audioUrl?: string;
+  // Post só de foto (ex.: Instagram): mediaType 'image' + imageUrl,
+  // directVideoUrl fica vazio — a UI mostra a foto e oferece construir
+  // um vídeo dela no navegador, em vez de fingir que é vídeo.
+  mediaType?: 'video' | 'image';
+  imageUrl?: string;
+  images?: string[];
+  qualities: MediaQuality[];
+  views?: string;
+  description?: string;
+  youtubeId?: string;
+  embedUrl?: string;
+  botChallenge?: boolean;
+  sourceUrl: string;
+  isPhotoMode?: boolean;
+  photoCount?: number;
+  note?: string;
+  // Quality & Media Info Fields
+  height?: number;
+  width?: number;
+  fps?: number;
+  filesize?: number;
+  filesizeText?: string;
+  format?: string;
+  vcodec?: string;
+  acodec?: string;
+  hasAudio?: boolean;
+  audioBitrateKbps?: number;
+  audioMelhorBitrateKbps?: number;
+  precisaMuxAudio?: boolean;
+  availableResolutions?: string[];
+}
+
+// Cobalt instances list
+const COBALT_INSTANCES = [
+  'https://co.otomir23.me/',
+  'https://cobalt-api.kwiatekm.tokyo/',
+  'https://api.cobalt.zip/',
+  'https://cobalt.api.scip.io/',
+  'https://cobaltapi.cjs.nz/'
+];
+
+export function detectPlatform(rawUrl: string): { key: string; label: string } {
+  try {
+    const url = new URL(rawUrl);
+    const host = url.hostname.toLowerCase();
+    
+    if (host.includes('pornhub.com')) return { key: 'pornhub', label: 'Pornhub' };
+    if (host.includes('xvideos.com')) return { key: 'xvideos', label: 'XVideos' };
+    if (host.includes('redtube.com')) return { key: 'redtube', label: 'Redtube' };
+    if (host.includes('spankbang.com')) return { key: 'spankbang', label: 'SpankBang' };
+    if (host.includes('youporn.com')) return { key: 'youporn', label: 'YouPorn' };
+    if (host.includes('tiktok.com') || host.includes('douyin.com')) return { key: 'tiktok', label: 'TikTok' };
+    if (host.includes('youtube.com') || host.includes('youtu.be')) return { key: 'youtube', label: 'YouTube' };
+    if (host.includes('twitter.com') || host.includes('x.com')) return { key: 'twitter', label: 'X (Twitter)' };
+    if (host.includes('instagram.com')) return { key: 'instagram', label: 'Instagram' };
+    if (host.includes('reddit.com') || host.includes('redd.it')) return { key: 'reddit', label: 'Reddit' };
+    if (host.includes('facebook.com') || host.includes('fb.watch')) return { key: 'facebook', label: 'Facebook' };
+    if (host.includes('pinterest.com') || host.includes('pin.it')) return { key: 'pinterest', label: 'Pinterest' };
+    if (host.includes('twitch.tv')) return { key: 'twitch', label: 'Twitch' };
+    if (host.includes('vimeo.com')) return { key: 'vimeo', label: 'Vimeo' };
+    if (host.includes('soundcloud.com')) return { key: 'soundcloud', label: 'SoundCloud' };
+    if (/\.(mp4|webm|mkv|mov|mp3|m4a|wav)(\?|$)/i.test(url.pathname)) return { key: 'direct', label: 'Direct Media' };
+    
+    return { key: 'web', label: 'Web Video' };
+  } catch {
+    return { key: 'unknown', label: 'Desconhecido' };
+  }
+}
+
+// 1. TikTok via TikWM API (Fast watermark-free MP4 + Photo Mode synthesis to single MP4)
+// NOTE: TikWM's own processing takes ~8-10s per video (measured Dec 2026:
+// processed_time ~7.9s, total ~8-9.5s), so the timeout must stay well above
+// that. The old 8s timeout aborted almost every request, which made ALL
+// TikTok downloads fail with 422 (Cobalt instances time out for TikTok;
+// yt-dlp falls back to the standalone binary in /tmp — see resolveYtDlpPath).
+export async function tryTikTokTikWM(url: string): Promise<ExtractedMedia | null> {
+  try {
+    // hd=1: sem isso o TikWM nem devolve hdplay e o download sai na
+    // qualidade menor (play). Com hd=1 vem a maior versão com áudio.
+    // Retry com backoff: tikwm sem chave limita ~1 req/s e responde
+    // HTTP 200 com code -1. Antes isso caía pra Cobalt (6s) + yt-dlp
+    // (25s) — retry aqui é muito mais rápido que o fallback.
+    let json: any = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 1200));
+      const res = await fetch(`https://www.tikwm.com/api/?url=${encodeURIComponent(url)}&hd=1`, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+        },
+        signal: AbortSignal.timeout(20000)
+      }).catch(() => null);
+      if (!res || !res.ok) continue;
+      json = await res.json().catch(() => null);
+      if (json?.code === 0) break;
+      if (json?.code !== -1) break; // erro definitivo, sem retry
+    }
+    if (json?.code === 0 && json?.data) {
+      const d = json.data;
+      const isPhotoMode = Array.isArray(d.images) && d.images.length > 0;
+
+      // Handle TikTok Photo Mode (carrossel de fotos com música) -> single MP4 video!
+      if (isPhotoMode) {
+        const photoCount = d.images.length;
+        const postId = String(d.id || Date.now());
+        const audioTrack = d.music || d.music_info?.play || undefined;
+        const duration = d.duration || Math.max(photoCount * 3, 6);
+        const slideshowVideoUrl = `/api/slideshow/${postId}.mp4`;
+
+        registerTikTokSlideshow(postId, {
+          id: postId,
+          title: d.title || `TikTok Carrossel (${photoCount} fotos)`,
+          images: d.images,
+          audioUrl: audioTrack,
+          author: d.author?.nickname || d.author?.unique_id || 'TikTok Creator',
+          cover: d.cover || d.images[0],
+          sourceUrl: url
+        });
+
+        const qualities: MediaQuality[] = [
+          {
+            quality: '1080p',
+            label: `Vídeo MP4 HD (${photoCount} fotos + música original)`,
+            url: slideshowVideoUrl
+          }
+        ];
+
+        return {
+          id: postId,
+          title: d.title || `TikTok Photo Mode (${photoCount} Fotos)`,
+          author: d.author?.nickname || d.author?.unique_id || 'TikTok Creator',
+          duration,
+          thumbnail: d.cover || d.images[0] || '',
+          platform: 'tiktok',
+          platformLabel: 'TikTok (Photo Mode)',
+          directVideoUrl: slideshowVideoUrl,
+          audioUrl: audioTrack,
+          // Foto(s) do post + música, pra UI abrir a foto no site e
+          // oferecer baixar só a foto ou construir vídeo com duração
+          // escolhida (mesma função do Instagram).
+          imageUrl: d.images[0],
+          images: d.images,
+          qualities,
+          views: d.play_count ? `${Number(d.play_count).toLocaleString()} views` : undefined,
+          sourceUrl: url,
+          isPhotoMode: true,
+          photoCount,
+          note: `Publicação com ${photoCount} fotografias convertida automaticamente em um único vídeo MP4 de alta definição com áudio sincronizado.`
+        };
+      }
+
+      // Qualidade de verdade é par vídeo+áudio. Medido em 15/dez/2026:
+      // hdplay vinha HEVC 1080x1920 com AAC 50 kbps, play/wmplay H.264
+      // 576x1024 com AAC 32 kbps, e a faixa music separada MP3 128 kbps.
+      // Ou seja: trocar hdplay por play piora os dois; o ganho real é
+      // montar o melhor vídeo com a melhor faixa de áudio (mux no clique
+      // de baixar, no navegador). Aqui sondamos os candidatos e a música
+      // pra decidir com número, não com nome de campo.
+      const candidatosBrutos = [
+        { nome: 'hdplay', url: d.hdplay, bytes: Number(d.hd_size || 0) },
+        { nome: 'play', url: d.play, bytes: Number(d.size || 0) },
+        { nome: 'wmplay', url: d.wmplay, bytes: Number(d.wm_size || 0) }
+      ].filter((c) => c.url);
+      if (candidatosBrutos.length === 0) return null;
+      const sondados = await Promise.all(candidatosBrutos.map(async (c) => ({
+        ...c,
+        sonda: await sondarMp4(c.url).catch(() => null)
+      })));
+      // HD falso: mesmo tamanho/resolução do play não é HD.
+      const playSondado = sondados.find((c) => c.nome === 'play');
+      const validos = sondados.filter((c) => {
+        if (c.nome !== 'hdplay') return true;
+        if (c.bytes > 0 && playSondado?.bytes && c.bytes <= playSondado.bytes) return false;
+        const areaHd = (c.sonda?.width || 0) * (c.sonda?.height || 0);
+        const areaPlay = (playSondado?.sonda?.width || 0) * (playSondado?.sonda?.height || 0);
+        return !(areaHd > 0 && areaPlay > 0 && areaHd <= areaPlay);
+      });
+      // Bitrate da faixa separada: tamanho/duração via HEAD (sem baixar).
+      const audioSeparado = d.music || d.music_info?.play || undefined;
+      let audioMelhorBitrateKbps: number | undefined;
+      if (audioSeparado && d.duration > 0) {
+        const bytesAudio = await fetch(audioSeparado, {
+          method: 'HEAD',
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', Referer: 'https://www.tiktok.com/' },
+          signal: AbortSignal.timeout(3000)
+        }).then((h) => Number(h.headers.get('content-length') || 0)).catch(() => 0)
+          || await fetch(audioSeparado, {
+            headers: { Range: 'bytes=0-0', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', Referer: 'https://www.tiktok.com/' },
+            signal: AbortSignal.timeout(3000)
+          }).then((h) => Number(h.headers.get('content-range')?.split('/')[1] || h.headers.get('content-length') || 0)).catch(() => 0);
+        const duracaoFaixa = Math.max(d.duration, d.music_info?.duration || 0);
+        if (bytesAudio > 0) audioMelhorBitrateKbps = Math.round((bytesAudio * 8) / duracaoFaixa / 1000);
+        if (!audioMelhorBitrateKbps) {
+          // CDN da música às vezes não manda Content-Length; a URL traz
+          // bt=<kbps aproximado> (medido: bt=125 numa faixa de 128 kbps).
+          const bt = Number(new URL(audioSeparado).searchParams.get('bt') || 0);
+          if (bt >= 32 && bt <= 320) audioMelhorBitrateKbps = bt;
+        }
+      }
+      // Pontua pelo áudio EFETIVO: se a faixa separada é boa, o mux
+      // entrega esse áudio, então o HD não é punido pelo AAC embutido.
+      const audioEfetivo = (c: typeof validos[number]) =>
+        audioMelhorBitrateKbps && audioMelhorBitrateKbps >= 96
+          ? Math.max(c.sonda?.audioBitrateKbps || 0, audioMelhorBitrateKbps)
+          : c.sonda?.audioBitrateKbps;
+      const pontos = (c: typeof validos[number]) =>
+        pontuarCandidato(c.sonda ? { ...c.sonda, audioBitrateKbps: audioEfetivo(c) } : null, c.bytes)
+        + (!c.sonda && c.bytes > 0 ? Math.min(0.6, c.bytes / 20000000) : 0)
+        - (c.nome === 'wmplay' ? 0.8 : 0);
+      const semVeto = validos.some((c) => (audioEfetivo(c) || 0) >= 64)
+        ? validos.filter((c) => (audioEfetivo(c) || 0) >= 64 || !c.sonda?.audioBitrateKbps)
+        : validos;
+      const ordenados = [...semVeto].sort((a, b) => pontos(b) - pontos(a));
+      const escolhido = ordenados[0];
+      const directVideo = escolhido.url;
+
+      const audioEmbutidoKbps = escolhido.sonda?.audioBitrateKbps;
+      // Só remonta se o ganho for claro: faixa separada boa e embutido ruim.
+      const duracaoFaixaSeparada = d.music_info?.duration || 0;
+      const precisaMuxAudio = Boolean(
+        audioSeparado && audioMelhorBitrateKbps && audioMelhorBitrateKbps >= 96 &&
+        (!audioEmbutidoKbps || audioMelhorBitrateKbps >= audioEmbutidoKbps * 1.4) &&
+        // Só muxa o mesmo corte: faixa mais curta que o vídeo além de
+        // 1,5s é outra edição e dessincronizaria. Faixa mais longa é o
+        // começo da música e é cortada na duração do vídeo no remux.
+        !(duracaoFaixaSeparada > 0 && duracaoFaixaSeparada < d.duration - 1.5)
+      );
+
+      const rotulos: Record<string, { quality: string; label: string }> = {
+        hdplay: { quality: '1080p', label: 'HD 1080p (Sem marca)' },
+        play: { quality: '720p', label: 'SD 720p (Sem marca)' },
+        wmplay: { quality: 'watermark', label: 'Original com marca' }
+      };
+      const qualities: MediaQuality[] = ordenados.map((c) => ({
+        ...rotulos[c.nome],
+        quality: c.sonda?.height ? `${c.sonda.height}p` : rotulos[c.nome].quality,
+        url: c.url,
+        audioBitrateKbps: c.sonda?.audioBitrateKbps
+      }));
+
+      return {
+        id: d.id || Date.now().toString(),
+        title: d.title || 'TikTok Video',
+        author: d.author?.nickname || d.author?.unique_id || 'TikTok Creator',
+        duration: d.duration || 0,
+        thumbnail: d.cover || d.origin_cover || '',
+        platform: 'tiktok',
+        platformLabel: 'TikTok',
+        directVideoUrl: directVideo,
+        audioUrl: audioSeparado,
+        qualities: qualities.length > 0 ? qualities : [{ quality: 'hd', label: 'MP4 HD', url: directVideo }],
+        views: d.play_count ? `${Number(d.play_count).toLocaleString()} views` : undefined,
+        width: escolhido.sonda?.width,
+        height: escolhido.sonda?.height,
+        vcodec: escolhido.sonda?.videoCodec,
+        hasAudio: escolhido.sonda ? escolhido.sonda.temAudio : true,
+        audioBitrateKbps: audioEmbutidoKbps,
+        audioMelhorBitrateKbps,
+        precisaMuxAudio,
+        sourceUrl: url
+      };
+    }
+  } catch (err: any) {
+    console.warn('[pornhub3.0] TikWM extractor warning:', err?.message || err);
+  }
+  return null;
+}
+
+// 2. Twitter / X via FXTwitter & VxTwitter API
+export async function tryTwitterFX(url: string): Promise<ExtractedMedia | null> {
+  try {
+    const match = url.match(/(?:twitter|x)\.com\/([^/]+)\/status\/(\d+)/i);
+    if (!match) return null;
+    const username = match[1];
+    const tweetId = match[2];
+
+    const endpoints = [
+      `https://api.fxtwitter.com/${username}/status/${tweetId}`,
+      `https://api.fxtwitter.com/status/${tweetId}`,
+      `https://api.vxtwitter.com/Twitter/status/${tweetId}`
+    ];
+
+    for (const ep of endpoints) {
+      try {
+        const res = await fetch(ep, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+          },
+          signal: AbortSignal.timeout(5000)
+        });
+        if (!res.ok) continue;
+        const json = (await res.json()) as any;
+        const tweet = json?.tweet || json;
+
+        // Extract videos
+        const videoList = tweet?.media?.videos || (tweet?.media_extended && tweet.media_extended.filter((m: any) => m.type === 'video'));
+        if (Array.isArray(videoList) && videoList.length > 0) {
+          const vid = videoList[0];
+          const directUrl = vid.url;
+          const qualities: MediaQuality[] = [];
+
+          if (vid.variants && Array.isArray(vid.variants)) {
+            for (const variant of vid.variants) {
+              if (variant.content_type === 'video/mp4' && variant.url) {
+                const bitrateMatch = variant.url.match(/\/vid\/(\d+x\d+)\//);
+                const label = bitrateMatch ? bitrateMatch[1] : (variant.bitrate ? `${Math.round(variant.bitrate / 1000)}k` : 'MP4');
+                qualities.push({
+                  quality: label,
+                  label: `MP4 (${label})`,
+                  url: variant.url
+                });
+              }
+            }
+          }
+
+          return {
+            id: tweetId,
+            title: tweet.text || 'X / Twitter Video',
+            author: tweet.author?.name ? `@${tweet.author.screen_name} (${tweet.author.name})` : (username ? `@${username}` : 'Twitter User'),
+            duration: vid.duration ? Math.round(vid.duration / 1000) : 0,
+            thumbnail: vid.thumbnail_url || tweet.media?.photos?.[0]?.url || '',
+            platform: 'twitter',
+            platformLabel: 'X (Twitter)',
+            directVideoUrl: directUrl,
+            qualities: qualities.length > 0 ? sortQualitiesDescending(qualities) : [{ quality: 'hd', label: 'MP4 HD', url: directUrl }],
+            views: tweet.views ? `${Number(tweet.views).toLocaleString()} views` : undefined,
+            sourceUrl: url
+          };
+        }
+      } catch {
+        continue;
+      }
+    }
+  } catch {}
+  return null;
+}
+
+// 2.1 Dedicated Instagram Extractor (Fast parallel probes + Ultra-IGDL + Snapsave + Cobalt + embed fallback)
+export async function tryInstagram(url: string): Promise<ExtractedMedia | null> {
+  const match = url.match(/instagram\.com\/(?:p|reel|reels|tv)\/([^/?#&]+)/i);
+  const shortcode = match ? match[1] : '';
+
+  // Post só de foto: as probes que enxergam a imagem guardam a candidata
+  // aqui. Se nenhuma probe achar vídeo de verdade, devolvemos a foto como
+  // foto (mediaType 'image') em vez de cair no embed ou fingir MP4.
+  // audioUrl só é preenchido se alguma probe entregar a música da
+  // publicação — hoje nenhuma entrega (testado dez/2026), então a UI
+  // avisa com honestidade quando vier vazio.
+  let photoCandidate: { imageUrl: string; title?: string; author?: string; audioUrl?: string } | null = null;
+  const pickAudio = (list: any[]): string | undefined =>
+    list.find((m: any) => m?.url && (m.type === 'audio' || m.type === 'music' || /\.(mp3|m4a|aac|ogg)(\?|$)/i.test(m.url)))?.url;
+  const photoResult = (): ExtractedMedia => ({
+    id: shortcode || Date.now().toString(),
+    title: photoCandidate?.title || 'Instagram Foto',
+    author: photoCandidate?.author || 'Instagram Creator',
+    duration: 0,
+    thumbnail: photoCandidate?.imageUrl || '',
+    platform: 'instagram',
+    platformLabel: 'Instagram',
+    directVideoUrl: '',
+    mediaType: 'image',
+    imageUrl: photoCandidate?.imageUrl || '',
+    audioUrl: photoCandidate?.audioUrl,
+    qualities: [],
+    sourceUrl: url,
+    note: photoCandidate?.audioUrl
+      ? 'Publicação de foto com música: baixe só a foto ou construa um vídeo dela com a música da publicação, no tempo que você escolher.'
+      : 'Publicação de foto: baixe só a foto ou construa um vídeo dela no tempo que você escolher. A música da publicação não veio junto (o Instagram não entrega o áudio da foto sem login), então o vídeo é montado sem som.'
+  });
+
+  // Probes 1-3 em PARALELO (antes sequenciais: ultra 10s + snapsave 12s
+  // + cobalt 6s somavam no pior caso). Primeiro vídeo válido vence;
+  // foto só é devolvida depois que as três responderem sem vídeo.
+  // 1. Probe ultra-igdl (sessão via env se configurada)
+  const probeUltra = async (): Promise<ExtractedMedia | null> => { try {
+    const ultra = await import('ultra-igdl');
+    const client = new (ultra.ultraigdl || (ultra as any).default || ultra)({
+      sessionId: process.env.INSTAGRAM_SESSION_ID || undefined,
+      cookies: process.env.INSTAGRAM_COOKIES || undefined
+    });
+    const result = (await Promise.race([
+      client.download(url),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 10000))
+    ])) as any;
+    if (result && Array.isArray(result.media) && result.media.length > 0) {
+      const audioUrl = pickAudio(result.media) || result.audio?.url || result.music?.url || undefined;
+      const topMedia = result.media.find((m: any) => m.type === 'video' && m.url && !m.url.includes('/thumb'));
+      if (topMedia && topMedia.url) {
+        return {
+          id: shortcode || Date.now().toString(),
+          title: result.caption || 'Instagram Reel',
+          author: result.owner?.username ? `@${result.owner.username}` : 'Instagram Creator',
+          duration: 0,
+          thumbnail: topMedia.thumbnail || result.thumbnail || '',
+          platform: 'instagram',
+          platformLabel: 'Instagram',
+          directVideoUrl: topMedia.url,
+          mediaType: 'video',
+          audioUrl,
+          qualities: [{ quality: '1080p', label: 'Instagram HD (MP4)', url: topMedia.url }],
+          sourceUrl: url
+        };
+      }
+      const image = result.media.find((m: any) => m.type === 'image' && m.url);
+      if (image?.url) {
+        photoCandidate = {
+          imageUrl: image.url,
+          title: result.caption || undefined,
+          author: result.owner?.username ? `@${result.owner.username}` : undefined,
+          audioUrl
+        };
+      }
+    }
+  } catch {}
+  return null;
+  };
+
+  // 2. Probe snapsave-media-downloader
+  const probeSnap = async (): Promise<ExtractedMedia | null> => { try {
+    const snap = await import('snapsave-media-downloader');
+    const snapsaveFn = snap.snapsave || (snap as any).default;
+    if (typeof snapsaveFn === 'function') {
+      const snapRes = (await Promise.race([
+        snapsaveFn(url, { retry: 1, retryDelay: 500 }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 12000))
+      ])) as any;
+      if (snapRes && snapRes.success && snapRes.data?.media && Array.isArray(snapRes.data.media)) {
+        const audioUrl = pickAudio(snapRes.data.media) || snapRes.data.audio?.url || snapRes.data.music?.url || undefined;
+        const video = snapRes.data.media.find((m: any) => m.type === 'video' && m.url && !m.url.includes('/thumb'));
+        if (video && video.url) {
+          return {
+            id: shortcode || Date.now().toString(),
+            title: snapRes.data.description || 'Instagram Vídeo',
+            author: 'Instagram Creator',
+            duration: 0,
+            thumbnail: video.thumbnail || snapRes.data.preview || '',
+            platform: 'instagram',
+            platformLabel: 'Instagram',
+            directVideoUrl: video.url,
+            mediaType: 'video',
+            audioUrl,
+            qualities: [{ quality: '1080p', label: 'Instagram HD (MP4)', url: video.url }],
+            sourceUrl: url
+          };
+        }
+        // Sem vídeo e com imagem: é post de foto. A URL /thumb do snapsave
+        // é a própria foto (JPEG), não miniatura de vídeo.
+        const image = snapRes.data.media.find((m: any) => m.type === 'image' && m.url);
+        if (image?.url && !photoCandidate) {
+          photoCandidate = {
+            imageUrl: image.url,
+            title: snapRes.data.description || undefined,
+            audioUrl
+          };
+        } else if (photoCandidate && audioUrl && !photoCandidate.audioUrl) {
+          photoCandidate.audioUrl = audioUrl;
+        }
+      }
+    }
+  } catch {}
+  return null;
+  };
+
+  // 3. Probe Cobalt
+  const probeCobalt = async (): Promise<ExtractedMedia | null> => {
+    const cobalt = await tryCobalt(url).catch(() => null);
+    return cobalt && cobalt.directVideoUrl ? cobalt : null;
+  };
+
+  {
+    type Marcada = Promise<{ self: Marcada; r: ExtractedMedia | null }>;
+    const marcar = (p: Promise<ExtractedMedia | null>): Marcada => {
+      const m: Marcada = p.then((r) => ({ self: m, r }));
+      return m;
+    };
+    const pendentes = new Set([marcar(probeUltra()), marcar(probeSnap()), marcar(probeCobalt())]);
+    // Não é mais "primeiro que responder vence": sonda o áudio de cada
+    // candidato e só sai cedo se já vier bom (>=96 kbps). Senão espera
+    // as outras probes e escolhe o melhor par vídeo+áudio.
+    let melhor: { r: ExtractedMedia; pontos: number } | null = null;
+    while (pendentes.size > 0) {
+      const { self, r } = await Promise.race(pendentes);
+      pendentes.delete(self);
+      if (r && r.directVideoUrl) {
+        const sonda = await sondarMp4(r.directVideoUrl).catch(() => null);
+        if (sonda) {
+          r.width = sonda.width; r.height = sonda.height;
+          r.audioBitrateKbps = sonda.audioBitrateKbps;
+          r.hasAudio = sonda.temAudio;
+        }
+        if ((r.audioBitrateKbps || 0) >= 96) return r;
+        const pontos = pontuarCandidato(sonda, r.filesize || 0);
+        if (!melhor || pontos > melhor.pontos) melhor = { r, pontos };
+      }
+    }
+    if (melhor) return melhor.r;
+  }
+
+  // Achou foto e nenhuma probe achou vídeo: é post de foto. Devolve a
+  // foto agora — as probes seguintes (btch/url-direct) não distinguem
+  // tipo e já entregaram o JPEG da foto disfarçado de MP4.
+  if (photoCandidate) return photoResult();
+
+  // 4. Probe btch-downloader with safe timeout
+  try {
+    const { igdl } = await import('btch-downloader');
+    const igPromise = igdl(url);
+    const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 6000));
+    const res = (await Promise.race([igPromise, timeoutPromise])) as any;
+
+    if (res && res.status && Array.isArray(res.result) && res.result.length > 0) {
+      const seenUrls = new Set<string>();
+      const validMedia = res.result.filter((r: any) => {
+        if (!r.url || !(r.url.startsWith('http://') || r.url.startsWith('https://'))) return false;
+        if (/\.mp3(\?|$)/i.test(r.url)) return false;
+        if (seenUrls.has(r.url)) return false;
+        seenUrls.add(r.url);
+        return true;
+      });
+      if (validMedia.length > 0) {
+        // Maior arquivo = maior qualidade (todas com áudio no btch).
+        // Ordena por tamanho real via HEAD pra baixar a melhor, não a primeira.
+        // Sondagem paralela com concorrência 3 (não martelar o CDN)
+        const candidatos = validMedia.slice(0, 6);
+        const sized: { m: any; bytes: number; audioScore: number; sonda: SondaMp4 | null }[] = [];
+        for (let i = 0; i < candidatos.length; i += 3) {
+          const lote = await Promise.all(candidatos.slice(i, i + 3).map(async (m: any) => {
+            const [bytes, sonda] = await Promise.all([
+              fetch(m.url, { method: 'HEAD', signal: AbortSignal.timeout(2500) })
+                .then((h) => Number(h.headers.get('content-length') || 0)).catch(() => 0),
+              sondarMp4(m.url)
+            ]);
+            const audioScore = pontuarCandidato(sonda, bytes);
+            return { m, bytes, audioScore, sonda };
+          }));
+          sized.push(...lote);
+        }
+        const semVeto = sized.some((x) => (x.sonda?.audioBitrateKbps || 0) >= 64)
+          ? sized.filter((x) => (x.sonda?.audioBitrateKbps || 0) >= 64 || !x.sonda?.audioBitrateKbps)
+          : sized;
+        semVeto.sort((a, b) => (b.audioScore - a.audioScore) || (b.bytes - a.bytes));
+        sized.length = 0; sized.push(...semVeto);
+        const ordered = sized.map((s) => s.m);
+        const top = ordered[0];
+        const qualities: MediaQuality[] = sized.map((s, idx) => ({
+          quality: s.sonda?.height ? `${s.sonda.height}p` : `item_${idx + 1}`,
+          label: `Mídia ${idx + 1} (Alta Definição)`,
+          url: s.m.url,
+          audioBitrateKbps: s.sonda?.audioBitrateKbps
+        }));
+
+        return {
+          id: shortcode || Date.now().toString(),
+          title: 'Instagram Vídeo',
+          author: 'Instagram Creator',
+          duration: 0,
+          thumbnail: top.thumbnail || '',
+          platform: 'instagram',
+          platformLabel: 'Instagram',
+          directVideoUrl: top.url,
+          mediaType: 'video',
+          audioUrl: pickAudio(validMedia),
+          width: sized[0]?.sonda?.width,
+          height: sized[0]?.sonda?.height,
+          audioBitrateKbps: sized[0]?.sonda?.audioBitrateKbps,
+          qualities,
+          sourceUrl: url
+        };
+      }
+    }
+  } catch {}
+
+  // 5. Probe instagram-url-direct (já era dependência, mas não era usado)
+  try {
+    const mod = await import('instagram-url-direct');
+    const fn = (mod as any).instagramGetUrl || (mod as any).default;
+    if (typeof fn === 'function') {
+      const res = await Promise.race([
+        fn(url),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 8000))
+      ]) as any;
+      const list = res?.url_list || res?.media_details?.map((m: any) => m.url).filter(Boolean) || [];
+      const videoUrl = list.find((u: string) => /\.mp4(\?|$)/i.test(u));
+      const audioUrl = list.find((u: string) => /\.(mp3|m4a|aac|ogg)(\?|$)/i.test(u));
+      if (videoUrl) {
+        return {
+          id: shortcode || Date.now().toString(),
+          title: 'Instagram Vídeo',
+          author: 'Instagram Creator',
+          duration: 0,
+          thumbnail: `https://instagram.com/p/${shortcode}/media/?size=l`,
+          platform: 'instagram',
+          platformLabel: 'Instagram',
+          directVideoUrl: videoUrl,
+          mediaType: 'video',
+          audioUrl,
+          qualities: [{ quality: '1080p', label: 'Instagram HD (MP4)', url: videoUrl }],
+          sourceUrl: url
+        };
+      }
+      const imageUrl = list.find((u: string) => /\.(jpe?g|png|webp)(\?|$)/i.test(u));
+      if (imageUrl && !photoCandidate) {
+        photoCandidate = { imageUrl, audioUrl };
+      }
+    }
+  } catch {}
+
+  // 6. Scrape da página embed procurando video_url/og:video no HTML
+  // (hoje o Instagram serve página de login sem a URL, mas o probe fica
+  // pronto se ele voltar a expor; custo: 1 fetch com timeout curto)
+  if (shortcode) {
+    try {
+      const res = await fetch(`https://www.instagram.com/reel/${shortcode}/embed/captioned/`, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+          'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8'
+        },
+        signal: AbortSignal.timeout(6000)
+      });
+      if (res.ok) {
+        const html = await res.text();
+        const raw = html.match(/"video_url":"([^"]+)"/)?.[1]
+          || html.match(/property="og:video" content="([^"]+)"/)?.[1];
+        if (raw) {
+          const videoUrl = raw.replace(/\\u0026/g, '&').replace(/\\\//g, '/').replace(/&amp;/g, '&');
+          return {
+            id: shortcode,
+            title: 'Instagram Vídeo / Reel',
+            author: 'Instagram Creator',
+            duration: 0,
+            thumbnail: `https://instagram.com/p/${shortcode}/media/?size=l`,
+            platform: 'instagram',
+            platformLabel: 'Instagram',
+            directVideoUrl: videoUrl,
+            qualities: [{ quality: '1080p', label: 'Instagram HD (MP4)', url: videoUrl }],
+            sourceUrl: url
+          };
+        }
+      }
+    } catch {}
+  }
+
+  // 7. yt-dlp (mesma infraestrutura do YouTube; sem cookies ele também
+  // recebe "empty media response" do Instagram hoje, mas funciona se o
+  // IP/sessão permitir e cobre posts que as libs não pegam)
+  try {
+    const bin = await resolveYtDlpPath();
+    if (bin) {
+      const { stdout } = await execFileAsync(bin, ['--no-warnings', '-g', '-f', 'best[ext=mp4]/best', url], { timeout: 15000 });
+      const videoUrl = stdout.split('\n').map((l) => l.trim()).find((l) => l.startsWith('http'));
+      if (videoUrl) {
+        return {
+          id: shortcode || Date.now().toString(),
+          title: 'Instagram Vídeo',
+          author: 'Instagram Creator',
+          duration: 0,
+          thumbnail: `https://instagram.com/p/${shortcode}/media/?size=l`,
+          platform: 'instagram',
+          platformLabel: 'Instagram',
+          directVideoUrl: videoUrl,
+          qualities: [{ quality: '1080p', label: 'Instagram HD (MP4)', url: videoUrl }],
+          sourceUrl: url
+        };
+      }
+    }
+  } catch {}
+
+  // Foto encontrada em alguma probe e nenhum vídeo: devolve a foto.
+  if (photoCandidate) return photoResult();
+
+  // 8. Embed player with resilient playback and direct app link
+  if (shortcode) {
+    const embedUrl = `https://www.instagram.com/reel/${shortcode}/embed/captioned/`;
+    return {
+      id: shortcode,
+      title: 'Instagram Vídeo / Reel',
+      author: 'Instagram Creator',
+      duration: 0,
+      thumbnail: `https://instagram.com/p/${shortcode}/media/?size=l`,
+      platform: 'instagram',
+      platformLabel: 'Instagram',
+      directVideoUrl: '',
+      embedUrl,
+      botChallenge: true,
+      qualities: [],
+      sourceUrl: url,
+      note: 'O Instagram restringe o download direto desta publicação pública sem login. Você pode assistir com qualidade total pelo player integrado ou abrir na plataforma.'
+    };
+  }
+
+  return null;
+}
+
+// 2.2 Dedicated Reddit Extractor
+export async function tryReddit(url: string): Promise<ExtractedMedia | null> {
+  try {
+    const cleanUrl = url.split('?')[0].replace(/\/+$/, '');
+    const jsonUrl = `${cleanUrl}.json`;
+    const res = await fetch(jsonUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+      },
+      signal: AbortSignal.timeout(6000)
+    });
+    if (res.ok) {
+      const data = (await res.json()) as any;
+      const post = data?.[0]?.data?.children?.[0]?.data;
+      if (post) {
+        const title = post.title || 'Reddit Video';
+        const author = post.author ? `u/${post.author}` : 'Reddit User';
+        const thumbnail = post.thumbnail && post.thumbnail.startsWith('http') ? post.thumbnail : '';
+        const media = post.secure_media || post.media;
+        const redditVideo = media?.reddit_video;
+        if (redditVideo?.fallback_url) {
+          const videoUrl = redditVideo.fallback_url;
+          const height = redditVideo.height || 720;
+          return {
+            id: post.id || Date.now().toString(),
+            title,
+            author,
+            duration: redditVideo.duration || 0,
+            thumbnail,
+            platform: 'reddit',
+            platformLabel: 'Reddit',
+            directVideoUrl: videoUrl,
+            qualities: [
+              { quality: `${height}p`, label: `Reddit HD (${height}p)`, url: videoUrl }
+            ],
+            sourceUrl: url
+          };
+        }
+      }
+    }
+  } catch {}
+  return null;
+}
+
+// 2.3 Dedicated Vimeo Extractor
+export async function tryVimeo(url: string): Promise<ExtractedMedia | null> {
+  const match = url.match(/vimeo\.com\/(?:channels\/(?:\w+\/)?|groups\/[^\/]*\/videos\/|album\/(?:\d+\/)?video\/|video\/|)(\d+)/);
+  if (match) {
+    const vimeoId = match[1];
+    try {
+      const res = await fetch(`https://player.vimeo.com/video/${vimeoId}/config`, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+        },
+        signal: AbortSignal.timeout(6000)
+      });
+      if (res.ok) {
+        const data = (await res.json()) as any;
+        const videoInfo = data?.video;
+        const files = data?.request?.files?.progressive;
+        if (Array.isArray(files) && files.length > 0) {
+          const qualities = files.map((f: any) => ({
+            quality: f.quality || 'hd',
+            label: `Vimeo MP4 (${f.quality || 'HD'})`,
+            url: f.url
+          }));
+          const sorted = sortQualitiesDescending(qualities);
+          return {
+            id: vimeoId,
+            title: videoInfo?.title || 'Vimeo Video',
+            author: videoInfo?.owner?.name || 'Vimeo Creator',
+            duration: videoInfo?.duration || 0,
+            thumbnail: videoInfo?.thumbs?.['640'] || videoInfo?.thumbs?.['1280'] || '',
+            platform: 'vimeo',
+            platformLabel: 'Vimeo',
+            directVideoUrl: sorted[0].url,
+            qualities: sorted,
+            sourceUrl: url
+          };
+        }
+      }
+    } catch {}
+  }
+  return null;
+}
+
+
+// 3. Cobalt API (Covers YouTube, Instagram, Twitter, TikTok, Reddit, Pinterest, Twitch, Vimeo, SoundCloud)
+export async function tryCobalt(url: string, mode: 'auto' | 'audio' = 'auto'): Promise<ExtractedMedia | null> {
+  const instances = COBALT_INSTANCES;
+  
+  const queryInstance = async (base: string): Promise<ExtractedMedia> => {
+    const res = await fetch(base, {
+      method: 'POST',
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'User-Agent': 'pornhub3.0-downloader/3.0'
+      },
+      body: JSON.stringify({
+        url,
+        videoQuality: '1080',
+        downloadMode: mode === 'audio' ? 'audio' : 'auto',
+        audioFormat: 'mp3'
+      }),
+      signal: AbortSignal.timeout(4000)
+    });
+
+    if (!res.ok) throw new Error('not ok');
+    const data = (await res.json()) as any;
+    if (data && (data.status === 'tunnel' || data.status === 'redirect' || data.status === 'stream')) {
+      const streamUrl = data.url;
+      const platform = detectPlatform(url);
+      const title = data.filename?.replace(/\.[^.]+$/, '') || `${platform.label} Media`;
+
+      return {
+        id: Date.now().toString(),
+        title,
+        author: platform.label,
+        duration: 0,
+        thumbnail: '',
+        platform: platform.key,
+        platformLabel: platform.label,
+        directVideoUrl: streamUrl,
+        audioUrl: mode === 'audio' ? streamUrl : undefined,
+        qualities: [
+          { quality: 'max', label: mode === 'audio' ? 'Áudio MP3' : 'Melhor Qualidade (MP4)', url: streamUrl }
+        ],
+        sourceUrl: url
+      };
+    }
+    throw new Error('invalid response');
+  };
+
+  try {
+    return await Promise.any(instances.map((i) => queryInstance(i)));
+  } catch {
+    return null;
+  }
+}
+
+export function parseYouTubeId(url: string): string | null {
+  const match = url.match(/(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/|youtube\.com\/shorts\/)([^"&?\/\s]{11})/i);
+  return match ? match[1] : null;
+}
+
+// 4. Dedicated YouTube Extractor (Fast oEmbed + Piped progressive MP4s + Cobalt tunnels)
+// 4. Dedicated YouTube Extractor (Uses modern standalone yt-dlp with Node JS challenge solver)
+export async function tryYouTube(url: string, mode: 'auto' | 'audio' = 'auto'): Promise<ExtractedMedia | null> {
+  const videoId = parseYouTubeId(url);
+  if (!videoId) return null;
+
+  // 1. Primary: Run modern yt-dlp engine
+  try {
+    const ytdl = await tryYtDlp(url);
+    if (ytdl) {
+      return {
+        ...ytdl,
+        platform: 'youtube',
+        platformLabel: 'YouTube',
+        youtubeId: videoId,
+        embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}`
+      };
+    }
+  } catch (err) {
+    console.warn('YouTube yt-dlp attempt failed:', err);
+  }
+
+  // 2. Fallback: oEmbed metadata + Cobalt
+  let title = 'YouTube Video';
+  let author = 'YouTube Creator';
+  let thumbnail = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+
+  try {
+    const oembedRes = await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      signal: AbortSignal.timeout(4000)
+    });
+    if (oembedRes.ok) {
+      const data = (await oembedRes.json()) as any;
+      if (data.title) title = data.title;
+      if (data.author_name) author = data.author_name;
+      if (data.thumbnail_url) thumbnail = data.thumbnail_url;
+    }
+  } catch {}
+
+  const cobalt = await tryCobalt(url, mode);
+  if (cobalt && cobalt.directVideoUrl) {
+    return {
+      ...cobalt,
+      id: videoId,
+      title: cobalt.title && cobalt.title !== 'YouTube Media' ? cobalt.title : title,
+      author,
+      thumbnail,
+      platform: 'youtube',
+      platformLabel: 'YouTube',
+      youtubeId: videoId,
+      embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}`
+    };
+  }
+
+  // 3. Resilient Fallback: When datacenter bot-check is triggered, provide verified metadata & player
+  return {
+    id: videoId,
+    title,
+    author,
+    duration: 0,
+    thumbnail,
+    platform: 'youtube',
+    platformLabel: 'YouTube',
+    directVideoUrl: '',
+    youtubeId: videoId,
+    embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}`,
+    botChallenge: true,
+    qualities: [],
+    sourceUrl: url,
+    note: 'O YouTube solicitou verificação antibot nesta rede. Assista diretamente no player integrado sem restrições ou no YouTube.'
+  };
+}
+
+// 5. yt-dlp Extractor (High definition universal engine with JS challenge support)
+export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
+  let stdoutData = '';
+
+  // Resolve a runnable binary first (repo script, /tmp cache, or download).
+  // On Vercel this downloads the standalone ELF to /tmp on the first call.
+  let binaryPath = await resolveYtDlpPath();
+  if (!binaryPath) return null;
+
+  const runYtDlp = async (ytDlpBin: string, extraArgs: string[] = []): Promise<string> => {
+    const nodePath = process.execPath;
+    const args = [
+      '-j',
+      '--no-warnings',
+      '--no-playlist',
+      '--socket-timeout', '15',
+    ];
+    if (nodePath && fs.existsSync(nodePath)) {
+      args.push('--js-runtimes', `node:${nodePath}`);
+    }
+    if (fs.existsSync('/usr/bin/ffmpeg')) {
+      args.push('--ffmpeg-location', '/usr/bin/ffmpeg');
+    }
+    args.push(...extraArgs);
+    args.push(url);
+
+    const { stdout } = await execFileAsync(ytDlpBin, args, { timeout: 25000 });
+    return stdout || '';
+  };
+
+  const isYouTube = detectPlatform(url).key === 'youtube';
+  // Cookies + PO Token together, only for YouTube. Values are never logged.
+  const authArgs = isYouTube ? await buildYouTubeAuthArgs(url) : [];
+  if (isYouTube) {
+    console.log(
+      `[pornhub3.0] YouTube auth: cookies=${Boolean(resolveYouTubeCookiesPath())} po_token=${authArgs.some((a) => a.startsWith('youtube:po_token'))}`
+    );
+  }
+
+  try {
+    stdoutData = await runYtDlp(binaryPath, authArgs);
+  } catch (err: any) {
+    const errText = String(err?.stderr || err?.message || '');
+    // Bot-check on the first attempt: retry once with a different player
+    // client (keeping cookies, dropping the web-bound PO token). This is
+    // the combination that actually downloads from flagged IPs.
+    if (isYouTube && /sign in to confirm|not a bot/i.test(errText) && authArgs.length > 0) {
+      console.warn('[pornhub3.0] YouTube bot-check on web client, retrying with android_vr client + cookies');
+      try {
+        stdoutData = await runYtDlp(binaryPath, await buildYouTubeAuthArgsWithClient(url, 'android_vr'));
+      } catch {
+        // fall through to the standalone-binary retry below
+      }
+    }
+    if (!stdoutData) {
+      // The repo script can only fail here for environmental reasons (no
+      // Python on the box, ENOENT, ...). Retry once with the standalone ELF
+      // in /tmp; if that was already the binary in use, there is nothing
+      // left to try.
+      if (binaryPath !== YTDLP_PATH) return null;
+      cachedYtDlpPath = undefined;
+      ytDlpDownloadPromise = null;
+      const standalone = await resolveYtDlpPath();
+      if (!standalone || standalone === binaryPath) return null;
+      try {
+        stdoutData = await runYtDlp(standalone, authArgs);
+      } catch {
+        return null;
+      }
+    }
+  }
+
+  try {
+    if (!stdoutData || !stdoutData.trim()) return null;
+    const info = JSON.parse(stdoutData);
+    const platform = detectPlatform(url);
+
+    // Extract and rank formats
+    const rawQualities: MediaQuality[] = [];
+    let bestAudioUrl = '';
+    let bestAudioBitrate = 0;
+
+    if (Array.isArray(info.formats)) {
+      // Find audio streams
+      for (const f of info.formats) {
+        if (f.acodec && f.acodec !== 'none' && f.url && (f.protocol === 'https' || f.protocol === 'http')) {
+          const abr = f.abr || f.tbr || 0;
+          if (abr > bestAudioBitrate) {
+            bestAudioBitrate = abr;
+            bestAudioUrl = f.url;
+          }
+        }
+      }
+
+      // Collect video streams
+      const validVideoFormats = info.formats.filter((f: any) =>
+        f.url &&
+        (f.protocol === 'https' || f.protocol === 'http') &&
+        // Instagram: o MP4 progressivo (com áudio) não traz vcodec/height;
+        // os formatos dash-* são só vídeo (mudos) e ficam de fora.
+        (platform.key === 'instagram'
+          ? (f.ext === 'mp4' && !String(f.format_id || '').startsWith('dash-'))
+          : (f.vcodec && f.vcodec !== 'none')) &&
+        f.format_note !== 'storyboard' &&
+        f.protocol !== 'mhtml'
+      );
+
+      const seenHeights = new Set<number>();
+      const seenUrls = new Set<string>();
+
+      for (const f of validVideoFormats) {
+        if (seenUrls.has(f.url)) continue; // Instagram repete o mesmo MP4
+        seenUrls.add(f.url);
+        const height = f.height || (f.resolution ? parseInt(f.resolution.split('x')[1], 10) : 0);
+        if (height && height < 240) continue; // Skip ultra-low quality artifacts
+
+        const resLabel = height ? `${height}p` : f.format_note || 'HD';
+        const sizeMb = f.filesize
+          ? `${(f.filesize / (1024 * 1024)).toFixed(1)} MB`
+          : f.filesize_approx
+          ? `~${(f.filesize_approx / (1024 * 1024)).toFixed(1)} MB`
+          : undefined;
+
+        // Prefer mp4 extension when multiple streams exist for same resolution
+        const key = height || Math.random();
+        if (!seenHeights.has(key) || f.ext === 'mp4') {
+          seenHeights.add(key);
+          rawQualities.push({
+            quality: height ? `${height}p` : (f.format_id || 'hd'),
+            label: `${resLabel} (${f.ext || 'mp4'})${f.acodec && f.acodec !== 'none' ? ' + Áudio' : ''}`,
+            url: f.url,
+            format: f.ext,
+            size: sizeMb
+          });
+        }
+      }
+    }
+
+    // Sort descending so highest resolution (1080p / 720p) is always FIRST
+    const sortedQualities = sortQualitiesDescending(rawQualities);
+
+    // Pick top resolution for direct video URL
+    const topVideoUrl = sortedQualities.length > 0 ? sortedQualities[0].url : (info.url || '');
+    if (!topVideoUrl && sortedQualities.length === 0) return null;
+
+    return {
+      id: info.id || Date.now().toString(),
+      title: info.title || info.fulltitle || `${platform.label} Video`,
+      author: info.uploader || info.channel || info.creator || platform.label,
+      duration: info.duration || 0,
+      thumbnail: info.thumbnail || (Array.isArray(info.thumbnails) && info.thumbnails.length > 0 ? info.thumbnails[info.thumbnails.length - 1].url : ''),
+      platform: platform.key,
+      platformLabel: platform.label,
+      directVideoUrl: topVideoUrl,
+      audioUrl: bestAudioUrl || undefined,
+      qualities: sortedQualities.length > 0 ? sortedQualities : [
+        { quality: '1080p', label: 'Full HD 1080p (MP4)', url: topVideoUrl }
+      ],
+      views: info.view_count ? `${Number(info.view_count).toLocaleString()} views` : undefined,
+      description: info.description ? info.description.slice(0, 200) : undefined,
+      sourceUrl: url,
+      height: info.height || (info.resolution ? parseInt(info.resolution.split('x')[1], 10) : undefined),
+      width: info.width || (info.resolution ? parseInt(info.resolution.split('x')[0], 10) : undefined),
+      fps: info.fps ? Math.round(info.fps) : undefined,
+      filesize: info.filesize || info.filesize_approx || undefined,
+      filesizeText: info.filesize ? `${(info.filesize / (1024 * 1024)).toFixed(1)} MB` : (info.filesize_approx ? `~${(info.filesize_approx / (1024 * 1024)).toFixed(1)} MB` : undefined),
+      format: info.ext ? info.ext.toUpperCase() : 'MP4',
+      vcodec: info.vcodec || undefined,
+      acodec: info.acodec || undefined,
+      hasAudio: Boolean(bestAudioUrl || (info.acodec && info.acodec !== 'none'))
+    };
+  } catch (parseErr) {
+    console.warn('[pornhub3.0] Error parsing yt-dlp output:', parseErr);
+    return null;
+  }
+}
+
+// 5. Direct HTML scraper for Adult sites & Web OpenGraph
+export async function tryDirectHtmlScrape(url: string): Promise<ExtractedMedia | null> {
+  try {
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9,pt;q=0.8',
+        'Cookie': 'age_verified=1; platform=pc;'
+      },
+      signal: AbortSignal.timeout(7000)
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const platform = detectPlatform(url);
+
+    // Title
+    const titleMatch = html.match(/<title>([^<]+)<\/title>/i) || html.match(/<meta property="og:title" content="([^"]+)"/i);
+    const rawTitle = titleMatch ? titleMatch[1].replace(/ - Pornhub\.com| - XVIDEOS\.COM| - RedTube/gi, '').trim() : `${platform.label} Media`;
+
+    // Thumbnail
+    const thumbMatch = html.match(/<meta property="og:image" content="([^"]+)"/i) ||
+                       html.match(/<meta property="twitter:image" content="([^"]+)"/i) ||
+                       html.match(/poster="([^"]+)"/i);
+    const thumbnail = thumbMatch ? thumbMatch[1] : '';
+
+    // Video streams
+    const qualities: MediaQuality[] = [];
+    
+    // Pornhub mediaDefinitions / flashvars
+    const phMatch = html.match(/mediaDefinitions\s*:\s*(\[.+?\])\s*,\s*video_unavailable/s) ||
+                    html.match(/flashvars_\d+\s*=\s*(\{.+?\});/s);
+    if (phMatch) {
+      try {
+        const mediaDefs = JSON.parse(phMatch[1]);
+        if (Array.isArray(mediaDefs)) {
+          for (const item of mediaDefs) {
+            if (item.videoUrl && item.format === 'mp4') {
+              qualities.push({
+                quality: `${item.quality}p`,
+                label: `${item.quality}p Full MP4`,
+                url: item.videoUrl
+              });
+            }
+          }
+        }
+      } catch {}
+    }
+
+    // XVideos html5player
+    const xvHigh = html.match(/html5player\.setVideoUrlHigh\('([^']+)'\)/i);
+    const xvLow = html.match(/html5player\.setVideoUrlLow\('([^']+)'\)/i);
+    const xvHls = html.match(/html5player\.setVideoHLS\('([^']+)'\)/i);
+    if (xvHigh) qualities.push({ quality: '720p', label: 'Alta Definição (720p)', url: xvHigh[1] });
+    if (xvLow) qualities.push({ quality: '360p', label: 'Padrão (360p)', url: xvLow[1] });
+    if (xvHls && qualities.length === 0) qualities.push({ quality: 'hls', label: 'HLS Stream', url: xvHls[1] });
+
+    // OpenGraph og:video
+    const ogVideo = html.match(/<meta property="og:video(?::url)?" content="([^"]+)"/i) ||
+                    html.match(/<meta name="twitter:player:stream" content="([^"]+)"/i) ||
+                    html.match(/<video[^>]+src="([^"]+)"/i);
+    if (ogVideo && qualities.length === 0) {
+      qualities.push({ quality: 'hd', label: 'MP4 Video', url: ogVideo[1] });
+    }
+
+    if (qualities.length > 0) {
+      const sorted = sortQualitiesDescending(qualities);
+      return {
+        id: Date.now().toString(),
+        title: rawTitle,
+        author: platform.label,
+        duration: 0,
+        thumbnail,
+        platform: platform.key,
+        platformLabel: platform.label,
+        directVideoUrl: sorted[0].url,
+        qualities: sorted,
+        sourceUrl: url
+      };
+    }
+  } catch {}
+  return null;
+}
+
+export async function probeMediaMetadata(mediaUrl: string): Promise<{
+  width?: number;
+  height?: number;
+  fps?: number;
+  vcodec?: string;
+  acodec?: string;
+  hasAudio?: boolean;
+}> {
+  try {
+    const ffprobePath = fs.existsSync('/usr/bin/ffprobe') ? '/usr/bin/ffprobe' : 'ffprobe';
+    const args = [
+      '-v', 'error',
+      '-show_entries', 'stream=codec_type,codec_name,width,height,r_frame_rate',
+      '-of', 'json',
+      mediaUrl
+    ];
+    const { stdout } = await execFileAsync(ffprobePath, args, { timeout: 3500 });
+    if (!stdout) return {};
+    const parsed = JSON.parse(stdout);
+    const streams = Array.isArray(parsed.streams) ? parsed.streams : [];
+    const videoStream = streams.find((s: any) => s.codec_type === 'video');
+    const audioStream = streams.find((s: any) => s.codec_type === 'audio');
+
+    let fps: number | undefined;
+    if (videoStream?.r_frame_rate) {
+      const parts = videoStream.r_frame_rate.split('/');
+      if (parts.length === 2 && Number(parts[1]) > 0) {
+        fps = Math.round(Number(parts[0]) / Number(parts[1]));
+      }
+    }
+
+    return {
+      width: videoStream?.width ? Number(videoStream.width) : undefined,
+      height: videoStream?.height ? Number(videoStream.height) : undefined,
+      fps: fps && fps > 0 && fps < 240 ? fps : undefined,
+      vcodec: videoStream?.codec_name || undefined,
+      acodec: audioStream?.codec_name || undefined,
+      hasAudio: Boolean(audioStream)
+    };
+  } catch {
+    return {};
+  }
+}
+
+export async function enrichMedia(media: ExtractedMedia): Promise<ExtractedMedia> {
+  // ffprobe é só cosmético (fps/codec) e custava até 3,5s sequencial no
+  // resolve. Se a altura já é conhecida (campo ou qualities), pula.
+  const alturaConhecida = media.height || (media.qualities || []).some((q) => /\d{3,4}p/.test(q.quality));
+  if (!alturaConhecida && media.directVideoUrl && media.directVideoUrl.startsWith('http')) {
+    const probed = await probeMediaMetadata(media.directVideoUrl);
+    if (probed.height && !media.height) media.height = probed.height;
+    if (probed.width && !media.width) media.width = probed.width;
+    if (probed.fps && !media.fps) media.fps = probed.fps;
+    if (probed.vcodec && !media.vcodec) media.vcodec = probed.vcodec;
+    if (probed.acodec && !media.acodec) media.acodec = probed.acodec;
+    if (probed.hasAudio !== undefined && media.hasAudio === undefined) media.hasAudio = probed.hasAudio;
+  }
+
+  // Determine base height
+  let baseHeight = media.height || 0;
+  if (!baseHeight && Array.isArray(media.qualities)) {
+    for (const q of media.qualities) {
+      const match = q.quality.match(/(\d{3,4})p?/);
+      if (match) {
+        const h = parseInt(match[1], 10);
+        if (h > baseHeight) baseHeight = h;
+      }
+    }
+  }
+  if (!baseHeight) baseHeight = 1080;
+
+  const candidateList = [
+    { res: '360p', h: 360 },
+    { res: '480p', h: 480 },
+    { res: '720p', h: 720 },
+    { res: '1080p', h: 1080 },
+    { res: '1440p', h: 1440 },
+    { res: '2160p', h: 2160 }
+  ];
+
+  const available = candidateList
+    .filter((c) => c.h <= baseHeight)
+    .map((c) => c.res);
+
+  media.availableResolutions = available.length > 0 ? available : ['360p'];
+  if (!media.format) media.format = media.mediaType === 'image' ? 'JPG' : 'MP4';
+  if (media.hasAudio === undefined) media.hasAudio = media.mediaType === 'image' ? Boolean(media.audioUrl) : true;
+
+  return media;
+}
+
+// Master Resolve Function: Runs the fastest targeted strategy first, then falls back
+async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' = 'auto'): Promise<ExtractedMedia | null> {
+  const url = rawUrl.trim();
+  const platform = detectPlatform(url);
+
+  // If already a direct media file URL:
+  if (platform.key === 'direct') {
+    const filename = path.basename(new URL(url).pathname);
+    return {
+      id: Date.now().toString(),
+      title: filename || 'Direct Media File',
+      author: 'Direct Download',
+      duration: 0,
+      thumbnail: '',
+      platform: 'direct',
+      platformLabel: 'Direct Link',
+      directVideoUrl: url,
+      audioUrl: /\.(mp3|m4a|wav|ogg)/i.test(url) ? url : undefined,
+      qualities: [{ quality: 'original', label: 'Original Media', url }],
+      sourceUrl: url
+    };
+  }
+
+  // 1. TikTok: try TikWM first (milliseconds), then Cobalt, then yt-dlp
+  if (platform.key === 'tiktok') {
+    const tikwm = await tryTikTokTikWM(url);
+    if (tikwm) return tikwm;
+    const cobalt = await tryCobalt(url);
+    if (cobalt) return cobalt;
+    const ytdl = await tryYtDlp(url);
+    if (ytdl) return ytdl;
+  }
+
+  // 2. Instagram: try dedicated Instagram engine (instagram-url-direct, APIs, Cobalt, yt-dlp)
+  if (platform.key === 'instagram') {
+    const insta = await tryInstagram(url);
+    if (insta && (insta.directVideoUrl || insta.mediaType === 'image')) return insta;
+    const ytdl = await tryYtDlp(url);
+    if (ytdl && ytdl.directVideoUrl) return ytdl;
+    if (insta) return insta; // embed fallback (post privado/sem acesso)
+  }
+
+  // 3. Twitter / X: try FXTwitter / VxTwitter first, then yt-dlp
+  if (platform.key === 'twitter') {
+    const fx = await tryTwitterFX(url);
+    if (fx) return fx;
+    const ytdl = await tryYtDlp(url);
+    if (ytdl) return ytdl;
+  }
+
+  // 4. YouTube: Dedicated multi-tiered resolver (oEmbed + Piped progressive MP4s + Cobalt tunnels)
+  if (platform.key === 'youtube') {
+    const yt = await tryYouTube(url, requestedMode);
+    if (yt) return yt;
+  }
+
+  // 5. Reddit: Dedicated JSON extractor + yt-dlp
+  if (platform.key === 'reddit') {
+    const red = await tryReddit(url);
+    if (red) return red;
+    const ytdl = await tryYtDlp(url);
+    if (ytdl) return ytdl;
+  }
+
+  // 6. Vimeo: Dedicated player config + yt-dlp
+  if (platform.key === 'vimeo') {
+    const vim = await tryVimeo(url);
+    if (vim) return vim;
+    const ytdl = await tryYtDlp(url);
+    if (ytdl) return ytdl;
+  }
+
+  // 7. Pornhub & Adult platforms: direct HTML scraper first (gets flashvars/mediaDefinitions), then yt-dlp
+  if (['pornhub', 'xvideos', 'redtube', 'spankbang', 'youporn'].includes(platform.key)) {
+    const htmlScrape = await tryDirectHtmlScrape(url);
+    if (htmlScrape) return htmlScrape;
+    const ytdl = await tryYtDlp(url);
+    if (ytdl) return ytdl;
+  }
+
+  // 8. Cobalt (Great for YouTube, Reddit, Instagram, Pinterest, Vimeo, Twitch)
+  const cobaltResult = await tryCobalt(url, requestedMode);
+  if (cobaltResult) {
+    return cobaltResult;
+  }
+
+  // 9. yt-dlp (Strong universal extractor for 1000+ sites)
+  const ytdlpResult = await tryYtDlp(url);
+  if (ytdlpResult) return ytdlpResult;
+
+  // 10. Generic HTML OpenGraph fallback
+  const htmlFallback = await tryDirectHtmlScrape(url);
+  if (htmlFallback) return htmlFallback;
+
+  return null;
+}
+
+// Cache curto do resolve (3 min): repetir o mesmo link — ou várias
+// pessoas pedindo o mesmo vídeo viral — não refaz as probes lentas.
+// 3 min é bem abaixo da validade das URLs assinadas do CDN, então o
+// link entregue continua vivo. Só sucesso com mídia de verdade entra;
+// embed/falha não cacheia. Pedidos simultâneos do mesmo link dividem
+// a mesma promessa (dedupe em voo).
+const resolveCache = new Map<string, { exp: number; media: ExtractedMedia }>();
+const resolveInflight = new Map<string, Promise<ExtractedMedia | null>>();
+
+function chaveResolve(rawUrl: string, mode: string): string {
+  try {
+    const u = new URL(rawUrl.trim());
+    // Instagram/TikTok: o id do post basta, query de rastreio varia.
+    const ig = u.pathname.match(/\/(?:p|reel|reels|tv)\/([^/?#]+)/);
+    if (u.hostname.includes('instagram.com') && ig) return `ig:${ig[1]}:${mode}`;
+    const tt = u.pathname.match(/\/video\/(\d+)/);
+    if (u.hostname.includes('tiktok.com') && tt) return `tt:${tt[1]}:${mode}`;
+    u.search = ''; u.hash = '';
+    return `${u.toString()}:${mode}`;
+  } catch {
+    return `${rawUrl.trim()}:${mode}`;
+  }
+}
+
+export async function resolveMediaUrl(rawUrl: string, requestedMode: 'auto' | 'audio' = 'auto'): Promise<ExtractedMedia | null> {
+  const chave = chaveResolve(rawUrl, requestedMode);
+  const hit = resolveCache.get(chave);
+  if (hit && hit.exp > Date.now()) return structuredClone(hit.media);
+  const emVoo = resolveInflight.get(chave);
+  if (emVoo) {
+    const m = await emVoo;
+    return m ? structuredClone(m) : null;
+  }
+  const promessa = (async () => {
+    const raw = await resolveMediaRaw(rawUrl, requestedMode);
+    if (!raw) return null;
+    const media = await enrichMedia(raw);
+    if (media.directVideoUrl || media.imageUrl) {
+      if (resolveCache.size > 200) resolveCache.clear();
+      resolveCache.set(chave, { exp: Date.now() + 3 * 60 * 1000, media: structuredClone(media) });
+    }
+    return media;
+  })();
+  resolveInflight.set(chave, promessa);
+  try {
+    return await promessa;
+  } finally {
+    resolveInflight.delete(chave);
+  }
+}

@@ -1,0 +1,110 @@
+// Vercel Serverless Function: /api/proxy
+export default async function handler(req: any, res: any) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges, Content-Disposition');
+
+  if (req.method === 'OPTIONS') {
+    return res.status(200).end();
+  }
+
+  try {
+    const rawUrl = Array.isArray(req.query.url) ? req.query.url[0] : req.query.url;
+    const targetUrl = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+
+    if (!targetUrl) {
+      return res.status(400).send('URL necessária.');
+    }
+
+    const rawFilename = Array.isArray(req.query.filename)
+      ? req.query.filename[req.query.filename.length - 1]
+      : req.query.filename;
+    let filename = typeof rawFilename === 'string' && rawFilename.trim()
+      ? rawFilename.trim()
+      : 'downhub_video.mp4';
+
+    filename = String(filename);
+
+    const isDownload = req.query.download === 'true' || req.query.download === '1';
+    const isAudioParam = req.query.asAudio === 'true' || req.query.asAudio === '1';
+    const isAudio = isAudioParam || filename.toLowerCase().endsWith('.mp3');
+
+    const headers: Record<string, string> = {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+      'Accept': '*/*',
+      // Sem gzip/br pra CDN: evita recompressão/quebra de Range no stream
+      'Accept-Encoding': 'identity'
+    };
+
+    const isTunnel = targetUrl.includes('/tunnel?') || targetUrl.includes('cobalt') || targetUrl.includes('otomir23.me');
+    if (req.headers.range && !isTunnel) {
+      headers['Range'] = req.headers.range as string;
+    }
+
+    try {
+      const u = new URL(targetUrl);
+      // Referer da plataforma, não do CDN: tiktokcdn/instagram barram
+      // (403/503) quando o Referer é o próprio host do arquivo.
+      if (/tiktokcdn|tiktokv\.com|muscdn/.test(u.hostname)) headers['Referer'] = 'https://www.tiktok.com/';
+      else if (/cdninstagram|fbcdn/.test(u.hostname)) headers['Referer'] = 'https://www.instagram.com/';
+      else headers['Referer'] = `${u.protocol}//${u.hostname}/`;
+    } catch {}
+
+    const upstream = await fetch(targetUrl, {
+      method: 'GET',
+      headers,
+      redirect: 'follow'
+    });
+
+    if (!upstream.ok && upstream.status !== 206) {
+      return res.redirect(302, targetUrl);
+    }
+
+    res.status(upstream.status);
+    const upstreamContentType = upstream.headers.get('content-type');
+    const defaultContentType = isAudio ? 'audio/mpeg' : 'video/mp4';
+    const contentType = upstreamContentType && !upstreamContentType.includes('application/octet-stream')
+      ? upstreamContentType
+      : defaultContentType;
+    res.setHeader('Content-Type', contentType);
+
+    const contentLength = upstream.headers.get('content-length') || upstream.headers.get('estimated-content-length');
+    if (contentLength) res.setHeader('Content-Length', contentLength);
+
+    const contentRange = upstream.headers.get('content-range');
+    if (contentRange) res.setHeader('Content-Range', contentRange);
+
+    const acceptRanges = upstream.headers.get('accept-ranges') || 'bytes';
+    res.setHeader('Accept-Ranges', acceptRanges);
+
+    if (isDownload) {
+      const safeFilename = filename.replace(/["\r\n/\\]/g, '_').trim() || (isAudio ? 'downhub_audio.mp3' : 'downhub_video.mp4');
+      res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(safeFilename)}"`);
+    } else {
+      res.setHeader('Content-Disposition', 'inline');
+    }
+
+    if (req.method === 'HEAD') {
+      return res.end();
+    }
+
+    if (upstream.body) {
+      // @ts-ignore
+      const reader = upstream.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        res.write(value);
+      }
+      res.end();
+    } else {
+      res.end();
+    }
+  } catch (err: any) {
+    if (!res.headersSent) {
+      res.status(502).send('Falha ao transmitir mídia.');
+    }
+  }
+}
