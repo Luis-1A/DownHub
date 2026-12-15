@@ -396,6 +396,9 @@ export function App() {
   const [videoFotoUrl, setVideoFotoUrl] = useState<string | null>(null);
   const [videoFotoExt, setVideoFotoExt] = useState<'mp4' | 'webm'>('webm');
   const [erroVideoFoto, setErroVideoFoto] = useState<string | null>(null);
+  // Som enviado pela pessoa do aparelho (mp3/m4a/wav/ogg) pro vídeo da foto
+  const [audioEnviado, setAudioEnviado] = useState<{ nome: string; url: string } | null>(null);
+  const [fonteSom, setFonteSom] = useState<'publicacao' | 'enviado' | 'nenhum' | null>(null); // null = automático
 
   // Video Player state & adaptive aspect ratio
   const [isPlaying, setIsPlaying] = useState(false);
@@ -852,6 +855,7 @@ export function App() {
     setFotoIndice(0);
     setVideoFotoUrl(null);
     setErroVideoFoto(null);
+    setFonteSom(null); // volta pro automático; áudio enviado continua disponível
     setProgressoVideoFoto(0);
     dispararHumor('pensando', 'Procurando… 🔍');
 
@@ -1009,8 +1013,20 @@ export function App() {
     return [] as string[];
   }, [media]);
   const ehFoto = Boolean(media && (media.mediaType === 'image' || (media.isPhotoMode && fotosPublicacao.length > 0)));
+  // Luis pediu pra tirar a opção de criar vídeo da frente (15/dez/2026),
+  // sem apagar do código: basta voltar pra true pra ela reaparecer.
+  const MOSTRAR_CRIAR_VIDEO = false;
   const fotoAtual = fotosPublicacao[Math.min(fotoIndice, Math.max(fotosPublicacao.length - 1, 0))] || '';
   const musicaPublicacao = media?.proxyAudioUrl || media?.downloadAudioUrl || media?.audioUrl || '';
+  // Som do vídeo construído: padrão é o áudio enviado pela pessoa; sem ele,
+  // a música da publicação; sem nenhum, constrói sem som (nunca bloqueia).
+  const somVideoFoto = fonteSom === 'nenhum' ? ''
+    : fonteSom === 'enviado' ? (audioEnviado?.url || '')
+    : fonteSom === 'publicacao' ? musicaPublicacao
+    : (audioEnviado?.url || musicaPublicacao);
+  const rotuloSomVideoFoto = !somVideoFoto ? 'sem som'
+    : somVideoFoto === audioEnviado?.url ? `seu áudio (${audioEnviado.nome})`
+    : 'música da publicação';
 
   // Último recurso: canvas + MediaRecorder em tempo real (Safari é
   // inconsistente e pode sair WebM). Caminho principal é WebCodecs abaixo.
@@ -1042,18 +1058,24 @@ export function App() {
       const stream = (canvas as any).captureStream(30) as MediaStream;
       let audioCtx: AudioContext | null = null;
       let fonteAudio: AudioBufferSourceNode | null = null;
-      if (musicaPublicacao) {
+      if (somVideoFoto) {
         try {
-          const resp = await fetch(musicaPublicacao);
+          const resp = await fetch(somVideoFoto);
           if (!resp.ok) throw new Error('audio fetch');
           const buf = await resp.arrayBuffer();
           audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
           const audioBuf = await audioCtx.decodeAudioData(buf);
           const destino = audioCtx.createMediaStreamDestination();
+          const ganho = audioCtx.createGain();
           fonteAudio = audioCtx.createBufferSource();
           fonteAudio.buffer = audioBuf;
-          fonteAudio.loop = true; // música curta repete até o tempo escolhido
-          fonteAudio.connect(destino);
+          fonteAudio.loop = true; // som curto repete até o tempo escolhido
+          fonteAudio.connect(ganho);
+          ganho.connect(destino);
+          // fade-out de 1s no fim
+          const durSeg = Math.min(60, Math.max(1, duracaoVideoFoto));
+          ganho.gain.setValueAtTime(1, audioCtx.currentTime + Math.max(0, durSeg - 1));
+          ganho.gain.linearRampToValueAtTime(0, audioCtx.currentTime + durSeg);
           destino.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
         } catch {
           audioCtx = null;
@@ -1092,7 +1114,7 @@ export function App() {
       setVideoFotoExt(ext as 'mp4' | 'webm');
       setVideoFotoUrl(URL.createObjectURL(blob));
       setProgressoVideoFoto(100);
-      dispararHumor('festa', musicaPublicacao && fonteAudio ? 'Vídeo montado com a música! 🎬🎵' : 'Vídeo montado! 🎬', 4000);
+      dispararHumor('festa', somVideoFoto && fonteAudio ? 'Vídeo montado com som! 🎬🎵' : 'Vídeo montado! 🎬', 4000);
     } catch (err: any) {
       setErroVideoFoto(err?.message || 'Não consegui montar o vídeo neste navegador.');
       dispararHumor('triste', 'Ops… não consegui montar o vídeo 😢', 4000);
@@ -1125,11 +1147,12 @@ export function App() {
       if (!fotoResp.ok) throw new Error('Não consegui carregar a foto pra montar o vídeo.');
       const bitmap = await createImageBitmap(await fotoResp.blob());
 
-      // Música da publicação (se veio), decodificada pra cortar/fade
+      // Som escolhido (enviado pela pessoa ou música da publicação),
+      // decodificado pra cortar/repetir/fade
       let audioBuf: AudioBuffer | null = null;
-      if (musicaPublicacao) {
+      if (somVideoFoto) {
         try {
-          const resp = await fetch(musicaPublicacao);
+          const resp = await fetch(somVideoFoto);
           if (resp.ok) {
             const actx = new (window.AudioContext || (window as any).webkitAudioContext)();
             audioBuf = await actx.decodeAudioData(await resp.arrayBuffer());
@@ -1138,7 +1161,7 @@ export function App() {
         } catch { audioBuf = null; }
       }
 
-      const duracaoSeg = Math.max(1, Math.min(60, duracaoVideoFoto, audioBuf ? Math.floor(audioBuf.duration) || duracaoVideoFoto : 60));
+      const duracaoSeg = Math.max(1, Math.min(60, duracaoVideoFoto)); // som curto repete em loop
 
       // 9:16, fundo desfocado + foto inteira no meio; cai pra 540x960 se preciso
       const desenharQuadro = (largura: number, altura: number) => {
@@ -1216,7 +1239,7 @@ export function App() {
           error: (e: Error) => { erroEncode = e; }
         });
         audioEncoder.configure({ codec: 'mp4a.40.2', sampleRate: audioBuf.sampleRate, numberOfChannels: canais, bitrate: 128_000 });
-        const totalAmostras = Math.min(audioBuf.length, Math.floor(duracaoSeg * audioBuf.sampleRate));
+        const totalAmostras = Math.floor(duracaoSeg * audioBuf.sampleRate); // loop se o som for curto
         const fadeAmostras = Math.min(audioBuf.sampleRate, totalAmostras); // fade-out de 1s
         const bloco = 1024;
         for (let inicio = 0; inicio < totalAmostras; inicio += bloco) {
@@ -1228,7 +1251,7 @@ export function App() {
             for (let i = 0; i < qtd; i++) {
               const pos = inicio + i;
               const ganho = pos > totalAmostras - fadeAmostras ? (totalAmostras - pos) / fadeAmostras : 1;
-              dados[c * qtd + i] = canal[pos] * ganho;
+              dados[c * qtd + i] = canal[pos % audioBuf.length] * ganho;
             }
           }
           const audioData = new W.AudioData({
@@ -1251,7 +1274,7 @@ export function App() {
       setVideoFotoExt('mp4');
       setVideoFotoUrl(URL.createObjectURL(blob));
       setProgressoVideoFoto(100);
-      dispararHumor('festa', audioBuf ? 'Vídeo montado com a música! 🎬🎵' : 'Vídeo montado! 🎬', 4000);
+      dispararHumor('festa', audioBuf ? 'Vídeo montado com som! 🎬🎵' : 'Vídeo montado! 🎬', 4000);
     } catch (err: any) {
       // Fallback honesto: tenta MediaRecorder antes de desistir
       setConstruindoVideo(false);
@@ -2184,9 +2207,87 @@ export function App() {
                     </div>
                   ) : (
                     <p className="text-xs text-[var(--muted)] leading-relaxed">
-                      A música da publicação não veio junto (a plataforma não entrega o áudio da foto sem login), então o vídeo construído sai sem som.
+                      A música da publicação não veio junto (a plataforma não entrega o áudio da foto sem login). Você pode pôr um som do seu aparelho aqui embaixo — ou construir sem som mesmo.
                     </p>
                   )}
+
+                  {/* Som do aparelho: a pessoa põe o áudio que quiser no vídeo */}
+                  <div className="grid gap-1.5">
+                    <span className="text-xs font-bold text-[var(--peach)] flex items-center gap-1.5">
+                      <Music className="w-3.5 h-3.5" /> Som do vídeo
+                    </span>
+                    {audioEnviado ? (
+                      <div className="grid gap-1.5">
+                        <span className="text-xs text-[var(--muted)] truncate">🎵 {audioEnviado.nome}</span>
+                        <audio src={audioEnviado.url} controls loop className="w-full h-9" />
+                        <div className="flex gap-1.5">
+                          <label className="flex-1 text-center py-2 px-3 rounded-xl text-xs font-semibold border bg-white/5 border-[var(--line)] text-[var(--ink)] hover:bg-white/10 cursor-pointer">
+                            Trocar áudio
+                            <input
+                              type="file"
+                              accept="audio/*,.mp3,.m4a,.wav,.ogg"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (!f) return;
+                                setAudioEnviado((ant) => { if (ant) URL.revokeObjectURL(ant.url); return { nome: f.name, url: URL.createObjectURL(f) }; });
+                                setFonteSom('enviado');
+                                setVideoFotoUrl(null);
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => { URL.revokeObjectURL(audioEnviado.url); setAudioEnviado(null); setFonteSom(null); setVideoFotoUrl(null); }}
+                            className="flex-1 py-2 px-3 rounded-xl text-xs font-semibold border bg-white/5 border-[var(--line)] text-[var(--ink)] hover:bg-white/10"
+                          >
+                            Remover
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <label className="text-center py-2.5 px-3 rounded-xl text-xs font-semibold border border-dashed bg-white/5 border-[var(--line)] text-[var(--ink)] hover:bg-white/10 cursor-pointer">
+                        🎵 Enviar áudio do aparelho (mp3, m4a, wav, ogg)
+                        <input
+                          type="file"
+                          accept="audio/*,.mp3,.m4a,.wav,.ogg"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            setAudioEnviado({ nome: f.name, url: URL.createObjectURL(f) });
+                            setFonteSom('enviado');
+                            setVideoFotoUrl(null);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    )}
+                    {(musicaPublicacao || audioEnviado) && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {musicaPublicacao && (
+                          <button type="button" onClick={() => setFonteSom('publicacao')}
+                            className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all ${somVideoFoto === musicaPublicacao ? 'bg-[var(--peach)] border-[var(--peach)] text-[#1c1815] font-bold' : 'bg-white/5 border-[var(--line)] text-[var(--ink)] hover:bg-white/10'}`}>
+                            Música da publicação
+                          </button>
+                        )}
+                        {audioEnviado && (
+                          <button type="button" onClick={() => setFonteSom('enviado')}
+                            className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all ${somVideoFoto === audioEnviado.url ? 'bg-[var(--peach)] border-[var(--peach)] text-[#1c1815] font-bold' : 'bg-white/5 border-[var(--line)] text-[var(--ink)] hover:bg-white/10'}`}>
+                            Meu áudio
+                          </button>
+                        )}
+                        <button type="button" onClick={() => setFonteSom('nenhum')}
+                          className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all ${!somVideoFoto ? 'bg-[var(--peach)] border-[var(--peach)] text-[#1c1815] font-bold' : 'bg-white/5 border-[var(--line)] text-[var(--ink)] hover:bg-white/10'}`}>
+                          Sem som
+                        </button>
+                      </div>
+                    )}
+                    <p className="text-[11px] text-[var(--muted)] leading-relaxed">
+                      O som é cortado no tempo do vídeo, com fade no fim. Se for mais curto que o vídeo, repete em loop.
+                    </p>
+                  </div>
 
                   <a
                     href={fotoAtual}
@@ -2206,6 +2307,7 @@ export function App() {
                     <Download className="w-4 h-4" />
                   </a>
 
+                  {MOSTRAR_CRIAR_VIDEO && (<>
                   <div>
                     <label className="text-xs font-bold uppercase tracking-wider text-[var(--muted)] flex items-center gap-1.5 mb-2">
                       <Clock className="w-3.5 h-3.5 text-[var(--peach)]" />
@@ -2278,6 +2380,7 @@ export function App() {
                       </a>
                     </div>
                   )}
+                  </>)}
                 </div>
               )}
 
