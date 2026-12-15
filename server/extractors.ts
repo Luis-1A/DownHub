@@ -259,6 +259,48 @@ export interface MediaQuality {
   size?: string;
 }
 
+// Sonda leve de MP4 (ideia do ChatGPT): lê o início do arquivo via Range
+// e procura os handlers 'soun'/'vide' (hdlr) pra confirmar trilha de áudio
+// sem baixar o vídeo todo. Se o moov estiver no fim e não aparecer no
+// início, retorna null (desconhecido) — quem chama cai no tamanho do arquivo.
+// Cache curto (5 min) do resultado da sonda por arquivo — não guarda URL
+// final pra entregar, só evita re-sondar o mesmo candidato em rajada.
+const sondaCache = new Map<string, { exp: number; valor: { temAudio: boolean; temVideo: boolean } | null }>();
+
+export async function sondarMp4(url: string): Promise<{ temAudio: boolean; temVideo: boolean } | null> {
+  const chave = (() => { try { const u = new URL(url); return u.hostname + u.pathname; } catch { return url; } })();
+  const hit = sondaCache.get(chave);
+  if (hit && hit.exp > Date.now()) return hit.valor;
+  const valor = await sondarMp4SemCache(url);
+  sondaCache.set(chave, { exp: Date.now() + 5 * 60 * 1000, valor });
+  return valor;
+}
+
+async function sondarMp4SemCache(url: string): Promise<{ temAudio: boolean; temVideo: boolean } | null> {
+  try {
+    // Anti-SSRF reforçado: só HTTPS, allowlist exata de sufixos de CDN,
+    // sem IP/localhost/.local/.internal, sem redirect pra fora da lista.
+    const u = new URL(url);
+    if (u.protocol !== 'https:') return null;
+    const host = u.hostname.toLowerCase();
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(':') || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return null;
+    const permitidos = ['.cdninstagram.com', '.fbcdn.net', '.rapidcdn.app', '.tiktokcdn-us.com', '.tiktokcdn.com', '.tiktokv.com'];
+    if (!permitidos.some((s) => host.endsWith(s))) return null;
+    const res = await fetch(url, {
+      headers: { Range: 'bytes=0-524287', 'Accept-Encoding': 'identity' },
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000)
+    });
+    if (res.status !== 206 && res.status !== 200) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    const texto = buf.toString('latin1');
+    if (!texto.includes('moov') && !texto.includes('hdlr')) return null;
+    return { temAudio: texto.includes('soun'), temVideo: texto.includes('vide') };
+  } catch {
+    return null;
+  }
+}
+
 export function sortQualitiesDescending(qualities: MediaQuality[]): MediaQuality[] {
   const getScore = (q: MediaQuality) => {
     const raw = `${q.quality} ${q.label}`.toLowerCase();
@@ -361,13 +403,21 @@ export function detectPlatform(rawUrl: string): { key: string; label: string } {
 // yt-dlp falls back to the standalone binary in /tmp — see resolveYtDlpPath).
 export async function tryTikTokTikWM(url: string): Promise<ExtractedMedia | null> {
   try {
-    const res = await fetch(`https://www.tikwm.com/api/?url=${encodeURIComponent(url)}`, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-      },
-      signal: AbortSignal.timeout(20000)
-    });
-    if (!res.ok) return null;
+    // hd=1: sem isso o TikWM nem devolve hdplay e o download sai na
+    // qualidade menor (play). Com hd=1 vem a maior versão com áudio.
+    // Retry com backoff: tikwm sem chave limita ~1 req/s.
+    let res: Response | null = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 1200));
+      res = await fetch(`https://www.tikwm.com/api/?url=${encodeURIComponent(url)}&hd=1`, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+        },
+        signal: AbortSignal.timeout(20000)
+      }).catch(() => null);
+      if (res && res.ok) break;
+    }
+    if (!res || !res.ok) return null;
     const json = (await res.json()) as any;
     if (json?.code === 0 && json?.data) {
       const d = json.data;
@@ -423,11 +473,14 @@ export async function tryTikTokTikWM(url: string): Promise<ExtractedMedia | null
         };
       }
 
-      const directVideo = d.hdplay || d.play || d.wmplay;
+      // HD falso: se hd_size não supera size, é o mesmo arquivo (ou pior);
+      // não confiar no nome do campo. Preferência hdplay > play > wmplay.
+      const hdValido = d.hdplay && !(d.hd_size && d.size && Number(d.hd_size) <= Number(d.size));
+      const directVideo = (hdValido ? d.hdplay : null) || d.play || d.wmplay;
       if (!directVideo) return null;
 
       const qualities: MediaQuality[] = [];
-      if (d.hdplay) qualities.push({ quality: '1080p', label: 'HD 1080p (Sem marca)', url: d.hdplay });
+      if (hdValido) qualities.push({ quality: '1080p', label: 'HD 1080p (Sem marca)', url: d.hdplay });
       if (d.play) qualities.push({ quality: '720p', label: 'SD 720p (Sem marca)', url: d.play });
       if (d.wmplay) qualities.push({ quality: 'watermark', label: 'Original com marca', url: d.wmplay });
 
@@ -661,10 +714,37 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
     const res = (await Promise.race([igPromise, timeoutPromise])) as any;
 
     if (res && res.status && Array.isArray(res.result) && res.result.length > 0) {
-      const validMedia = res.result.filter((r: any) => r.url && (r.url.startsWith('http://') || r.url.startsWith('https://')));
+      const seenUrls = new Set<string>();
+      const validMedia = res.result.filter((r: any) => {
+        if (!r.url || !(r.url.startsWith('http://') || r.url.startsWith('https://'))) return false;
+        if (/\.mp3(\?|$)/i.test(r.url)) return false;
+        if (seenUrls.has(r.url)) return false;
+        seenUrls.add(r.url);
+        return true;
+      });
       if (validMedia.length > 0) {
-        const top = validMedia[0];
-        const qualities: MediaQuality[] = validMedia.map((m: any, idx: number) => ({
+        // Maior arquivo = maior qualidade (todas com áudio no btch).
+        // Ordena por tamanho real via HEAD pra baixar a melhor, não a primeira.
+        // Sondagem paralela com concorrência 3 (não martelar o CDN)
+        const candidatos = validMedia.slice(0, 6);
+        const sized: { m: any; bytes: number; audioScore: number }[] = [];
+        for (let i = 0; i < candidatos.length; i += 3) {
+          const lote = await Promise.all(candidatos.slice(i, i + 3).map(async (m: any) => {
+            let bytes = 0;
+            try {
+              const h = await fetch(m.url, { method: 'HEAD', signal: AbortSignal.timeout(4000) });
+              bytes = Number(h.headers.get('content-length') || 0);
+            } catch {}
+            const sonda = await sondarMp4(m.url);
+            const audioScore = (bytes > 0 && bytes < 16384) ? -1 : (sonda ? (sonda.temAudio ? 2 : 0) : 1);
+            return { m, bytes, audioScore };
+          }));
+          sized.push(...lote);
+        }
+        sized.sort((a, b) => (b.audioScore - a.audioScore) || (b.bytes - a.bytes));
+        const ordered = sized.map((s) => s.m);
+        const top = ordered[0];
+        const qualities: MediaQuality[] = ordered.map((m: any, idx: number) => ({
           quality: `item_${idx + 1}`,
           label: `Mídia ${idx + 1} (Alta Definição)`,
           url: m.url
