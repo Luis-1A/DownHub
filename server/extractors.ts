@@ -515,10 +515,15 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
   const match = url.match(/instagram\.com\/(?:p|reel|reels|tv)\/([^/?#&]+)/i);
   const shortcode = match ? match[1] : '';
 
-  // 1. Probe ultra-igdl
+  // 1. Probe ultra-igdl (usa INSTAGRAM_SESSION_ID/INSTAGRAM_COOKIES do
+  // ambiente se configurados — sem sessão, reels retornam 404 porque o
+  // Instagram não expõe mais a URL do MP4 no HTML público, dez/2026)
   try {
     const ultra = await import('ultra-igdl');
-    const client = new (ultra.ultraigdl || (ultra as any).default || ultra)();
+    const client = new (ultra.ultraigdl || (ultra as any).default || ultra)({
+      sessionId: process.env.INSTAGRAM_SESSION_ID || undefined,
+      cookies: process.env.INSTAGRAM_COOKIES || undefined
+    });
     const result = (await client.download(url)) as any;
     if (result && Array.isArray(result.media) && result.media.length > 0) {
       const topMedia = result.media.find((m: any) => m.type === 'video' && m.url) || result.media[0];
@@ -575,7 +580,7 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
   try {
     const { igdl } = await import('btch-downloader');
     const igPromise = igdl(url);
-    const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 2000));
+    const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 6000));
     const res = (await Promise.race([igPromise, timeoutPromise])) as any;
 
     if (res && res.status && Array.isArray(res.result) && res.result.length > 0) {
@@ -604,7 +609,95 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
     }
   } catch {}
 
-  // 5. Embed player with resilient playback and direct app link
+  // 5. Probe instagram-url-direct (já era dependência, mas não era usado)
+  try {
+    const mod = await import('instagram-url-direct');
+    const fn = (mod as any).instagramGetUrl || (mod as any).default;
+    if (typeof fn === 'function') {
+      const res = await Promise.race([
+        fn(url),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 8000))
+      ]) as any;
+      const list = res?.url_list || res?.media_details?.map((m: any) => m.url).filter(Boolean) || [];
+      const videoUrl = list.find((u: string) => /\.mp4(\?|$)/i.test(u)) || list[0];
+      if (videoUrl) {
+        return {
+          id: shortcode || Date.now().toString(),
+          title: 'Instagram Vídeo',
+          author: 'Instagram Creator',
+          duration: 0,
+          thumbnail: `https://instagram.com/p/${shortcode}/media/?size=l`,
+          platform: 'instagram',
+          platformLabel: 'Instagram',
+          directVideoUrl: videoUrl,
+          qualities: [{ quality: '1080p', label: 'Instagram HD (MP4)', url: videoUrl }],
+          sourceUrl: url
+        };
+      }
+    }
+  } catch {}
+
+  // 6. Scrape da página embed procurando video_url/og:video no HTML
+  // (hoje o Instagram serve página de login sem a URL, mas o probe fica
+  // pronto se ele voltar a expor; custo: 1 fetch com timeout curto)
+  if (shortcode) {
+    try {
+      const res = await fetch(`https://www.instagram.com/reel/${shortcode}/embed/captioned/`, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+          'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8'
+        },
+        signal: AbortSignal.timeout(6000)
+      });
+      if (res.ok) {
+        const html = await res.text();
+        const raw = html.match(/"video_url":"([^"]+)"/)?.[1]
+          || html.match(/property="og:video" content="([^"]+)"/)?.[1];
+        if (raw) {
+          const videoUrl = raw.replace(/\\u0026/g, '&').replace(/\\\//g, '/').replace(/&amp;/g, '&');
+          return {
+            id: shortcode,
+            title: 'Instagram Vídeo / Reel',
+            author: 'Instagram Creator',
+            duration: 0,
+            thumbnail: `https://instagram.com/p/${shortcode}/media/?size=l`,
+            platform: 'instagram',
+            platformLabel: 'Instagram',
+            directVideoUrl: videoUrl,
+            qualities: [{ quality: '1080p', label: 'Instagram HD (MP4)', url: videoUrl }],
+            sourceUrl: url
+          };
+        }
+      }
+    } catch {}
+  }
+
+  // 7. yt-dlp (mesma infraestrutura do YouTube; sem cookies ele também
+  // recebe "empty media response" do Instagram hoje, mas funciona se o
+  // IP/sessão permitir e cobre posts que as libs não pegam)
+  try {
+    const bin = await resolveYtDlpPath();
+    if (bin) {
+      const { stdout } = await execFileAsync(bin, ['--no-warnings', '-g', '-f', 'best[ext=mp4]/best', url], { timeout: 15000 });
+      const videoUrl = stdout.split('\n').map((l) => l.trim()).find((l) => l.startsWith('http'));
+      if (videoUrl) {
+        return {
+          id: shortcode || Date.now().toString(),
+          title: 'Instagram Vídeo',
+          author: 'Instagram Creator',
+          duration: 0,
+          thumbnail: `https://instagram.com/p/${shortcode}/media/?size=l`,
+          platform: 'instagram',
+          platformLabel: 'Instagram',
+          directVideoUrl: videoUrl,
+          qualities: [{ quality: '1080p', label: 'Instagram HD (MP4)', url: videoUrl }],
+          sourceUrl: url
+        };
+      }
+    }
+  } catch {}
+
+  // 8. Embed player with resilient playback and direct app link
   if (shortcode) {
     const embedUrl = `https://www.instagram.com/reel/${shortcode}/embed/captioned/`;
     return {
@@ -716,7 +809,7 @@ export async function tryVimeo(url: string): Promise<ExtractedMedia | null> {
 
 // 3. Cobalt API (Covers YouTube, Instagram, Twitter, TikTok, Reddit, Pinterest, Twitch, Vimeo, SoundCloud)
 export async function tryCobalt(url: string, mode: 'auto' | 'audio' = 'auto'): Promise<ExtractedMedia | null> {
-  const instances = COBALT_INSTANCES.slice(0, 3);
+  const instances = COBALT_INSTANCES;
   
   const queryInstance = async (base: string): Promise<ExtractedMedia> => {
     const res = await fetch(base, {
@@ -732,7 +825,7 @@ export async function tryCobalt(url: string, mode: 'auto' | 'audio' = 'auto'): P
         downloadMode: mode === 'audio' ? 'audio' : 'auto',
         audioFormat: 'mp3'
       }),
-      signal: AbortSignal.timeout(2800)
+      signal: AbortSignal.timeout(6000)
     });
 
     if (!res.ok) throw new Error('not ok');
@@ -945,16 +1038,23 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
       const validVideoFormats = info.formats.filter((f: any) =>
         f.url &&
         (f.protocol === 'https' || f.protocol === 'http') &&
-        (f.vcodec && f.vcodec !== 'none') &&
+        // Instagram: o MP4 progressivo (com áudio) não traz vcodec/height;
+        // os formatos dash-* são só vídeo (mudos) e ficam de fora.
+        (platform.key === 'instagram'
+          ? (f.ext === 'mp4' && !String(f.format_id || '').startsWith('dash-'))
+          : (f.vcodec && f.vcodec !== 'none')) &&
         f.format_note !== 'storyboard' &&
         f.protocol !== 'mhtml'
       );
 
       const seenHeights = new Set<number>();
+      const seenUrls = new Set<string>();
 
       for (const f of validVideoFormats) {
+        if (seenUrls.has(f.url)) continue; // Instagram repete o mesmo MP4
+        seenUrls.add(f.url);
         const height = f.height || (f.resolution ? parseInt(f.resolution.split('x')[1], 10) : 0);
-        if (height < 240) continue; // Skip ultra-low quality artifacts
+        if (height && height < 240) continue; // Skip ultra-low quality artifacts
 
         const resLabel = height ? `${height}p` : f.format_note || 'HD';
         const sizeMb = f.filesize
@@ -1226,7 +1326,10 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
   // 2. Instagram: try dedicated Instagram engine (instagram-url-direct, APIs, Cobalt, yt-dlp)
   if (platform.key === 'instagram') {
     const insta = await tryInstagram(url);
-    if (insta) return insta;
+    if (insta && insta.directVideoUrl) return insta;
+    const ytdl = await tryYtDlp(url);
+    if (ytdl && ytdl.directVideoUrl) return ytdl;
+    if (insta) return insta; // embed fallback (post privado/sem acesso)
   }
 
   // 3. Twitter / X: try FXTwitter / VxTwitter first, then yt-dlp
