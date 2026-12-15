@@ -287,6 +287,12 @@ export interface ExtractedMedia {
   platformLabel: string;
   directVideoUrl: string;
   audioUrl?: string;
+  // Post só de foto (ex.: Instagram): mediaType 'image' + imageUrl,
+  // directVideoUrl fica vazio — a UI mostra a foto e oferece construir
+  // um vídeo dela no navegador, em vez de fingir que é vídeo.
+  mediaType?: 'video' | 'image';
+  imageUrl?: string;
+  images?: string[];
   qualities: MediaQuality[];
   views?: string;
   description?: string;
@@ -403,6 +409,11 @@ export async function tryTikTokTikWM(url: string): Promise<ExtractedMedia | null
           platformLabel: 'TikTok (Photo Mode)',
           directVideoUrl: slideshowVideoUrl,
           audioUrl: audioTrack,
+          // Foto(s) do post + música, pra UI abrir a foto no site e
+          // oferecer baixar só a foto ou construir vídeo com duração
+          // escolhida (mesma função do Instagram).
+          imageUrl: d.images[0],
+          images: d.images,
           qualities,
           views: d.play_count ? `${Number(d.play_count).toLocaleString()} views` : undefined,
           sourceUrl: url,
@@ -515,6 +526,34 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
   const match = url.match(/instagram\.com\/(?:p|reel|reels|tv)\/([^/?#&]+)/i);
   const shortcode = match ? match[1] : '';
 
+  // Post só de foto: as probes que enxergam a imagem guardam a candidata
+  // aqui. Se nenhuma probe achar vídeo de verdade, devolvemos a foto como
+  // foto (mediaType 'image') em vez de cair no embed ou fingir MP4.
+  // audioUrl só é preenchido se alguma probe entregar a música da
+  // publicação — hoje nenhuma entrega (testado dez/2026), então a UI
+  // avisa com honestidade quando vier vazio.
+  let photoCandidate: { imageUrl: string; title?: string; author?: string; audioUrl?: string } | null = null;
+  const pickAudio = (list: any[]): string | undefined =>
+    list.find((m: any) => m?.url && (m.type === 'audio' || m.type === 'music' || /\.(mp3|m4a|aac|ogg)(\?|$)/i.test(m.url)))?.url;
+  const photoResult = (): ExtractedMedia => ({
+    id: shortcode || Date.now().toString(),
+    title: photoCandidate?.title || 'Instagram Foto',
+    author: photoCandidate?.author || 'Instagram Creator',
+    duration: 0,
+    thumbnail: photoCandidate?.imageUrl || '',
+    platform: 'instagram',
+    platformLabel: 'Instagram',
+    directVideoUrl: '',
+    mediaType: 'image',
+    imageUrl: photoCandidate?.imageUrl || '',
+    audioUrl: photoCandidate?.audioUrl,
+    qualities: [],
+    sourceUrl: url,
+    note: photoCandidate?.audioUrl
+      ? 'Publicação de foto com música: baixe só a foto ou construa um vídeo dela com a música da publicação, no tempo que você escolher.'
+      : 'Publicação de foto: baixe só a foto ou construa um vídeo dela no tempo que você escolher. A música da publicação não veio junto (o Instagram não entrega o áudio da foto sem login), então o vídeo é montado sem som.'
+  });
+
   // 1. Probe ultra-igdl (usa INSTAGRAM_SESSION_ID/INSTAGRAM_COOKIES do
   // ambiente se configurados — sem sessão, reels retornam 404 porque o
   // Instagram não expõe mais a URL do MP4 no HTML público, dez/2026)
@@ -524,9 +563,13 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
       sessionId: process.env.INSTAGRAM_SESSION_ID || undefined,
       cookies: process.env.INSTAGRAM_COOKIES || undefined
     });
-    const result = (await client.download(url)) as any;
+    const result = (await Promise.race([
+      client.download(url),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 10000))
+    ])) as any;
     if (result && Array.isArray(result.media) && result.media.length > 0) {
-      const topMedia = result.media.find((m: any) => m.type === 'video' && m.url && !m.url.includes('/thumb')) || result.media.find((m: any) => m.url && !m.url.includes('/thumb'));
+      const audioUrl = pickAudio(result.media) || result.audio?.url || result.music?.url || undefined;
+      const topMedia = result.media.find((m: any) => m.type === 'video' && m.url && !m.url.includes('/thumb'));
       if (topMedia && topMedia.url) {
         return {
           id: shortcode || Date.now().toString(),
@@ -537,8 +580,19 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
           platform: 'instagram',
           platformLabel: 'Instagram',
           directVideoUrl: topMedia.url,
+          mediaType: 'video',
+          audioUrl,
           qualities: [{ quality: '1080p', label: 'Instagram HD (MP4)', url: topMedia.url }],
           sourceUrl: url
+        };
+      }
+      const image = result.media.find((m: any) => m.type === 'image' && m.url);
+      if (image?.url) {
+        photoCandidate = {
+          imageUrl: image.url,
+          title: result.caption || undefined,
+          author: result.owner?.username ? `@${result.owner.username}` : undefined,
+          audioUrl
         };
       }
     }
@@ -549,9 +603,13 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
     const snap = await import('snapsave-media-downloader');
     const snapsaveFn = snap.snapsave || (snap as any).default;
     if (typeof snapsaveFn === 'function') {
-      const snapRes = (await snapsaveFn(url, { retry: 1, retryDelay: 500 })) as any;
+      const snapRes = (await Promise.race([
+        snapsaveFn(url, { retry: 1, retryDelay: 500 }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 12000))
+      ])) as any;
       if (snapRes && snapRes.success && snapRes.data?.media && Array.isArray(snapRes.data.media)) {
-        const video = snapRes.data.media.find((m: any) => m.type === 'video' && m.url && !m.url.includes('/thumb')) || snapRes.data.media.find((m: any) => m.url && !m.url.includes('/thumb'));
+        const audioUrl = pickAudio(snapRes.data.media) || snapRes.data.audio?.url || snapRes.data.music?.url || undefined;
+        const video = snapRes.data.media.find((m: any) => m.type === 'video' && m.url && !m.url.includes('/thumb'));
         if (video && video.url) {
           return {
             id: shortcode || Date.now().toString(),
@@ -562,9 +620,23 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
             platform: 'instagram',
             platformLabel: 'Instagram',
             directVideoUrl: video.url,
+            mediaType: 'video',
+            audioUrl,
             qualities: [{ quality: '1080p', label: 'Instagram HD (MP4)', url: video.url }],
             sourceUrl: url
           };
+        }
+        // Sem vídeo e com imagem: é post de foto. A URL /thumb do snapsave
+        // é a própria foto (JPEG), não miniatura de vídeo.
+        const image = snapRes.data.media.find((m: any) => m.type === 'image' && m.url);
+        if (image?.url && !photoCandidate) {
+          photoCandidate = {
+            imageUrl: image.url,
+            title: snapRes.data.description || undefined,
+            audioUrl
+          };
+        } else if (photoCandidate && audioUrl && !photoCandidate.audioUrl) {
+          photoCandidate.audioUrl = audioUrl;
         }
       }
     }
@@ -575,6 +647,11 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
     const cobalt = await tryCobalt(url);
     if (cobalt && cobalt.directVideoUrl) return cobalt;
   } catch {}
+
+  // Achou foto e nenhuma probe achou vídeo: é post de foto. Devolve a
+  // foto agora — as probes seguintes (btch/url-direct) não distinguem
+  // tipo e já entregaram o JPEG da foto disfarçado de MP4.
+  if (photoCandidate) return photoResult();
 
   // 4. Probe btch-downloader with safe timeout
   try {
@@ -602,6 +679,8 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
           platform: 'instagram',
           platformLabel: 'Instagram',
           directVideoUrl: top.url,
+          mediaType: 'video',
+          audioUrl: pickAudio(validMedia),
           qualities,
           sourceUrl: url
         };
@@ -619,7 +698,8 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
         new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 8000))
       ]) as any;
       const list = res?.url_list || res?.media_details?.map((m: any) => m.url).filter(Boolean) || [];
-      const videoUrl = list.find((u: string) => /\.mp4(\?|$)/i.test(u)) || list[0];
+      const videoUrl = list.find((u: string) => /\.mp4(\?|$)/i.test(u));
+      const audioUrl = list.find((u: string) => /\.(mp3|m4a|aac|ogg)(\?|$)/i.test(u));
       if (videoUrl) {
         return {
           id: shortcode || Date.now().toString(),
@@ -630,9 +710,15 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
           platform: 'instagram',
           platformLabel: 'Instagram',
           directVideoUrl: videoUrl,
+          mediaType: 'video',
+          audioUrl,
           qualities: [{ quality: '1080p', label: 'Instagram HD (MP4)', url: videoUrl }],
           sourceUrl: url
         };
+      }
+      const imageUrl = list.find((u: string) => /\.(jpe?g|png|webp)(\?|$)/i.test(u));
+      if (imageUrl && !photoCandidate) {
+        photoCandidate = { imageUrl, audioUrl };
       }
     }
   } catch {}
@@ -696,6 +782,9 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
       }
     }
   } catch {}
+
+  // Foto encontrada em alguma probe e nenhum vídeo: devolve a foto.
+  if (photoCandidate) return photoResult();
 
   // 8. Embed player with resilient playback and direct app link
   if (shortcode) {
@@ -1284,8 +1373,8 @@ export async function enrichMedia(media: ExtractedMedia): Promise<ExtractedMedia
     .map((c) => c.res);
 
   media.availableResolutions = available.length > 0 ? available : ['360p'];
-  if (!media.format) media.format = 'MP4';
-  if (media.hasAudio === undefined) media.hasAudio = true;
+  if (!media.format) media.format = media.mediaType === 'image' ? 'JPG' : 'MP4';
+  if (media.hasAudio === undefined) media.hasAudio = media.mediaType === 'image' ? Boolean(media.audioUrl) : true;
 
   return media;
 }
@@ -1326,7 +1415,7 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
   // 2. Instagram: try dedicated Instagram engine (instagram-url-direct, APIs, Cobalt, yt-dlp)
   if (platform.key === 'instagram') {
     const insta = await tryInstagram(url);
-    if (insta && insta.directVideoUrl) return insta;
+    if (insta && (insta.directVideoUrl || insta.mediaType === 'image')) return insta;
     const ytdl = await tryYtDlp(url);
     if (ytdl && ytdl.directVideoUrl) return ytdl;
     if (insta) return insta; // embed fallback (post privado/sem acesso)
