@@ -5,8 +5,8 @@ import { fileURLToPath } from 'url';
 import { Readable } from 'stream';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import { detectPlatform, resolveMediaUrl, ensureStandaloneYtDlp, resolveYtDlpPath, buildYouTubeAuthArgs } from './server/extractors.ts';
-import { renderTikTokSlideshowToMp4 } from './server/slideshow.ts';
+import { detectPlatform, resolveMediaUrl, ensureStandaloneYtDlp, resolveYtDlpPath, buildYouTubeAuthArgs } from './nucleo/extractors.ts';
+import { renderTikTokSlideshowToMp4 } from './nucleo/slideshow.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -85,7 +85,7 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
     const cleanUrl = url.trim();
 
     // YouTube desativado (decisão do Luis, 11/12/2026): bloqueio só no fluxo.
-    // O código de extração do YouTube em server/extractors.ts não foi mexido.
+    // O código de extração do YouTube em nucleo/extractors.ts não foi mexido.
     const ytHost = (() => {
       try {
         return new URL(cleanUrl).hostname.replace(/^www\./, '');
