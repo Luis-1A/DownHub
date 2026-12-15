@@ -176,18 +176,34 @@ interface HistoryItem {
 // orelhas no formato mp3; óculos presos na cabeça com o histórico aberto.
 // Ids prefixados com urso6- para não colidir; partes por classe p/ o CSS.
 // ---------------------------------------------------------------------------
+function periodoDoDia(d = new Date()): 'manha' | 'tarde' | 'noite' | 'madrugada' {
+  const h = d.getHours();
+  if (h >= 6 && h < 12) return 'manha';
+  if (h >= 12 && h < 18) return 'tarde';
+  if (h >= 18 && h < 23) return 'noite';
+  return 'madrugada';
+}
+const FALA_PERIODO = {
+  manha: 'Bom dia! Cole um link aqui 👇',
+  tarde: 'Boa tarde! Cole um link aqui 👇',
+  noite: 'Boa noite! Cole um link aqui 👇',
+  madrugada: 'Tá tarde… mas cola o link aí 👇',
+} as const;
+
 function UrsoMascote({
   humor,
   formato,
   historyOpen,
+  periodo,
 }: {
   humor: string;
   formato: 'mp4' | 'mp3';
   historyOpen: boolean;
+  periodo: ReturnType<typeof periodoDoDia>;
 }) {
   return (
     <svg
-      className={`urso ${formato === 'mp3' ? 'fones' : ''} ${historyOpen ? 'oculos' : ''}`}
+      className={`urso ${formato === 'mp3' || periodo === 'tarde' ? 'fones' : ''} ${historyOpen || periodo === 'manha' ? 'oculos' : ''}`}
       data-humor={humor}
       viewBox="0 0 400 400"
       aria-hidden="true"
@@ -410,8 +426,26 @@ export function App() {
   const [aspectRatio, setAspectRatio] = useState<number | null>(null); // width / height
 
   // Bear interactive emotional state & speech management
-  const [humor, setHumor] = useState<'normal' | 'feliz' | 'festa' | 'cocegas' | 'pensando' | 'atento' | 'surpreso' | 'confuso' | 'triste' | 'sono' | 'tonto'>('feliz');
-  const [balaoFala, setBalaoFala] = useState<string | null>('Oi! Cole um link aqui 👇');
+  const [periodo, setPeriodo] = useState(periodoDoDia);
+  useEffect(() => {
+    const t = setInterval(() => setPeriodo(periodoDoDia()), 60000);
+    return () => clearInterval(t);
+  }, []);
+  // Humor parado por período: madrugada dorme (zzz), noite feliz acenando;
+  // manhã/tarde normal (acessório conta a história). Reações do
+  // dispararHumor têm prioridade e depois voltam pra cá.
+  const humorBase = periodo === 'madrugada' ? 'sono' : periodo === 'noite' ? 'feliz' : 'normal';
+  const humorBaseRef = useRef(humorBase);
+  humorBaseRef.current = humorBase;
+  const [humor, setHumor] = useState<'normal' | 'feliz' | 'festa' | 'cocegas' | 'pensando' | 'atento' | 'surpreso' | 'confuso' | 'triste' | 'sono' | 'tonto'>(() => {
+    const p = periodoDoDia();
+    return p === 'madrugada' ? 'sono' : p === 'noite' ? 'feliz' : 'normal';
+  });
+  useEffect(() => {
+    // Virada de período com o urso parado: assume o humor novo
+    setHumor((atual) => (atual === 'normal' || atual === 'feliz' || atual === 'sono' ? humorBase : atual) as typeof atual);
+  }, [humorBase]);
+  const [balaoFala, setBalaoFala] = useState<string | null>(() => FALA_PERIODO[periodoDoDia()]);
   const speechIdRef = useRef(0);
   const tapTimesRef = useRef<number[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -428,7 +462,7 @@ export function App() {
       if (duracaoMs > 0) {
         setTimeout(() => {
           if (currentId === speechIdRef.current) {
-            setHumor('normal');
+            setHumor(humorBaseRef.current as typeof humor);
             setBalaoFala(null);
           }
         }, duracaoMs);
@@ -1291,11 +1325,24 @@ export function App() {
     if (media.isPhotoMode) {
       return `/api/slideshow/${media.id}.mp4?duration=${selectedPhotoDuration}&download=true&filename=${encodeURIComponent((media.title || 'tiktok_photos').replace(/["\r\n/\\]/g, '_') + '.mp4')}`;
     }
-    const base = media.downloadVideoUrl || media.proxyVideoUrl || media.directVideoUrl || '';
-    if (!base) return '';
-    const hasQuery = base.includes('?');
-    const separator = hasQuery ? '&' : '?';
-    return `${base}${separator}quality=${selectedQuality}&volume=${selectedVolume}`;
+    // Escolhe de verdade entre as qualities retornadas (antes o seletor só
+    // anexava ?quality= que o proxy ignorava e baixava sempre a mesma URL).
+    // auto/max = maior qualidade disponível (com áudio, garantido no servidor).
+    const qs = (media.qualities || []).filter((q) => q.proxyUrl || q.url);
+    if (qs.length > 0) {
+      const heightOf = (q: MediaQuality) => {
+        const m = String(q.quality).match(/(\d{3,4})/);
+        return m ? parseInt(m[1], 10) : 0;
+      };
+      const sorted = [...qs].sort((a, b) => heightOf(b) - heightOf(a));
+      let chosen = sorted[0];
+      if (selectedQuality !== 'auto' && selectedQuality !== 'max') {
+        const target = parseInt(selectedQuality, 10);
+        chosen = sorted.find((q) => heightOf(q) > 0 && heightOf(q) <= target) || sorted[sorted.length - 1];
+      }
+      if (chosen) return chosen.proxyUrl || chosen.url;
+    }
+    return media.downloadVideoUrl || media.proxyVideoUrl || media.directVideoUrl || '';
   }, [media, selectedQuality, selectedVolume, selectedPhotoDuration]);
 
   const bestAudioUrl = useMemo(() => {
@@ -1656,7 +1703,7 @@ export function App() {
             aria-label="Falar com o urso"
             title="Toque no urso para fazer carinho!"
           >
-            <UrsoMascote humor={humor} formato={formato} historyOpen={historyOpen} />
+            <UrsoMascote humor={humor} formato={formato} historyOpen={historyOpen} periodo={periodo} />
           </button>
 
           {/* Speech bubble - dismissible on click */}
