@@ -106,10 +106,22 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
     console.log(`[pornhub3.0] Resolving: ${cleanUrl} (mode: ${mode}, quality: ${quality})`);
     const media = await resolveMediaUrl(cleanUrl, mode);
 
-    if (!media || (!media.directVideoUrl && (!media.qualities || media.qualities.length === 0))) {
+    if (!media || (!media.directVideoUrl && !media.imageUrl && !media.embedUrl && (!media.qualities || media.qualities.length === 0))) {
       return res.status(422).json({
         success: false,
         error: 'Não foi possível extrair o vídeo ou áudio deste link. Verifique se a postagem é pública ou tente outro link.'
+      });
+    }
+
+    // Special Case: post só de foto (Instagram) — foto + música se houver
+    if (media.mediaType === 'image' && media.imageUrl) {
+      const proxyImageUrl = `/api/proxy?url=${encodeURIComponent(media.imageUrl)}&filename=${encodeURIComponent(media.title + '.jpg')}`;
+      const proxyAudioUrl = media.audioUrl
+        ? `/api/proxy?url=${encodeURIComponent(media.audioUrl)}&filename=${encodeURIComponent(media.title + '.mp3')}`
+        : undefined;
+      return res.json({
+        success: true,
+        media: { ...media, proxyImageUrl, proxyAudioUrl, downloadAudioUrl: proxyAudioUrl }
       });
     }
 
@@ -131,6 +143,12 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
           downloadVideoUrl,
           proxyAudioUrl: downloadAudioUrl,
           downloadAudioUrl,
+          proxyImageUrl: media.imageUrl
+            ? `/api/proxy?url=${encodeURIComponent(media.imageUrl)}&filename=${encodeURIComponent(media.title + '.jpg')}`
+            : undefined,
+          proxyImages: Array.isArray(media.images)
+            ? media.images.map((u: string, i: number) => `/api/proxy?url=${encodeURIComponent(u)}&filename=${encodeURIComponent(media.title + `_${i + 1}.jpg`)}`)
+            : undefined,
           qualities: [
             {
               quality: '1080p',
