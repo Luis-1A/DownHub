@@ -1,4 +1,4 @@
-import { resolveMediaUrl } from '../server/extractors.ts';
+import { resolveMediaUrl } from '../nucleo/extractors.ts';
 
 // Vercel Serverless Function: /api/batch
 //

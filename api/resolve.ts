@@ -1,4 +1,4 @@
-import { resolveMediaUrl } from '../server/extractors.ts';
+import { resolveMediaUrl } from '../nucleo/extractors.ts';
 
 // Vercel Serverless Function: /api/resolve
 export default async function handler(req: any, res: any) {
@@ -21,7 +21,7 @@ export default async function handler(req: any, res: any) {
 
     // YouTube desativado (decisão do Luis, 11/12/2026): o aviso é dado pelo
     // urso na interface; aqui o fluxo só é bloqueado, sem apagar o código de
-    // extração do YouTube (server/extractors.ts, PR #5 tv_embedded, PO Token
+    // extração do YouTube (nucleo/extractors.ts, PR #5 tv_embedded, PO Token
     // e cookies continuam intactos para reativar depois).
     const ytHost = (() => {
       try {
@@ -41,6 +41,8 @@ export default async function handler(req: any, res: any) {
     const mode = format === 'audio' ? 'audio' : 'auto';
 
     const media = await resolveMediaUrl(cleanUrl, mode);
+    // Auditoria silenciosa da qualidade entregue (logs da Vercel)
+    if (media) console.log('[downhub] resolve', media.platform, media.mediaType || 'video', 'qualities:', (media.qualities || []).map((q: any) => q.quality).join(',') || '-', 'direct:', media.directVideoUrl ? 'sim' : 'não');
     if (!media || (!media.directVideoUrl && !media.imageUrl && !media.embedUrl && (!media.qualities || media.qualities.length === 0))) {
       return res.status(422).json({
         success: false,
