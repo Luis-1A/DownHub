@@ -41,7 +41,7 @@ export default async function handler(req: any, res: any) {
     const mode = format === 'audio' ? 'audio' : 'auto';
 
     const media = await resolveMediaUrl(cleanUrl, mode);
-    if (!media || (!media.directVideoUrl && (!media.qualities || media.qualities.length === 0))) {
+    if (!media || (!media.directVideoUrl && !media.embedUrl && (!media.qualities || media.qualities.length === 0))) {
       return res.status(422).json({
         success: false,
         error: 'Não foi possível extrair a mídia deste link. Verifique se a postagem é pública.'
@@ -52,10 +52,14 @@ export default async function handler(req: any, res: any) {
       ? media.title.replace(/[/\\?%*:|"<>]/g, '_').trim()
       : 'pornhub3.0_media';
 
-    const proxyVideoUrl = `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(safeTitle + '.mp4')}`;
+    const proxyVideoUrl = media.directVideoUrl
+      ? `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(safeTitle + '.mp4')}`
+      : '';
     const proxyAudioUrl = media.audioUrl
       ? `/api/proxy?url=${encodeURIComponent(media.audioUrl)}&filename=${encodeURIComponent(safeTitle + '.mp3')}`
-      : `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(safeTitle + '.mp3')}&asAudio=true`;
+      : media.directVideoUrl
+        ? `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(safeTitle + '.mp3')}&asAudio=true`
+        : '';
 
     return res.status(200).json({
       success: true,
