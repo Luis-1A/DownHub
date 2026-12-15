@@ -1072,15 +1072,30 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
     stdoutData = await runYtDlp(binaryPath, authArgs);
   } catch (err: any) {
     const errText = String(err?.stderr || err?.message || '');
-    // Bot-check on the first attempt: retry once with a different player
-    // client (keeping cookies, dropping the web-bound PO token). This is
-    // the combination that actually downloads from flagged IPs.
-    if (isYouTube && /sign in to confirm|not a bot/i.test(errText) && authArgs.length > 0) {
-      console.warn('[pornhub3.0] YouTube bot-check on web client, retrying with android_vr client + cookies');
-      try {
-        stdoutData = await runYtDlp(binaryPath, await buildYouTubeAuthArgsWithClient(url, 'android_vr'));
-      } catch {
-        // fall through to the standalone-binary retry below
+    // Bot-check on the first attempt: the web player client is the one
+    // YouTube challenges on flagged datacenter IPs ("Sign in to confirm
+    // you're not a bot", or the player response failing to load, which
+    // surfaces in yt-dlp as the `new_player_ytcfg` error). Other player
+    // clients are NOT challenged the same way and need neither cookies
+    // nor a PO Token:
+    //   - tv_embedded: full quality ladder (validated Dec 2026, no auth:
+    //     Luis's video 39 formats up to 1080p, real download verified)
+    //   - android_vr: single combined 360p format (fallback of last resort)
+    // This retry runs even with no cookies / no PO Token configured — the
+    // old code only retried when auth args existed, so without them the
+    // web failure was final and YouTube stayed broken.
+    if (
+      isYouTube &&
+      /sign in to confirm|not a bot|bot challenge|new_player_ytcfg|unable to extract.*player|player response/i.test(errText)
+    ) {
+      for (const client of ['tv_embedded', 'android_vr']) {
+        if (stdoutData) break;
+        console.warn(`[pornhub3.0] YouTube bot-check on web client, retrying with ${client} client (no PO token needed)`);
+        try {
+          stdoutData = await runYtDlp(binaryPath, await buildYouTubeAuthArgsWithClient(url, client));
+        } catch {
+          // try the next client
+        }
       }
     }
     if (!stdoutData) {
