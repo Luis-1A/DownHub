@@ -2,5 +2,5 @@
   "name": "DownHub - Fast Multimedia Downloader",
   "description": "Baixador multimídia ultrarrápido DownHub com suporte a vídeos e áudios em alta definição, sem login e 100% grátis.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }
