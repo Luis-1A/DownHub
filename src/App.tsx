@@ -169,6 +169,46 @@ interface HistoryItem {
 }
 
 // ---------------------------------------------------------------------------
+// Download com o melhor áudio (regra do Luis: áudio melhor possível).
+// Quando o servidor sinaliza precisaMuxAudio, NENHUM caminho de download
+// pode cair no proxy/direto (áudio embutido ruim, ex.: 50 kbps): o arquivo
+// sai sempre pelo remux do servidor (melhor vídeo + faixa separada).
+// Não dependemos de downloadVideoUrl já vir como /api/remux — se vier
+// proxy (deploy parcial/cache), montamos a URL do remux aqui mesmo a
+// partir de directVideoUrl + audioUrl.
+const nomeArquivoVideo = (title?: string) =>
+  `${(title || 'video').replace(/["\r\n/\\]/g, '_')}.mp4`;
+
+const urlRemuxServidor = (videoUrl?: string, audioUrl?: string, title?: string): string =>
+  videoUrl && audioUrl
+    ? `/api/remux?video=${encodeURIComponent(videoUrl)}&audio=${encodeURIComponent(audioUrl)}`
+      + `&filename=${encodeURIComponent(nomeArquivoVideo(title))}&download=true`
+    : '';
+
+// URL de download padrão da mídia: remux quando precisaMuxAudio.
+const urlDownloadPadrao = (m: ExtractedMedia): string => {
+  if (m.precisaMuxAudio && !m.isPhotoMode) {
+    if (m.downloadVideoUrl?.includes('/api/remux')) return m.downloadVideoUrl;
+    const montada = urlRemuxServidor(m.directVideoUrl, m.audioUrl, m.title);
+    if (montada) return montada;
+    if (m.proxyVideoUrl?.includes('/api/remux')) return m.proxyVideoUrl;
+    // Sem audioUrl não há o que remontar: cai no fluxo normal abaixo
+    // (nunca impedir de baixar).
+  }
+  return m.downloadVideoUrl || m.proxyVideoUrl || m.directVideoUrl || '';
+};
+
+// URL de download de uma qualidade específica: idem, remux quando
+// precisaMuxAudio (vídeo daquela qualidade + faixa de áudio melhor).
+const urlDownloadQualidade = (m: ExtractedMedia, q: MediaQuality): string => {
+  if (m.precisaMuxAudio && !m.isPhotoMode) {
+    const montada = urlRemuxServidor(q.url, m.audioUrl, m.title);
+    if (montada) return montada;
+  }
+  return q.proxyUrl || q.url || '';
+};
+
+// ---------------------------------------------------------------------------
 // URSO MASCOTE v6 (SVG desenhado em código — mexe e reage)
 // Visual aprovado pelo Luis em 14/12/2026: urso fofo liso sem relevo, sem
 // língua, cachecol de mel com franjas, almofadinhas e garrinhas. Animações
@@ -763,7 +803,7 @@ export function App() {
     platformLabel: m.platformLabel,
     thumbnail: m.thumbnail,
     url: m.sourceUrl,
-    downloadUrl: m.proxyVideoUrl || m.directVideoUrl,
+    downloadUrl: urlDownloadPadrao(m),
     timestamp: Date.now(),
     format: formato === 'mp3' ? 'audio' : 'video'
   });
@@ -846,7 +886,7 @@ export function App() {
         ok: Boolean(it.success && it.media),
         titulo: it.media?.title,
         plataforma: it.media?.platformLabel,
-        downloadUrl: it.media?.proxyVideoUrl || it.media?.directVideoUrl,
+        downloadUrl: it.media ? urlDownloadPadrao(it.media) : undefined,
         erro:
           it.url && YOUTUBE_DESATIVADO && isYouTubeUrl(it.url)
             ? 'YouTube desativado no momento 🐻'
@@ -951,7 +991,7 @@ export function App() {
         platformLabel: item.platformLabel,
         thumbnail: item.thumbnail,
         url: rawUrl,
-        downloadUrl: item.proxyVideoUrl || item.directVideoUrl || item.proxyImageUrl || item.imageUrl || '',
+        downloadUrl: urlDownloadPadrao(item) || item.proxyImageUrl || item.imageUrl || '',
         timestamp: Date.now(),
         format: formato === 'mp3' ? 'audio' : 'video'
       });
@@ -1330,10 +1370,14 @@ export function App() {
       return `/api/slideshow/${media.id}.mp4?duration=${selectedPhotoDuration}&download=true&filename=${encodeURIComponent((media.title || 'tiktok_photos').replace(/["\r\n/\\]/g, '_') + '.mp4')}`;
     }
     // Melhor par vídeo+áudio: na qualidade automática/máxima, o download
-    // vai pelo remux do servidor (melhor vídeo + faixa de áudio separada).
-    if (media.precisaMuxAudio && (selectedQuality === 'auto' || selectedQuality === 'max')
-        && media.downloadVideoUrl?.includes('/api/remux')) {
-      return media.downloadVideoUrl;
+    // vai pelo remux do servidor (melhor vídeo + faixa de áudio separada),
+    // SEM depender de downloadVideoUrl já vir como /api/remux: se vier
+    // proxy, urlDownloadPadrao monta o remux de directVideoUrl+audioUrl.
+    // (Bug ao vivo 15/12/2026: o gate includes('/api/remux') falhava e o
+    // fluxo caía nas qualities via /api/proxy, áudio de 50 kbps.)
+    if (media.precisaMuxAudio && (selectedQuality === 'auto' || selectedQuality === 'max')) {
+      const remux = urlDownloadPadrao(media);
+      if (remux.includes('/api/remux')) return remux;
     }
     // Escolhe de verdade entre as qualities retornadas (antes o seletor só
     // anexava ?quality= que o proxy ignorava e baixava sempre a mesma URL).
@@ -1350,9 +1394,11 @@ export function App() {
         const target = parseInt(selectedQuality, 10);
         chosen = sorted.find((q) => heightOf(q) > 0 && heightOf(q) <= target) || sorted[sorted.length - 1];
       }
-      if (chosen) return chosen.proxyUrl || chosen.url;
+      // Com precisaMuxAudio, até a qualidade manual sai pelo remux do
+      // servidor (vídeo escolhido + áudio melhor) — nunca proxy/direto.
+      if (chosen) return urlDownloadQualidade(media, chosen);
     }
-    return media.downloadVideoUrl || media.proxyVideoUrl || media.directVideoUrl || '';
+    return urlDownloadPadrao(media);
   }, [media, selectedQuality, selectedVolume, selectedPhotoDuration]);
 
   const bestAudioUrl = useMemo(() => {
@@ -1375,6 +1421,15 @@ export function App() {
     if (!media?.precisaMuxAudio || media.isPhotoMode || remontandoAudio
         || bestVideoUrl.includes('/api/remux')) {
       dispararHumor('festa', media?.isPhotoMode ? 'Baixando carrossel em vídeo MP4! 🎬' : 'Baixando seu vídeo MP4! 🎉', 3500);
+      return;
+    }
+    // Defesa em profundidade: precisaMuxAudio e o alvo não é remux —
+    // nunca deixar o clique baixar proxy/direto com o áudio ruim.
+    const remux = urlDownloadPadrao(media);
+    if (remux.includes('/api/remux')) {
+      e.preventDefault();
+      dispararHumor('festa', 'Baixando seu vídeo MP4! 🎉', 3500);
+      window.location.href = remux;
       return;
     }
     e.preventDefault();
@@ -2599,7 +2654,7 @@ export function App() {
                       {media.qualities.map((q, idx) => (
                         <a
                           key={`${q.quality}-${idx}`}
-                          href={q.proxyUrl || q.url}
+                          href={urlDownloadQualidade(media, q)}
                           download={`${(media.title || 'video').replace(/["\r\n/\\]/g, '_')}_${q.quality}.mp4`}
                           className="flex items-center justify-between p-3 rounded-xl bg-white/5 hover:bg-white/10 text-xs border border-[var(--line)] text-[var(--ink)] transition-colors"
                         >
