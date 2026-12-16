@@ -1201,7 +1201,7 @@ export function App() {
     }
   };
 
-  // Caminho principal (dica do Claude via Luis): WebCodecs + mp4-muxer,
+  // Caminho principal: WebCodecs + mp4-muxer,
   // MP4 H.264+AAC nativo e rápido (não é tempo real). mp4-muxer entra por
   // import dinâmico só no clique (~156 KB), não incha a home. Formato
   // 9:16 com fundo desfocado da própria foto, dimensões pares, teto 60s,
