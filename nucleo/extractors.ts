@@ -588,7 +588,6 @@ export function detectPlatform(rawUrl: string): { key: string; label: string } {
     const url = new URL(rawUrl);
     const host = url.hostname.toLowerCase();
     
-    if (host.includes('pornhub.com')) return { key: 'pornhub', label: 'Pornhub' };
     if (host.includes('xvideos.com')) return { key: 'xvideos', label: 'XVideos' };
     if (host.includes('redtube.com')) return { key: 'redtube', label: 'Redtube' };
     if (host.includes('spankbang.com')) return { key: 'spankbang', label: 'SpankBang' };
@@ -804,7 +803,7 @@ export async function tryTikTokTikWM(url: string): Promise<ExtractedMedia | null
       };
     }
   } catch (err: any) {
-    console.warn('[pornhub3.0] TikWM extractor warning:', err?.message || err);
+    console.warn('[downhub] TikWM extractor warning:', err?.message || err);
   }
   return null;
 }
@@ -1331,7 +1330,7 @@ export async function tryCobalt(url: string, mode: 'auto' | 'audio' = 'auto'): P
       headers: {
         'Accept': 'application/json',
         'Content-Type': 'application/json',
-        'User-Agent': 'pornhub3.0-downloader/3.0'
+        'User-Agent': 'downhub-downloader/1.0'
       },
       body: JSON.stringify({
         url,
@@ -1489,7 +1488,7 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
   const authArgs = isYouTube ? await buildYouTubeAuthArgs(url) : [];
   if (isYouTube) {
     console.log(
-      `[pornhub3.0] YouTube auth: cookies=${Boolean(resolveYouTubeCookiesPath())} po_token=${authArgs.some((a) => a.startsWith('youtube:po_token'))}`
+      `[downhub] YouTube auth: cookies=${Boolean(resolveYouTubeCookiesPath())} po_token=${authArgs.some((a) => a.startsWith('youtube:po_token'))}`
     );
   }
 
@@ -1501,7 +1500,7 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
     // client (keeping cookies, dropping the web-bound PO token). This is
     // the combination that actually downloads from flagged IPs.
     if (isYouTube && /sign in to confirm|not a bot/i.test(errText) && authArgs.length > 0) {
-      console.warn('[pornhub3.0] YouTube bot-check on web client, retrying with android_vr client + cookies');
+      console.warn('[downhub] YouTube bot-check on web client, retrying with android_vr client + cookies');
       try {
         stdoutData = await runYtDlp(binaryPath, await buildYouTubeAuthArgsWithClient(url, 'android_vr'));
       } catch {
@@ -1626,7 +1625,7 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
       hasAudio: Boolean(bestAudioUrl || (info.acodec && info.acodec !== 'none'))
     };
   } catch (parseErr) {
-    console.warn('[pornhub3.0] Error parsing yt-dlp output:', parseErr);
+    console.warn('[downhub] Error parsing yt-dlp output:', parseErr);
     return null;
   }
 }
@@ -1649,7 +1648,7 @@ export async function tryDirectHtmlScrape(url: string): Promise<ExtractedMedia |
 
     // Title
     const titleMatch = html.match(/<title>([^<]+)<\/title>/i) || html.match(/<meta property="og:title" content="([^"]+)"/i);
-    const rawTitle = titleMatch ? titleMatch[1].replace(/ - Pornhub\.com| - XVIDEOS\.COM| - RedTube/gi, '').trim() : `${platform.label} Media`;
+    const rawTitle = titleMatch ? titleMatch[1].replace(/ - XVIDEOS\.COM| - RedTube/gi, '').trim() : `${platform.label} Media`;
 
     // Thumbnail
     const thumbMatch = html.match(/<meta property="og:image" content="([^"]+)"/i) ||
@@ -1660,26 +1659,6 @@ export async function tryDirectHtmlScrape(url: string): Promise<ExtractedMedia |
     // Video streams
     const qualities: MediaQuality[] = [];
     
-    // Pornhub mediaDefinitions / flashvars
-    const phMatch = html.match(/mediaDefinitions\s*:\s*(\[.+?\])\s*,\s*video_unavailable/s) ||
-                    html.match(/flashvars_\d+\s*=\s*(\{.+?\});/s);
-    if (phMatch) {
-      try {
-        const mediaDefs = JSON.parse(phMatch[1]);
-        if (Array.isArray(mediaDefs)) {
-          for (const item of mediaDefs) {
-            if (item.videoUrl && item.format === 'mp4') {
-              qualities.push({
-                quality: `${item.quality}p`,
-                label: `${item.quality}p Full MP4`,
-                url: item.videoUrl
-              });
-            }
-          }
-        }
-      } catch {}
-    }
-
     // XVideos html5player
     const xvHigh = html.match(/html5player\.setVideoUrlHigh\('([^']+)'\)/i);
     const xvLow = html.match(/html5player\.setVideoUrlLow\('([^']+)'\)/i);
@@ -1878,8 +1857,8 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
     if (ytdl) return ytdl;
   }
 
-  // 7. Pornhub & Adult platforms: direct HTML scraper first (gets flashvars/mediaDefinitions), then yt-dlp
-  if (['pornhub', 'xvideos', 'redtube', 'spankbang', 'youporn'].includes(platform.key)) {
+  // 7. Adult platforms: direct HTML scraper first, then yt-dlp
+  if (['xvideos', 'redtube', 'spankbang', 'youporn'].includes(platform.key)) {
     const htmlScrape = await tryDirectHtmlScrape(url);
     if (htmlScrape) return htmlScrape;
     const ytdl = await tryYtDlp(url);

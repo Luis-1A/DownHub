@@ -49,7 +49,7 @@ async function downloadFile(url: string, destPath: string): Promise<boolean> {
     fs.writeFileSync(destPath, Buffer.from(arrayBuf));
     return fs.existsSync(destPath) && fs.statSync(destPath).size > 500;
   } catch (err: any) {
-    console.warn(`[pornhub3.0] downloadFile error (${url.slice(0, 50)}...):`, err?.message || err);
+    console.warn(`[downhub] downloadFile error (${url.slice(0, 50)}...):`, err?.message || err);
     return false;
   }
 }
@@ -150,14 +150,14 @@ export async function renderTikTokSlideshowToMp4(
       cachedVideo
     );
 
-    console.log(`[pornhub3.0] Starting FFmpeg synthesis for TikTok Photo Mode ${id} (${validImages.length} images)...`);
+    console.log(`[downhub] Starting FFmpeg synthesis for TikTok Photo Mode ${id} (${validImages.length} images)...`);
     await execFileAsync(ffmpegPath, args, { timeout: 45000 });
 
     if (!fs.existsSync(cachedVideo) || fs.statSync(cachedVideo).size < 1000) {
       throw new Error('Falha ao gerar o arquivo MP4 do Photo Mode.');
     }
 
-    console.log(`[pornhub3.0] Successfully synthesized TikTok Photo Mode ${id}: ${cachedVideo} (${fs.statSync(cachedVideo).size} bytes)`);
+    console.log(`[downhub] Successfully synthesized TikTok Photo Mode ${id}: ${cachedVideo} (${fs.statSync(cachedVideo).size} bytes)`);
     return cachedVideo;
   } finally {
     // Clean up temporary build artifacts
