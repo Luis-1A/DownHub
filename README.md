@@ -1,6 +1,6 @@
 # DownHub 🐻🍯
 
-Baixador de vídeos do **TikTok** e **Instagram** sem anúncios, direto no navegador.
+Baixador de vídeos do **TikTok** e do **Instagram** sem anúncios, direto no navegador.
 
 👉 **Use agora: https://downhub-five.vercel.app/**
 
@@ -14,10 +14,68 @@ Baixador de vídeos do **TikTok** e **Instagram** sem anúncios, direto no naveg
 
 ## Como funciona
 
-- **Front**: React + Vite + TypeScript, com o urso mascote animado (ele muda conforme o período do dia).
-- **Núcleo** (`nucleo/`): extratores, sonda MP4 (lê o `moov` pra medir resolução e bitrate real de áudio/vídeo), ranking de qualidade e remux por cópia de bytes — tudo em Node/TypeScript, sem dependência pesada.
-- **API** (`api/`): entradas serverless da Vercel que chamam o núcleo.
-- Hospedado na Vercel.
+### Visão geral
+
+```
+Você cola o link
+      │
+      ▼
+  api/resolve ──► nucleo/extractors ──► candidatos da plataforma
+      │                                      │
+      │                                sonda MP4 (mede
+      │                                cada candidato)
+      │                                      │
+      │                                ranking de qualidade
+      │                                      │
+      ▼                                      ▼
+  api/proxy  ◄──────────────  melhor arquivo escolhido
+  api/remux  ◄──────────────  (ou vídeo + áudio remontados)
+      │
+      ▼
+  download no seu aparelho
+```
+
+- **Front** (`src/`): React + Vite + TypeScript, com o urso mascote animado (ele muda conforme o período do dia: óculos de manhã, fone à tarde, acenando à noite, dormindo de madrugada).
+- **API** (`api/`): entradas serverless da Vercel. Elas só recebem o pedido e chamam o núcleo.
+- **Núcleo** (`nucleo/`): onde o DownHub pensa. Detalhe abaixo.
+- Hospedado na Vercel. Histórico e favoritos ficam só no seu aparelho.
+
+### O núcleo, em detalhe
+
+O núcleo é Node/TypeScript puro, sem dependência pesada. Ele resolve um problema que a maioria dos baixadores ignora: **a plataforma mente**. O campo chamado "HD" às vezes é vídeo fraco, e o vídeo mais bonito às vezes vem com áudio de radinho. Então o núcleo não confia em nome de campo — ele mede.
+
+**1. Extratores** (`nucleo/extractors.ts`)
+Recebem o link e perguntam pra plataforma quais arquivos existem: vídeo em várias qualidades, foto, faixa de música separada. Cada resposta vira uma lista de *candidatos*.
+
+**2. Sonda MP4**
+Pra cada candidato, o núcleo baixa só o comecinho do arquivo (o `moov`, a tabela interna do MP4) e lê a verdade:
+- resolução real (largura × altura);
+- bitrate real de vídeo;
+- bitrate real de áudio, somando o tamanho das amostras de som e dividindo pela duração da trilha.
+
+Isso custa poucos KB por candidato, não o arquivo inteiro.
+
+**3. Ranking de qualidade**
+Cada candidato ganha uma nota:
+- resolução é o que mais pesa;
+- bitrate de vídeo entra como desempate;
+- **áudio fraco é penalizado pesado** — abaixo de ~64 kbps a nota despenca. Vídeo bonito com som ruim perde pra vídeo um pouco menor com som limpo.
+
+**4. Áudio melhor possível** (`nucleo/remux.ts`)
+Às vezes *todos* os vídeos vêm com áudio ruim, mas a plataforma guarda uma faixa de áudio separada bem melhor. Nesse caso o núcleo junta o melhor vídeo com o melhor áudio **por cópia de bytes**: ele monta um MP4 novo reaproveitando os pedaços originais, sem recodificar e sem perder qualidade. Se qualquer coisa falhar, entrega o vídeo normal — o download nunca é bloqueado.
+
+**5. Foto e slideshow** (`nucleo/slideshow.ts`)
+Post de foto não é erro: a foto abre no site, com a música da publicação quando ela vem, e dá pra baixar só a foto. Se nem o vídeo nem a foto vierem, baixa a capa. **Nunca impede de baixar.**
+
+**6. Entrega** (`nucleo/proxy.ts`)
+O arquivo desce em streaming, sem recompressão, com suporte a pausar e retomar (Range/206).
+
+### Regras da casa
+
+- Nada de anúncio.
+- Nada de impedir download — nem que seja só a foto/capa.
+- Qualidade medida de verdade, sem prometer o que a plataforma não entrega.
+- Áudio melhor possível, sempre.
 
 ## Rodando local
 
@@ -33,8 +91,6 @@ O código é público e ajuda é bem-vinda!
 - Achou bug? Abre uma **issue** com o link que falhou.
 - Quer melhorar? Faz um **fork**, mexe e manda um **pull request**.
 - Ideias boas: novos extratores, melhorar o ranking de qualidade, animações do urso, acessibilidade.
-
-Regras da casa: nada de anúncio, nada de impedir download, e qualidade medida de verdade — sem prometer o que a plataforma não entrega.
 
 ## Aviso
 
