@@ -485,7 +485,7 @@ export function pontuarCandidato(sonda: SondaMp4 | null, bytes = 0): number {
   let notaAudio = 0.5;
   const kbps = sonda?.audioBitrateKbps;
   if (kbps) {
-    // Escala do ChatGPT (kbps total): <48=0, 48-63=5, 64-95=15,
+    // Escala de áudio (kbps total): <48=0, 48-63=5, 64-95=15,
     // 96-127=35, 128-159=60, 160-191=80, 192-255=92, >=256=100.
     // HE-AAC/Opus entram pelo bitrate efetivo antes da escala.
     const mult = /opus/i.test(sonda?.audioCodec || '') ? 1.4
@@ -503,7 +503,7 @@ export function pontuarCandidato(sonda: SondaMp4 | null, bytes = 0): number {
     const efetivo = sonda.videoBitrateKbps / (hevc ? 0.6 : 1);
     notaVideo = clamp01(((efetivo / (px / 1e6)) - 200) / 800);
   }
-  // Consenso Claude+Gemini+ChatGPT: resolução em log2 (dominante, mas
+  // Resolução em log2 (dominante, mas
   // com retorno decrescente) + áudio/vídeo ponderados + limiar duro:
   // áudio <64 kbps perde de propósito pra um vídeo menor com som bom,
   // 64-80 ainda é penalizado, satura em ~128 kbps.
