@@ -69,7 +69,8 @@ export default async function handler(req: any, res: any) {
           success: true,
           media: {
             ...media,
-            proxyVideoUrl
+            proxyVideoUrl,
+            downloadVideoUrl: proxyVideoUrl
           }
         };
       } else {
