@@ -28,15 +28,6 @@ import {
   ListVideo,
   Menu
 } from 'lucide-react';
-import {
-  testFirebaseConnection,
-  saveDownloadToFirestore,
-  fetchDownloadsFromFirestore,
-  deleteDownloadFromFirestore,
-  autoCleanupFirestore,
-  clearAllFirestoreDownloads,
-  type CloudDownloadRecord
-} from './lib/firebase.ts';
 
 // Platform recognition map
 const REDES: Record<string, string> = {
@@ -164,7 +155,6 @@ interface HistoryItem {
   downloadUrl: string;
   timestamp: number;
   format: 'video' | 'audio';
-  cloudSynced?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -598,45 +588,15 @@ export function App() {
     }
   };
 
-  // Firebase initialization and history loading
+  // Histórico só no aparelho (localStorage, sem nuvem)
   useEffect(() => {
-    testFirebaseConnection();
-
-    // Auto cleanup of items older than 48 hours
-    autoCleanupFirestore(48, 30).catch(() => {});
-
-    // Load from Firestore with LocalStorage fallback
-    const carregarHistorico = async () => {
-      try {
-        const cloudItems = await fetchDownloadsFromFirestore();
-        if (cloudItems && cloudItems.length > 0) {
-          const mapped: HistoryItem[] = cloudItems.map((c) => ({
-            id: c.id,
-            title: c.title,
-            platform: c.platform,
-            platformLabel: c.platformLabel,
-            thumbnail: c.thumbnail,
-            url: c.url,
-            downloadUrl: c.downloadUrl,
-            timestamp: c.timestamp,
-            format: c.format,
-            cloudSynced: true
-          }));
-          setHistory(mapped);
-          localStorage.setItem('downhub:history', JSON.stringify(mapped));
-          return;
-        }
-      } catch {}
-
-      try {
-        const local = localStorage.getItem('downhub:history');
-        if (local) {
-          setHistory(JSON.parse(local));
-        }
-      } catch {}
-    };
-
-    carregarHistorico();
+    try {
+      const local = localStorage.getItem('downhub:history');
+      if (local) {
+        const itens = JSON.parse(local);
+        if (Array.isArray(itens)) setHistory(itens.slice(0, 30));
+      }
+    } catch {}
   }, []);
 
   // Tema claro/escuro: aplica no <html> e persiste
@@ -664,7 +624,7 @@ export function App() {
     return () => window.removeEventListener('beforeinstallprompt', onInstalar);
   }, []);
 
-  // Save history item locally and sync with Firestore
+  // Salva o item no histórico local (localStorage)
   const salvarNoHistorico = (item: HistoryItem) => {
     setHistory((prev) => {
       const filtered = prev.filter((h) => h.url !== item.url);
@@ -675,27 +635,14 @@ export function App() {
       return updated;
     });
 
-    const cloudRecord: CloudDownloadRecord = {
-      id: item.id,
-      title: item.title,
-      url: item.url,
-      downloadUrl: item.downloadUrl,
-      platform: item.platform,
-      platformLabel: item.platformLabel,
-      thumbnail: item.thumbnail,
-      format: item.format,
-      timestamp: item.timestamp
-    };
-    saveDownloadToFirestore(cloudRecord).catch(() => {});
   };
 
-  const limparHistoricoTotal = async () => {
+  const limparHistoricoTotal = () => {
     setHistory([]);
     try {
       localStorage.removeItem('downhub:history');
     } catch {}
-    await clearAllFirestoreDownloads();
-    dispararHumor('feliz', 'Banco de dados limpo!', 2500);
+    dispararHumor('feliz', 'Histórico limpo!', 2500);
   };
 
   // Detect network label for badge
@@ -2703,7 +2650,7 @@ export function App() {
       </main>
 
       {/* ============================================================
-         HISTORY DRAWER (Sliding panel with Firestore & LocalStorage)
+         HISTORY DRAWER (painel deslizante, histórico/favoritos no localStorage)
          ============================================================ */}
       <aside className={`painel-drawer ${historyOpen ? 'aberto' : ''}`} aria-label="Histórico de downloads">
         <header className="flex justify-between items-center mb-4 pb-2 border-b border-[var(--line)]">
@@ -2748,10 +2695,10 @@ export function App() {
           </button>
         </div>
 
-        {/* Database cleanup button */}
+        {/* Limpar histórico local */}
         <div className="flex items-center justify-between mb-4 px-1">
           <span className="text-xs text-[var(--muted)]">
-            Itens sincronizados com Firestore (expurgo automático de 48h ativo).
+            Histórico e favoritos ficam só neste aparelho.
           </span>
           {history.length > 0 && (
             <button
@@ -2760,7 +2707,7 @@ export function App() {
               className="text-xs text-[var(--bad)] hover:underline flex items-center gap-1 cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>Limpar Banco de Dados</span>
+              <span>Limpar Histórico</span>
             </button>
           )}
         </div>
