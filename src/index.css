@@ -441,22 +441,49 @@
   }
 }
 
-/* BALÃO DE FALA */
+/* BALÃO DE FALA — centralizado no eixo do urso (o palco é flex em
+   coluna com align-items:center; o balão se ancora nesse mesmo eixo
+   com align-self/margin-inline auto, largura proporcional à do urso
+   e rabinho no centro apontando pra ele). Antes ele tinha só 168px
+   sob um urso de até 310px, origem da animação à esquerda e nenhum
+   rabinho — lia como descentralizado mesmo estando no meio. */
 .balao {
-  margin-top: 22px;
-  max-width: 168px;
-  padding: 10px 14px;
-  border-radius: 18px 18px 18px 4px;
+  position: relative;
+  z-index: 1;
+  align-self: center;
+  width: fit-content;
+  max-width: min(320px, 100%);
+  margin: 16px auto 0;
+  padding: 10px 16px;
+  border-radius: 18px;
   background: var(--glass);
   border: 1px solid var(--line);
   backdrop-filter: blur(10px);
   font-size: 0.92rem;
   line-height: 1.3;
+  text-align: center;
+  text-wrap: balance;
   opacity: 0;
-  transform: scale(0.85) translateX(-6px);
-  transform-origin: left bottom;
+  transform: scale(0.85) translateY(-4px);
+  transform-origin: center top;
   transition: opacity 0.25s, transform 0.3s cubic-bezier(0.3, 1.5, 0.5, 1);
   pointer-events: none;
+}
+.balao::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -7px;
+  width: 14px;
+  height: 14px;
+  transform: translateX(-50%) rotate(45deg);
+  /* só a metade de cima do quadrado girado: a de baixo duplicaria o
+     fundo translúcido dentro do balão e marcaria uma costura */
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+  background: inherit;
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  border-top-left-radius: 3px;
 }
 .balao.on {
   opacity: 1;
@@ -632,10 +659,10 @@
 }
 
 /* Urso maior e centralizado — pedido do Luis 14/12/2026 */
-.palco{display:flex;flex-direction:column;align-items:center;text-align:center}
-.urso-botao{display:block;margin-inline:auto;background:none;border:none;padding:0;cursor:pointer}
-.urso{width:min(74vw,310px)}
-.balao{margin-inline:auto;text-align:center;border-radius:18px}
+.palco{display:flex;flex-direction:column;align-items:center;width:100%;text-align:center}
+.urso-botao{position:relative;z-index:1;display:block;align-self:center;margin-inline:auto;background:none;border:none;padding:0;cursor:pointer;line-height:0}
+.urso{width:min(74vw,310px);margin-inline:auto}
+.balao{align-self:center;margin-inline:auto;text-align:center;border-radius:18px}
 
 /* Cenario combinando com o urso: clareira quente de mel — pedido do Luis 14/12/2026 */
 body{background:radial-gradient(120% 70% at 50% 0%,#1d3a2c 0%,#12261e 45%,#0c1a14 100%)}
@@ -648,3 +675,4 @@ body{background:radial-gradient(120% 70% at 50% 0%,#1d3a2c 0%,#12261e 45%,#0c1a1
 .floresta{opacity:.92;filter:drop-shadow(0 -6px 18px rgba(255,158,61,.12))}
 .vaga{background:#ffd98a;box-shadow:0 0 12px 4px rgba(255,189,89,.65)}
 .balao{background:rgba(255,243,224,.10);border-color:rgba(255,217,138,.28)}
+.balao::before{border-color:rgba(255,217,138,.28)}
