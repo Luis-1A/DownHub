@@ -267,7 +267,8 @@ app.post('/api/batch', async (req, res) => {
           success: true,
           media: {
             ...media,
-            proxyVideoUrl
+            proxyVideoUrl,
+            downloadVideoUrl: proxyVideoUrl
           }
         };
       } else {
