@@ -208,17 +208,17 @@ const urlDownloadQualidade = (m: ExtractedMedia, q: MediaQuality): string => {
 // orelhas no formato mp3; óculos presos na cabeça com o histórico aberto.
 // Ids prefixados com urso6- para não colidir; partes por classe p/ o CSS.
 // ---------------------------------------------------------------------------
-function periodoDoDia(d = new Date()): 'manha' | 'tarde' | 'noite' | 'madrugada' {
+// Horários definidos pelo Luis: 09h-13h óculos, 13h-22h fone,
+// 22h-09h sono (acorda na interação via dispararHumor).
+function periodoDoDia(d = new Date()): 'manha' | 'tarde' | 'madrugada' {
   const h = d.getHours();
-  if (h >= 6 && h < 12) return 'manha';
-  if (h >= 12 && h < 18) return 'tarde';
-  if (h >= 18 && h < 23) return 'noite';
+  if (h >= 9 && h < 13) return 'manha';
+  if (h >= 13 && h < 22) return 'tarde';
   return 'madrugada';
 }
 const FALA_PERIODO = {
   manha: 'Bom dia! Cole um link aqui 👇',
   tarde: 'Boa tarde! Cole um link aqui 👇',
-  noite: 'Boa noite! Cole um link aqui 👇',
   madrugada: 'Tá tarde… mas cola o link aí 👇',
 } as const;
 
@@ -464,15 +464,15 @@ export function App() {
     const t = setInterval(() => setPeriodo(periodoDoDia()), 60000);
     return () => clearInterval(t);
   }, []);
-  // Humor parado por período: madrugada dorme (zzz), noite feliz acenando;
-  // manhã/tarde normal (acessório conta a história). Reações do
-  // dispararHumor têm prioridade e depois voltam pra cá.
-  const humorBase = periodo === 'madrugada' ? 'sono' : periodo === 'noite' ? 'feliz' : 'normal';
+  // Humor parado por período: 22h-09h dorme (zzz); 09h-13h óculos e
+  // 13h-22h fone, humor normal (acessório conta a história). Reações do
+  // dispararHumor têm prioridade, acordam o urso e depois voltam pra cá.
+  const humorBase = periodo === 'madrugada' ? 'sono' : 'normal';
   const humorBaseRef = useRef(humorBase);
   humorBaseRef.current = humorBase;
   const [humor, setHumor] = useState<'normal' | 'feliz' | 'festa' | 'cocegas' | 'pensando' | 'atento' | 'surpreso' | 'confuso' | 'triste' | 'sono' | 'tonto'>(() => {
     const p = periodoDoDia();
-    return p === 'madrugada' ? 'sono' : p === 'noite' ? 'feliz' : 'normal';
+    return p === 'madrugada' ? 'sono' : 'normal';
   });
   useEffect(() => {
     // Virada de período com o urso parado: assume o humor novo
