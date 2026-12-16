@@ -53,7 +53,7 @@ export default async function handler(req: any, res: any) {
 
     const safeTitle = (typeof media.title === 'string' && media.title.trim())
       ? media.title.replace(/[/\\?%*:|"<>]/g, '_').trim()
-      : 'pornhub3.0_media';
+      : 'downhub_media';
 
     // Prévia sempre pelo proxy normal; o download, quando o áudio embutido
     // é ruim e a faixa separada é bem melhor (precisaMuxAudio), vai pelo
