@@ -40,7 +40,7 @@ app.use((req, res, next) => {
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
-    name: 'pornhub3.0',
+    name: 'downhub',
     version: '3.0.0',
     tagline: 'High-Speed Multimedia Engine',
     authRequired: false,
@@ -104,7 +104,7 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
 
     const mode = (reqMode === 'audio' || format === 'audio') ? 'audio' : 'auto';
 
-    console.log(`[pornhub3.0] Resolving: ${cleanUrl} (mode: ${mode}, quality: ${quality})`);
+    console.log(`[downhub] Resolving: ${cleanUrl} (mode: ${mode}, quality: ${quality})`);
     const media = await resolveMediaUrl(cleanUrl, mode);
 
     if (!media || (!media.directVideoUrl && !media.imageUrl && !media.embedUrl && (!media.qualities || media.qualities.length === 0))) {
@@ -210,7 +210,7 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
       }
     });
   } catch (err: any) {
-    console.log('[pornhub3.0] Resolve media issue:', err?.message || err);
+    console.log('[downhub] Resolve media issue:', err?.message || err);
     return res.status(500).json({
       success: false,
       error: 'Erro interno ao processar download. Tente novamente em alguns instantes.'
@@ -297,7 +297,7 @@ app.get('/api/slideshow/:id', async (req, res) => {
     const rawDuration = req.query.duration || req.query.photoDuration;
     const durationPerPhoto = typeof rawDuration === 'string' ? parseFloat(rawDuration) : 3.0;
 
-    console.log(`[pornhub3.0] Processing /api/slideshow/${id}.mp4 (duration: ${durationPerPhoto}s/foto)`);
+    console.log(`[downhub] Processing /api/slideshow/${id}.mp4 (duration: ${durationPerPhoto}s/foto)`);
     const filePath = await renderTikTokSlideshowToMp4(id, undefined, durationPerPhoto);
 
     const isDownload = req.query.download === 'true' || req.query.download === '1';
@@ -318,7 +318,7 @@ app.get('/api/slideshow/:id', async (req, res) => {
 
     return res.sendFile(filePath);
   } catch (err: any) {
-    console.error('[pornhub3.0] Erro ao renderizar vídeo do TikTok Photo Mode:', err?.message || err);
+    console.error('[downhub] Erro ao renderizar vídeo do TikTok Photo Mode:', err?.message || err);
     return res.status(500).json({
       success: false,
       error: `Não foi possível gerar o vídeo das fotografias: ${err?.message || 'Erro no processamento'}`
@@ -427,7 +427,7 @@ app.all('/api/proxy', async (req, res) => {
                 tmpFile = volFile;
               }
             } catch (volErr) {
-              console.warn('[pornhub3.0] Volume post-process notice:', volErr);
+              console.warn('[downhub] Volume post-process notice:', volErr);
             }
           }
 
@@ -444,7 +444,7 @@ app.all('/api/proxy', async (req, res) => {
           });
         }
       } catch (err: any) {
-        console.warn('[pornhub3.0] yt-dlp server-side download failed, falling back to direct stream:', err?.message || err);
+        console.warn('[downhub] yt-dlp server-side download failed, falling back to direct stream:', err?.message || err);
         try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch {}
       }
     }
@@ -469,9 +469,6 @@ app.all('/api/proxy', async (req, res) => {
         headers['Referer'] = 'https://www.tiktok.com/';
       } else if (u.hostname.includes('instagram')) {
         headers['Referer'] = 'https://www.instagram.com/';
-      } else if (u.hostname.includes('pornhub')) {
-        headers['Referer'] = 'https://www.pornhub.com/';
-        headers['Cookie'] = 'age_verified=1; platform=pc;';
       } else if (u.hostname.includes('xvideos')) {
         headers['Referer'] = 'https://www.xvideos.com/';
       } else if (u.hostname.includes('twimg') || u.hostname.includes('twitter')) {
@@ -492,7 +489,7 @@ app.all('/api/proxy', async (req, res) => {
 
     // If upstream returns an HTML error page, NEVER deliver it as a video download!
     if (upstreamContentType.includes('text/html') || (upstreamContentType.includes('text/plain') && !upstream.ok)) {
-      console.warn('[pornhub3.0] Upstream returned HTML instead of media:', targetUrl.slice(0, 80));
+      console.warn('[downhub] Upstream returned HTML instead of media:', targetUrl.slice(0, 80));
       return res.status(502).json({
         success: false,
         error: 'A plataforma de origem não disponibilizou o stream de vídeo diretamente. Tente outra resolução ou link público.'
@@ -569,7 +566,7 @@ app.all('/api/proxy', async (req, res) => {
           });
         }
       } catch (transcodeErr) {
-        console.warn('[pornhub3.0] FFmpeg conversion failed, falling back to direct stream:', transcodeErr);
+        console.warn('[downhub] FFmpeg conversion failed, falling back to direct stream:', transcodeErr);
         try { if (fs.existsSync(rawInFile)) fs.unlinkSync(rawInFile); } catch {}
         try { if (fs.existsSync(rawOutFile)) fs.unlinkSync(rawOutFile); } catch {}
       }
@@ -618,7 +615,7 @@ app.all('/api/proxy', async (req, res) => {
       res.end();
     }
   } catch (err: any) {
-    console.error('[pornhub3.0] Proxy error:', err?.message || err);
+    console.error('[downhub] Proxy error:', err?.message || err);
     if (!res.headersSent) {
       res.status(502).send('Falha ao transmitir mídia.');
     }
@@ -644,7 +641,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[pornhub3.0] Engine online at http://localhost:${PORT}`);
+    console.log(`[downhub] Engine online at http://localhost:${PORT}`);
   });
 }
 

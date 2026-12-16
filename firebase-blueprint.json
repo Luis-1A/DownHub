@@ -8,7 +8,7 @@
         "id": { "type": "string", "description": "Unique identifier for the record" },
         "url": { "type": "string", "description": "The source media URL" },
         "title": { "type": "string", "description": "Title of the downloaded media" },
-        "platform": { "type": "string", "description": "Platform key like pornhub, tiktok, youtube, twitter" },
+        "platform": { "type": "string", "description": "Platform key like tiktok, instagram, youtube, twitter" },
         "platformLabel": { "type": "string", "description": "Human readable platform name" },
         "format": { "type": "string", "description": "Media format e.g. video or audio" },
         "quality": { "type": "string", "description": "Resolution or quality label" },
