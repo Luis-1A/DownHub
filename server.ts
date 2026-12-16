@@ -7,6 +7,7 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { detectPlatform, resolveMediaUrl, ensureStandaloneYtDlp, resolveYtDlpPath, buildYouTubeAuthArgs } from './nucleo/extractors.ts';
 import { renderTikTokSlideshowToMp4 } from './nucleo/slideshow.ts';
+import remuxHandler, { montarUrlRemux } from './nucleo/remux.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -171,12 +172,16 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
       ? (media.embedUrl || media.directVideoUrl || '')
       : (media.directVideoUrl ? `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}` : '');
 
-    // downloadVideoUrl: always includes download=true and filename with .mp4 extension
+    // downloadVideoUrl: always includes download=true and filename with .mp4 extension.
+    // Áudio embutido ruim + faixa separada bem melhor: baixa pelo remux do
+    // servidor (melhor vídeo + melhor áudio); a prévia segue pelo streamUrl.
     const downloadVideoUrl = isRestricted
       ? undefined
-      : (isYouTubeSource
+      : (media.precisaMuxAudio && media.directVideoUrl && media.audioUrl
+          ? montarUrlRemux(media.directVideoUrl, media.audioUrl, media.title + '.mp4')
+          : (isYouTubeSource
           ? `/api/proxy?source=${encodeURIComponent(cleanUrl)}&url=${encodeURIComponent(media.directVideoUrl || '')}&quality=${encodeURIComponent(topQuality)}&filename=${encodeURIComponent(media.title + '.mp4')}&download=true`
-          : `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&source=${encodeURIComponent(cleanUrl)}&filename=${encodeURIComponent(media.title + '.mp4')}&download=true`);
+          : `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&source=${encodeURIComponent(cleanUrl)}&filename=${encodeURIComponent(media.title + '.mp4')}&download=true`));
 
     // downloadAudioUrl: always includes download=true and asAudio=true with .mp3 extension
     const downloadAudioUrl = isRestricted
@@ -245,6 +250,8 @@ app.post('/api/batch', async (req, res) => {
         let proxyVideoUrl: string | undefined;
         if (media.isPhotoMode && media.id) {
           proxyVideoUrl = `/api/slideshow/${media.id}.mp4?download=true&filename=${encodeURIComponent(safeTitle + '.mp4')}`;
+        } else if (media.precisaMuxAudio && media.directVideoUrl && media.audioUrl) {
+          proxyVideoUrl = montarUrlRemux(media.directVideoUrl, media.audioUrl, safeTitle + '.mp4');
         } else if (media.directVideoUrl) {
           proxyVideoUrl = `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(safeTitle + '.mp4')}&download=true`;
         } else if (media.qualities && media.qualities.length > 0) {
@@ -317,6 +324,9 @@ app.get('/api/slideshow/:id', async (req, res) => {
     });
   }
 });
+
+// Remux melhor vídeo + melhor áudio (núcleo); falha cai no vídeo normal.
+app.all('/api/remux', (req, res) => remuxHandler(req, res));
 
 // Streaming & Direct File Download Proxy (Supports Range requests, Quality downscaling, and Volume control)
 app.all('/api/proxy', async (req, res) => {
