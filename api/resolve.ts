@@ -1,4 +1,5 @@
 import { resolveMediaUrl } from '../nucleo/extractors.ts';
+import { montarUrlRemux } from '../nucleo/remux.ts';
 
 // Vercel Serverless Function: /api/resolve
 export default async function handler(req: any, res: any) {
@@ -54,9 +55,15 @@ export default async function handler(req: any, res: any) {
       ? media.title.replace(/[/\\?%*:|"<>]/g, '_').trim()
       : 'pornhub3.0_media';
 
-    const proxyVideoUrl = media.directVideoUrl
+    // Prévia sempre pelo proxy normal; o download, quando o áudio embutido
+    // é ruim e a faixa separada é bem melhor (precisaMuxAudio), vai pelo
+    // remux do servidor (melhor vídeo + melhor áudio, cópia de bytes).
+    const streamUrl = media.directVideoUrl
       ? `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(safeTitle + '.mp4')}`
       : '';
+    const proxyVideoUrl = media.precisaMuxAudio && media.directVideoUrl && media.audioUrl
+      ? montarUrlRemux(media.directVideoUrl, media.audioUrl, safeTitle + '.mp4')
+      : streamUrl;
     const proxyAudioUrl = media.audioUrl
       ? `/api/proxy?url=${encodeURIComponent(media.audioUrl)}&filename=${encodeURIComponent(safeTitle + '.mp3')}`
       : media.directVideoUrl
@@ -74,6 +81,8 @@ export default async function handler(req: any, res: any) {
       success: true,
       media: {
         ...media,
+        streamUrl,
+        downloadVideoUrl: proxyVideoUrl,
         proxyVideoUrl,
         proxyAudioUrl,
         proxyImageUrl,

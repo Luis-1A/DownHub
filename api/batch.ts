@@ -1,4 +1,5 @@
 import { resolveMediaUrl } from '../nucleo/extractors.ts';
+import { montarUrlRemux } from '../nucleo/remux.ts';
 
 // Vercel Serverless Function: /api/batch
 //
@@ -50,6 +51,9 @@ export default async function handler(req: any, res: any) {
         let proxyVideoUrl: string | undefined;
         if (media.isPhotoMode && media.id) {
           proxyVideoUrl = `/api/slideshow/${media.id}.mp4?download=true&filename=${encodeURIComponent(safeTitle + '.mp4')}`;
+        } else if (media.precisaMuxAudio && media.directVideoUrl && media.audioUrl) {
+          // Melhor vídeo + melhor áudio pelo remux do servidor.
+          proxyVideoUrl = montarUrlRemux(media.directVideoUrl, media.audioUrl, safeTitle + '.mp4');
         } else if (media.directVideoUrl) {
           proxyVideoUrl = `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(safeTitle + '.mp4')}&download=true`;
         } else if (media.qualities && media.qualities.length > 0) {
