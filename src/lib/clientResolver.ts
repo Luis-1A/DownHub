@@ -44,7 +44,6 @@ export function detectPlatformClient(rawUrl: string): { key: string; label: stri
     const url = new URL(rawUrl);
     const host = url.hostname.toLowerCase();
 
-    if (host.includes('pornhub.com')) return { key: 'pornhub', label: 'Pornhub' };
     if (host.includes('xvideos.com')) return { key: 'xvideos', label: 'XVideos' };
     if (host.includes('redtube.com')) return { key: 'redtube', label: 'Redtube' };
     if (host.includes('spankbang.com')) return { key: 'spankbang', label: 'SpankBang' };
@@ -256,7 +255,7 @@ async function resolveYouTubeClient(url: string, mode: 'auto' | 'audio' = 'auto'
   return null;
 }
 
-// 4. Cobalt Client Resolver (For Pornhub, Instagram, Reddit, Facebook, etc.)
+// 4. Cobalt Client Resolver (For Instagram, Reddit, Facebook, etc.)
 async function resolveCobaltClient(url: string, mode: 'auto' | 'audio' = 'auto'): Promise<ClientExtractedMedia | null> {
   const platform = detectPlatformClient(url);
 
@@ -343,7 +342,7 @@ export async function resolveClientDirect(rawUrl: string, mode: 'auto' | 'audio'
     if (yt) return yt;
   }
 
-  // 4. Cobalt (Pornhub, Adult, Reddit, Instagram, etc.)
+  // 4. Cobalt (Adult, Reddit, Instagram, etc.)
   const cobalt = await resolveCobaltClient(url, mode);
   if (cobalt) return cobalt;
 
