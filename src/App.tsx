@@ -47,7 +47,6 @@ const REDES: Record<string, string> = {
   'instagram.com': 'Instagram',
   'twitter.com': 'X (Twitter)',
   'x.com': 'X (Twitter)',
-  'pornhub.com': 'Pornhub',
   'xvideos.com': 'XVideos',
   'redtube.com': 'RedTube',
   'spankbang.com': 'SpankBang',
@@ -630,12 +629,9 @@ export function App() {
       } catch {}
 
       try {
-        // Migração do nome antigo: lê o histórico salvo como pornhub3.0 e passa para a chave DownHub.
-        const local = localStorage.getItem('downhub:history') ?? localStorage.getItem('pornhub3.0:history');
+        const local = localStorage.getItem('downhub:history');
         if (local) {
           setHistory(JSON.parse(local));
-          localStorage.setItem('downhub:history', local);
-          localStorage.removeItem('pornhub3.0:history');
         }
       } catch {}
     };
@@ -697,7 +693,6 @@ export function App() {
     setHistory([]);
     try {
       localStorage.removeItem('downhub:history');
-      localStorage.removeItem('pornhub3.0:history');
     } catch {}
     await clearAllFirestoreDownloads();
     dispararHumor('feliz', 'Banco de dados limpo!', 2500);
