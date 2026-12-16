@@ -72,7 +72,7 @@ function detectarRede(url: string): string {
 
 // ---------------------------------------------------------------------------
 // YOUTUBE DESATIVADO NA INTERFACE (decisão do Luis, 11/12/2026).
-// O código de extração do YouTube NÃO foi apagado: server/extractors.ts
+// O código de extração do YouTube NÃO foi apagado: nucleo/extractors.ts
 // (incluindo o retry tv_embedded do PR #5 e o código de PO Token/cookies)
 // continua intacto, assim como api/resolve.ts e server.ts — só o fluxo da
 // interface bloqueia, com o aviso dado pelo mascote urso. Para reativar o
@@ -149,6 +149,9 @@ interface ExtractedMedia {
   vcodec?: string;
   acodec?: string;
   hasAudio?: boolean;
+  audioBitrateKbps?: number;
+  audioMelhorBitrateKbps?: number;
+  precisaMuxAudio?: boolean;
   availableResolutions?: string[];
 }
 
@@ -408,6 +411,7 @@ export function App() {
   const [fotoIndice, setFotoIndice] = useState(0);
   const [duracaoVideoFoto, setDuracaoVideoFoto] = useState<number>(10);
   const [construindoVideo, setConstruindoVideo] = useState(false);
+  const [remontandoAudio, setRemontandoAudio] = useState(false);
   const [progressoVideoFoto, setProgressoVideoFoto] = useState(0);
   const [videoFotoUrl, setVideoFotoUrl] = useState<string | null>(null);
   const [videoFotoExt, setVideoFotoExt] = useState<'mp4' | 'webm'>('webm');
@@ -1325,6 +1329,12 @@ export function App() {
     if (media.isPhotoMode) {
       return `/api/slideshow/${media.id}.mp4?duration=${selectedPhotoDuration}&download=true&filename=${encodeURIComponent((media.title || 'tiktok_photos').replace(/["\r\n/\\]/g, '_') + '.mp4')}`;
     }
+    // Melhor par vídeo+áudio: na qualidade automática/máxima, o download
+    // vai pelo remux do servidor (melhor vídeo + faixa de áudio separada).
+    if (media.precisaMuxAudio && (selectedQuality === 'auto' || selectedQuality === 'max')
+        && media.downloadVideoUrl?.includes('/api/remux')) {
+      return media.downloadVideoUrl;
+    }
     // Escolhe de verdade entre as qualities retornadas (antes o seletor só
     // anexava ?quality= que o proxy ignorava e baixava sempre a mesma URL).
     // auto/max = maior qualidade disponível (com áudio, garantido no servidor).
@@ -1353,6 +1363,50 @@ export function App() {
     const separator = hasQuery ? '&' : '?';
     return `${base}${separator}volume=${selectedVolume}`;
   }, [media, selectedVolume]);
+
+  // Melhor par vídeo+áudio: quando o servidor sinaliza que a faixa
+  // separada é bem melhor que o AAC embutido (ex.: 128 vs 50 kbps),
+  // remontamos o MP4 no navegador no clique de baixar. Sem UI nova e
+  // com fallback pro download direto se qualquer etapa falhar.
+  const baixarVideo = async (e: React.MouseEvent<HTMLAnchorElement>) => {
+    // Se o alvo já é o remux do servidor, o clique baixa direto (sem
+    // remontar de novo no navegador). Qualidade menor escolhida à mão
+    // continua remontando aqui com a faixa separada.
+    if (!media?.precisaMuxAudio || media.isPhotoMode || remontandoAudio
+        || bestVideoUrl.includes('/api/remux')) {
+      dispararHumor('festa', media?.isPhotoMode ? 'Baixando carrossel em vídeo MP4! 🎬' : 'Baixando seu vídeo MP4! 🎉', 3500);
+      return;
+    }
+    e.preventDefault();
+    const audioFonte = media.proxyAudioUrl || media.audioUrl || '';
+    if (!bestVideoUrl || !audioFonte) return;
+    setRemontandoAudio(true);
+    dispararHumor('pensando', 'Preparando seu vídeo com o melhor som… 🎧');
+    try {
+      const { remuxarComAudioMelhor } = await import('./lib/remuxAudio');
+      const blob = await remuxarComAudioMelhor(bestVideoUrl, audioFonte);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(media.title || 'video').replace(/["\r\n/\\]/g, '_')}.mp4`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      dispararHumor('festa', 'Baixando seu vídeo MP4! 🎉', 3500);
+    } catch {
+      // Fallback honesto: baixa o arquivo direto, nunca bloqueia.
+      const a = document.createElement('a');
+      a.href = bestVideoUrl;
+      a.download = `${(media.title || 'video').replace(/["\r\n/\\]/g, '_')}.mp4`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      dispararHumor('festa', 'Baixando seu vídeo MP4! 🎉', 3500);
+    } finally {
+      setRemontandoAudio(false);
+    }
+  };
 
   // Max original available resolution
   const maxAvailableHeight = useMemo(() => {
@@ -2457,7 +2511,7 @@ export function App() {
                 <a
                   href={bestVideoUrl}
                   download={`${(media.title || 'video').replace(/["\r\n/\\]/g, '_')}.mp4`}
-                  onClick={() => dispararHumor('festa', media.isPhotoMode ? 'Baixando carrossel em vídeo MP4! 🎬' : 'Baixando seu vídeo MP4! 🎉', 3500)}
+                  onClick={baixarVideo}
                   className="flex items-center justify-between gap-3 bg-[var(--lilac)] hover:bg-[#c3e8ae] text-[#14301f] p-4 rounded-2xl font-bold transition-all shadow-md active:scale-[0.99]"
                 >
                   <div className="flex items-center gap-3">
@@ -2466,7 +2520,7 @@ export function App() {
                     </div>
                     <div>
                       <div className="leading-tight">
-                        {media.isPhotoMode ? 'Baixar Vídeo MP4 (Fotos + Música)' : 'Baixar Vídeo MP4'}
+                        {remontandoAudio ? 'Preparando…' : media.isPhotoMode ? 'Baixar Vídeo MP4 (Fotos + Música)' : 'Baixar Vídeo MP4'}
                       </div>
                       <div className="text-xs opacity-75 font-medium">
                         {media.isPhotoMode
