@@ -116,7 +116,7 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
 
     // Special Case: post só de foto (Instagram) — foto + música se houver
     if (media.mediaType === 'image' && media.imageUrl) {
-      const proxyImageUrl = `/api/proxy?url=${encodeURIComponent(media.imageUrl)}&filename=${encodeURIComponent(media.title + '.jpg')}`;
+      const proxyImageUrl = media.imageUrl?.startsWith('data:') ? media.imageUrl : `/api/proxy?url=${encodeURIComponent(media.imageUrl)}&filename=${encodeURIComponent(media.title + '.jpg')}`;
       const proxyAudioUrl = media.audioUrl
         ? `/api/proxy?url=${encodeURIComponent(media.audioUrl)}&filename=${encodeURIComponent(media.title + '.mp3')}`
         : undefined;
