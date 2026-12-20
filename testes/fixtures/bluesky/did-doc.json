@@ -1,0 +1,1 @@
+{"id":"did:plc:exemplo123","alsoKnownAs":["at://exemplo.bsky.social"],"service":[{"id":"#atproto_pds","type":"AtprotoPersonalDataServer","serviceEndpoint":"https://exemplo-pds.host.bsky.network"}]}
