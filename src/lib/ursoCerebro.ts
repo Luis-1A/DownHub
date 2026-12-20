@@ -21,6 +21,8 @@ export type Plataforma =
   | 'pinterest'
   | 'facebook'
   | 'soundcloud'
+  | 'threads'
+  | 'bluesky'
   | 'x'
   | 'youtube-pausado'
   | 'desconhecida';
@@ -79,6 +81,8 @@ export const CONTEXTOS_FALA: readonly ContextoFala[] = [
   'plataformaDetectada:pinterest',
   'plataformaDetectada:facebook',
   'plataformaDetectada:soundcloud',
+  'plataformaDetectada:threads',
+  'plataformaDetectada:bluesky',
   'plataformaDetectada:x',
   'plataformaDetectada:youtube-pausado',
   'plataformaDetectada:desconhecida',
@@ -197,6 +201,22 @@ export const FALAS_POR_CONTEXTO: Record<ContextoFala, readonly string[]> = {
     'SoundCloud, boa! Bora baixar essa faixa aí 💚',
     'Farejei SoundCloud no ar 👃✨ Agora é só baixar!',
     'Link do SoundCloud? Esse urso aqui manja de música 🐾',
+  ],
+  'plataformaDetectada:threads': [
+    'Ah, Threads! Conheço bem esse cantinho 🧵',
+    'Threads detectado! Esse eu baixo rapidinho 🐻',
+    'Opa, veio do Threads! Pode deixar comigo ✨',
+    'Threads, boa! Bora baixar isso aí 💚',
+    'Farejei Threads no ar 👃✨ Agora é só baixar!',
+    'Link do Threads? Esse urso aqui manja 🐾',
+  ],
+  'plataformaDetectada:bluesky': [
+    'Ah, Bluesky! Céu azul e download garantido 🦋',
+    'Bluesky detectado! Esse eu baixo rapidinho 🐻',
+    'Opa, veio do Bluesky! Pode deixar comigo ✨',
+    'Bluesky, boa! Bora baixar isso aí 💚',
+    'Farejei Bluesky no ar 👃✨ Agora é só baixar!',
+    'Link do Bluesky? Moleza pra esse urso aqui 🐾',
   ],
   'plataformaDetectada:x': [
     'Ah, X! Conheço bem esse cantinho 🐦',
@@ -326,6 +346,8 @@ export const HUMOR_POR_CONTEXTO: Record<ContextoFala, HumorUrso> = {
   'plataformaDetectada:pinterest': 'feliz',
   'plataformaDetectada:facebook': 'feliz',
   'plataformaDetectada:soundcloud': 'feliz',
+  'plataformaDetectada:threads': 'feliz',
+  'plataformaDetectada:bluesky': 'feliz',
   'plataformaDetectada:x': 'feliz',
   'plataformaDetectada:youtube-pausado': 'triste',
   'plataformaDetectada:desconhecida': 'atento',
@@ -528,6 +550,8 @@ const PLATAFORMAS: readonly Plataforma[] = [
   'pinterest',
   'facebook',
   'soundcloud',
+  'threads',
+  'bluesky',
   'x',
   'youtube-pausado',
   'desconhecida',
@@ -774,6 +798,8 @@ const NOME_PLATAFORMA: Record<Plataforma, string> = {
   pinterest: 'Pinterest',
   facebook: 'Facebook',
   soundcloud: 'SoundCloud',
+  threads: 'Threads',
+  bluesky: 'Bluesky',
   x: 'X',
   'youtube-pausado': 'YouTube',
   desconhecida: 'esse site',
