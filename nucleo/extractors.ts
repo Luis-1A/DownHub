@@ -940,6 +940,9 @@ function limparTextoInstagram(valor: unknown): string {
   if (typeof valor !== 'string') return '';
   return valor
     .replace(/\\u0026/g, '&').replace(/\\\//g, '/')
+    .replace(/&#x([\da-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&bull;/g, '•').replace(/&middot;/g, '·').replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
     .replace(/\\u([\da-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
     .trim();
@@ -1062,7 +1065,7 @@ function resultadoAudioInstagram(
 ): ExtractedMedia {
   const capa = achado.capa || capaPagina || '/icons/bear.svg';
   const tituloBruto = achado.titulo || tituloPagina.replace(/\s*[•|·-]\s*Instagram.*$/i, '').trim();
-  const titulo = tituloBruto && !/^instagram$/i.test(tituloBruto) ? tituloBruto : 'Áudio do Instagram';
+  const titulo = tituloBruto && !/^(instagram|entrar|login|log in|sign up|cadastre-se)$/i.test(tituloBruto) ? tituloBruto : 'Áudio do Instagram';
   const duracao = achado.duracaoMs ? Math.round(achado.duracaoMs / 1000) : (duracaoSonda || 0);
   return {
     id: audioId || 'audio-instagram',
