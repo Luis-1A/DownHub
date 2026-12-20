@@ -130,14 +130,22 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
             ? `${media.audioUrl}&filename=${encodeURIComponent(nomeArquivo + extAudio)}`
             : `/api/proxy?url=${encodeURIComponent(media.audioUrl)}&filename=${encodeURIComponent(nomeArquivo + extAudio)}`)
         : undefined;
+      const proxyImages = Array.isArray(media.images)
+        ? media.images.map((u: string, i: number) => u.startsWith('http')
+            ? `/api/proxy?url=${encodeURIComponent(u)}&filename=${encodeURIComponent(nomeArquivo + `_${i + 1}.jpg`)}`
+            : u)
+        : undefined;
       return res.json({
         success: true,
-        media: { ...media, proxyImageUrl, proxyAudioUrl, downloadAudioUrl: proxyAudioUrl }
+        media: { ...media, proxyImageUrl, proxyImages, proxyAudioUrl, downloadAudioUrl: proxyAudioUrl }
       });
     }
 
-    // Special Case: TikTok Photo Mode (Synthesized MP4 video)
-    if (media.isPhotoMode) {
+    // Special Case: TikTok Photo Mode (Synthesized MP4 video).
+    // isPhotoMode sozinho não basta: carrossel misto do Instagram/
+    // Threads também marca e o vídeo de verdade seria trocado pelo
+    // slideshow (que nem está registrado pra essas plataformas).
+    if (media.isPhotoMode && media.platform === 'tiktok') {
       const streamUrl = `/api/slideshow/${media.id}.mp4`;
       const downloadVideoUrl = `/api/slideshow/${media.id}.mp4?download=true&filename=${encodeURIComponent(media.title + '.mp4')}`;
       const downloadAudioUrl = media.audioUrl
@@ -202,6 +210,18 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
               ? `/api/proxy?url=${encodeURIComponent(media.audioUrl)}&asAudio=true&filename=${encodeURIComponent(media.title + '.mp3')}&download=true`
               : (media.directVideoUrl ? `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&source=${encodeURIComponent(cleanUrl)}&asAudio=true&filename=${encodeURIComponent(media.title + '.mp3')}&download=true` : undefined)));
 
+    const nomeSeguro = (media.title || 'downhub_media').replace(/[/\\?%*:|"<>]/g, '_').trim() || 'downhub_media';
+    const proxyImageUrl = media.imageUrl
+      ? (media.imageUrl.startsWith('http')
+          ? `/api/proxy?url=${encodeURIComponent(media.imageUrl)}&filename=${encodeURIComponent(nomeSeguro + '.jpg')}`
+          : media.imageUrl)
+      : undefined;
+    const proxyImages = Array.isArray(media.images)
+      ? media.images.map((u: string, i: number) => u.startsWith('http')
+          ? `/api/proxy?url=${encodeURIComponent(u)}&filename=${encodeURIComponent(nomeSeguro + `_${i + 1}.jpg`)}`
+          : u)
+      : undefined;
+
     return res.json({
       success: true,
       media: {
@@ -211,6 +231,8 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
         downloadVideoUrl,
         proxyAudioUrl: downloadAudioUrl,
         downloadAudioUrl,
+        proxyImageUrl,
+        proxyImages,
         qualities: (media.qualities || []).map((q) => ({
           ...q,
           proxyUrl: isRestricted
@@ -258,7 +280,7 @@ app.post('/api/batch', async (req, res) => {
         // "/api/proxy?url=undefined" e o link já vem com download=true.
         // TikTok Photo Mode usa o slideshow direto, como no fluxo individual.
         let proxyVideoUrl: string | undefined;
-        if (media.isPhotoMode && media.id) {
+        if (media.isPhotoMode && media.platform === 'tiktok' && media.id) {
           proxyVideoUrl = `/api/slideshow/${media.id}.mp4?download=true&filename=${encodeURIComponent(safeTitle + '.mp4')}`;
         } else if (media.precisaMuxAudio && media.directVideoUrl && media.audioUrl) {
           proxyVideoUrl = montarUrlRemux(media.directVideoUrl, media.audioUrl, safeTitle + '.mp4');
@@ -266,6 +288,11 @@ app.post('/api/batch', async (req, res) => {
           proxyVideoUrl = `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(safeTitle + '.mp4')}&download=true`;
         } else if (media.qualities && media.qualities.length > 0) {
           proxyVideoUrl = `/api/proxy?url=${encodeURIComponent(media.qualities[0].url)}&filename=${encodeURIComponent(safeTitle + '.mp4')}&download=true`;
+        } else if (media.imageUrl || (media.images && media.images.length > 0)) {
+          const foto = media.imageUrl || (media.images as string[])[0];
+          proxyVideoUrl = foto.startsWith('http')
+            ? `/api/proxy?url=${encodeURIComponent(foto)}&filename=${encodeURIComponent(safeTitle + '.jpg')}&download=true`
+            : foto;
         }
 
         if (!proxyVideoUrl) {
