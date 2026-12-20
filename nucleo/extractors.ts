@@ -4,6 +4,8 @@ import os from 'os';
 import path from 'path';
 import { promisify } from 'util';
 import { tryKwai, tryTelegram, tryPinterest, tryGenericoOg } from './plataformas-novas.ts';
+import { trySoundCloud } from './soundcloud.ts';
+import { tryFacebook } from './facebook.ts';
 import { tryTikTokProprio } from './tiktok-proprio.ts';
 
 const execFileAsync = promisify(execFile);
@@ -574,6 +576,11 @@ export interface ExtractedMedia {
   audioMelhorBitrateKbps?: number;
   precisaMuxAudio?: boolean;
   availableResolutions?: string[];
+  // Só capa/foto e nenhum fallback entrega mais que isso (ex.: faixa de
+  // gravadora com DRM, foto de embed): o resolve devolve já, sem gastar
+  // tempo em terceiro. Sem a marca, a capa fica de reserva enquanto o
+  // Cobalt tenta o arquivo — nunca sair de mãos vazias.
+  somenteCapaDefinitiva?: boolean;
 }
 
 // Cobalt instances list
@@ -599,16 +606,15 @@ export function detectPlatform(rawUrl: string): { key: string; label: string } {
     if (host.includes('twitter.com') || host.includes('x.com')) return { key: 'twitter', label: 'X (Twitter)' };
     if (host.includes('instagram.com')) return { key: 'instagram', label: 'Instagram' };
     if (host.includes('reddit.com') || host.includes('redd.it')) return { key: 'reddit', label: 'Reddit' };
-    if (host.includes('facebook.com') || host.includes('fb.watch')) return { key: 'facebook', label: 'Facebook' };
+    if (host.includes('facebook.com') || host === 'fb.watch' || host === 'fb.me') return { key: 'facebook', label: 'Facebook' };
     if (host.includes('pinterest.') || host.includes('pin.it')) return { key: 'pinterest', label: 'Pinterest' };
     if (host === 'kwai.com' || host.endsWith('.kwai.com') || host.includes('kuaishou.com')) return { key: 'kwai', label: 'Kwai' };
     if (host === 't.me' || host === 'telegram.me' || host === 'telegram.dog') return { key: 'telegram', label: 'Telegram' };
     if (host.includes('threads.com') || host.includes('threads.net')) return { key: 'threads', label: 'Threads' };
     if (host.includes('bsky.app')) return { key: 'bluesky', label: 'Bluesky' };
-    if (host.includes('fb.watch') || host.includes('facebook.com')) return { key: 'facebook', label: 'Facebook' };
     if (host.includes('twitch.tv')) return { key: 'twitch', label: 'Twitch' };
     if (host.includes('vimeo.com')) return { key: 'vimeo', label: 'Vimeo' };
-    if (host.includes('soundcloud.com')) return { key: 'soundcloud', label: 'SoundCloud' };
+    if (host.includes('soundcloud.com') || host === 'snd.sc') return { key: 'soundcloud', label: 'SoundCloud' };
     if (/\.(mp4|webm|mkv|mov|mp3|m4a|wav)(\?|$)/i.test(url.pathname)) return { key: 'direct', label: 'Direct Media' };
     
     return { key: 'web', label: 'Web Video' };
@@ -2134,7 +2140,9 @@ export async function enrichMedia(media: ExtractedMedia): Promise<ExtractedMedia
     .filter((c) => c.h <= baseHeight)
     .map((c) => c.res);
 
-  media.availableResolutions = available.length > 0 ? available : ['360p'];
+  if (!media.availableResolutions?.length) {
+    media.availableResolutions = available.length > 0 ? available : ['360p'];
+  }
   if (!media.format) media.format = media.mediaType === 'image' ? 'JPG' : media.mediaType === 'audio' ? (media.audioUrl ? 'M4A' : 'JPG') : 'MP4';
   if (media.hasAudio === undefined) media.hasAudio = media.mediaType === 'image' || media.mediaType === 'audio' ? Boolean(media.audioUrl) : true;
 
@@ -2224,20 +2232,73 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
   }
 
   // 7b. Plataformas com extrator próprio sem login (Kwai, Telegram,
-  // Pinterest): núcleo da casa, sem terceiro no caminho.
+  // Pinterest, SoundCloud, Facebook): núcleo da casa, sem terceiro no
+  // caminho e antes da rede genérica og (que no Facebook só pegaria a
+  // capa — og:video não vem — e no SoundCloud nem isso).
   if (platform.key === 'kwai') { const k = await tryKwai(url); if (k) return k; }
   if (platform.key === 'telegram') { const t = await tryTelegram(url); if (t) return t; }
   if (platform.key === 'pinterest') { const pin = await tryPinterest(url); if (pin) return pin; }
-  if (platform.key === 'facebook' || platform.key === 'threads' || platform.key === 'bluesky') {
+
+  // SoundCloud/Facebook só-capa: a capa fica de reserva. Definitiva
+  // (DRM, prévia, foto de embed) devolve já; senão o Cobalt ainda tenta
+  // o arquivo atrás do extrator próprio, e a reserva garante que
+  // ninguém sai de mãos vazias se ele também falhar.
+  let reservaCapa: ExtractedMedia | null = null;
+  if (platform.key === 'soundcloud') {
+    const sc = await trySoundCloud(url);
+    if (sc?.audioUrl) return sc;
+    if (sc?.somenteCapaDefinitiva) return sc;
+    reservaCapa = sc;
+  }
+  if (platform.key === 'facebook') {
+    const fb = await tryFacebook(url);
+    if (fb?.directVideoUrl) {
+      // Sonda MP4 existente: bitrate real do áudio + resolução do HD,
+      // sem baixar o arquivo (Range no moov).
+      const sonda = await sondarMp4(fb.directVideoUrl).catch(() => null);
+      if (sonda) {
+        if (sonda.audioBitrateKbps) {
+          fb.audioBitrateKbps = sonda.audioBitrateKbps;
+          fb.audioMelhorBitrateKbps = sonda.audioBitrateKbps;
+          if (fb.qualities[0]) fb.qualities[0].audioBitrateKbps = sonda.audioBitrateKbps;
+        }
+        if (sonda.width) fb.width = sonda.width;
+        if (sonda.height) fb.height = sonda.height;
+        if (sonda.duration && !fb.duration) fb.duration = Math.round(sonda.duration);
+        if (sonda.audioCodec) fb.acodec = sonda.audioCodec;
+        if (sonda.videoCodec) fb.vcodec = sonda.videoCodec;
+      }
+      return fb;
+    }
+    if (fb?.somenteCapaDefinitiva) return fb;
+    reservaCapa = fb;
+  }
+  if (platform.key === 'threads' || platform.key === 'bluesky') {
     const og = await tryGenericoOg(url);
     if (og) return og;
   }
 
   // 8. Cobalt (Great for YouTube, Reddit, Instagram, Pinterest, Vimeo, Twitch)
   const cobaltResult = await tryCobalt(url, requestedMode);
-  if (cobaltResult) {
+  if (cobaltResult && (cobaltResult.directVideoUrl || cobaltResult.audioUrl)) {
+    // Arquivo do terceiro com a cara do extrator próprio (título/capa).
+    if (reservaCapa) {
+      return {
+        ...cobaltResult,
+        title: reservaCapa.title || cobaltResult.title,
+        author: reservaCapa.author || cobaltResult.author,
+        thumbnail: reservaCapa.thumbnail || cobaltResult.thumbnail,
+        imageUrl: reservaCapa.imageUrl || cobaltResult.imageUrl,
+        duration: reservaCapa.duration || cobaltResult.duration
+      };
+    }
     return cobaltResult;
   }
+  // Reserva só-capa vence yt-dlp/genérico: capa garantida e rápida em
+  // vez de esperar probe longa por um arquivo que a página pública já
+  // disse que não entrega sem login.
+  if (reservaCapa) return reservaCapa;
+  if (cobaltResult) return cobaltResult;
 
   // 9. yt-dlp (Strong universal extractor for 1000+ sites)
   const ytdlpResult = await tryYtDlp(url);
