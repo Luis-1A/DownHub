@@ -115,7 +115,7 @@ interface ExtractedMedia {
   // Post só de foto (Instagram): mostra a foto e oferece baixar só ela
   // ou construir um vídeo dela (canvas + MediaRecorder) com a música
   // da publicação quando audioUrl vier preenchido.
-  mediaType?: 'video' | 'image';
+  mediaType?: 'video' | 'image' | 'audio';
   imageUrl?: string;
   proxyImageUrl?: string;
   images?: string[];
@@ -2143,7 +2143,7 @@ export function App() {
             {/* ============================================================
                QUALITY & VOLUME & PHOTO DURATION SELECTORS
                ============================================================ */}
-            {!media.botChallenge && media.mediaType !== 'image' && (
+            {!media.botChallenge && media.mediaType !== 'image' && media.mediaType !== 'audio' && (
               <div className="px-5 pt-1 pb-3 grid gap-4 border-t border-[var(--line)]">
                 {/* 1. SELETOR DE QUALIDADE DO VÍDEO — só as que existem, nada de "Não disp." */}
                 <div>
@@ -2546,7 +2546,7 @@ export function App() {
                       <Download className="w-4 h-4" />
                     </div>
                     <div>
-                      <div className="leading-tight">Baixar a foto</div>
+                      <div className="leading-tight">{media.mediaType === 'audio' ? 'Baixar a capa' : 'Baixar a foto'}</div>
                       <div className="text-xs opacity-75 font-medium">O vídeo não veio, mas a foto sempre baixa</div>
                     </div>
                   </div>
@@ -2557,8 +2557,8 @@ export function App() {
               {bestAudioUrl && !media.botChallenge && media.mediaType !== 'image' && (
                 <a
                   href={bestAudioUrl}
-                  download={`${(media.title || 'audio').replace(/["\r\n/\\]/g, '_')}.mp3`}
-                  onClick={() => dispararHumor('festa', 'Baixando seu áudio MP3! 🎧', 3500)}
+                  download={`${(media.title || 'audio').replace(/["\r\n/\\]/g, '_')}${media.mediaType === 'audio' ? '.m4a' : '.mp3'}`}
+                  onClick={() => dispararHumor('festa', 'Baixando seu áudio! 🎧', 3500)}
                   className="flex items-center justify-between gap-3 bg-white/10 hover:bg-white/15 border border-[var(--line)] text-[var(--ink)] p-4 rounded-2xl font-bold transition-all active:scale-[0.99]"
                 >
                   <div className="flex items-center gap-3">
@@ -2566,9 +2566,9 @@ export function App() {
                       <Music className="w-4 h-4" />
                     </div>
                     <div>
-                      <div className="leading-tight">Baixar Áudio MP3</div>
+                      <div className="leading-tight">{media.mediaType === 'audio' ? 'Baixar o áudio' : 'Baixar Áudio MP3'}</div>
                       <div className="text-xs text-[var(--muted)] font-normal">
-                        Melhor taxa de amostragem • Volume {selectedVolume}% {parseInt(selectedVolume, 10) > 100 ? '(Limiter Anti-Clipping)' : ''}
+                        {media.mediaType === 'audio' && media.audioBitrateKbps ? `Áudio • ${media.audioBitrateKbps} kbps • ` : ''}Melhor taxa de amostragem • Volume {selectedVolume}% {parseInt(selectedVolume, 10) > 100 ? '(Limiter Anti-Clipping)' : ''}
                       </div>
                     </div>
                   </div>
