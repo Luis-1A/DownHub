@@ -719,7 +719,9 @@ export function App() {
     const rede = detectarRede(clean);
     if (rede) {
       falarContexto(`plataformaDetectada:${plataformaUrso(rede)}` as ContextoFala, 8000);
-    } else if (/^https?:\/\/\S+\.\S+/.test(clean)) {
+    } else if (/^https?:\/\/[^\s/]+\.[^\s/]+\/\S+/.test(clean)) {
+      // Só com link completo (com caminho): durante a digitação a URL
+      // parcial não faz o urso falar genérico antes da plataforma casar.
       dispararHumor('atento', 'Esse site eu posso tentar!', 8000);
     }
   };
