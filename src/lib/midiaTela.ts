@@ -1,0 +1,203 @@
+// Regras puras de apresentação do resultado (sem React, testável).
+//
+// Nasceram das ressalvas da tela de 20/12/2026:
+// (a) Carrossel misto do Threads (vídeo + fotos) chegava com
+//     mediaType 'video' e images[] cheio, mas a seção de fotos da
+//     tela só abria para foto principal — as fotos existiam no
+//     resolve e não tinham botão nenhum. Regra da casa: nunca
+//     impedir baixar, nem foto ao lado de vídeo.
+// (b) Foto única do Threads/Bluesky mostrava "a música da
+//     publicação não veio junto" — foto dessas plataformas não tem
+//     música; o aviso só faz sentido onde foto pode ter música
+//     (Instagram/TikTok) e mesmo assim só sem áudio de verdade.
+// (c) Histórico local repetia a mesma mídia quando o link colado
+//     variava (barra final, www, parâmetro de compartilhamento):
+//     a deduplicação era por URL exata. Agora compara a URL
+//     canônica e, como segunda chave, plataforma + id estável +
+//     título (cobre handle x DID, /t/ x permalink etc.).
+//
+// isPhotoMode sozinho NÃO quer dizer slideshow: carrossel de
+// Instagram/Bluesky/Telegram/Threads também marca isPhotoMode.
+// Slideshow (vídeo montado das fotos) é só o Photo Mode do TikTok.
+
+export interface MidiaTela {
+  platform?: string;
+  mediaType?: string;
+  isPhotoMode?: boolean;
+  directVideoUrl?: string;
+  imageUrl?: string;
+  proxyImageUrl?: string;
+  images?: string[];
+  proxyImages?: string[];
+  audioUrl?: string;
+  proxyAudioUrl?: string;
+  downloadAudioUrl?: string;
+}
+
+const limpas = (lista?: string[]): string[] =>
+  Array.isArray(lista) ? [...new Set(lista.filter((u) => typeof u === 'string' && u.trim()))] : [];
+
+/** Fotos da publicação, na ordem, preferindo as URLs via proxy. */
+export function fotosDaPublicacao(media: MidiaTela | null | undefined): string[] {
+  if (!media) return [];
+  const viaProxy = limpas(media.proxyImages);
+  if (viaProxy.length > 0) return viaProxy;
+  const diretas = limpas(media.images);
+  // Lista com várias fotos vence o proxy da primeira: sem isso o
+  // carrossel encolhia pra uma foto só quando o servidor local não
+  // mandava proxyImages.
+  if (diretas.length > 1) return diretas;
+  if (media.proxyImageUrl) return [media.proxyImageUrl];
+  if (diretas.length > 0) return diretas;
+  if (media.imageUrl) return [media.imageUrl];
+  return [];
+}
+
+/** Photo Mode do TikTok: o "vídeo" é o slideshow montado das fotos. */
+export function ehSlideshowFotos(media: MidiaTela | null | undefined): boolean {
+  if (!media?.isPhotoMode) return false;
+  return media.platform === 'tiktok'
+    || (media.directVideoUrl || '').startsWith('/api/slideshow/');
+}
+
+/** A foto é a mídia principal (player mostra foto, não vídeo). */
+export function ehFotoPrincipal(media: MidiaTela | null | undefined): boolean {
+  if (!media) return false;
+  if (media.mediaType === 'image') return true;
+  // TikTok Photo Mode via tikwm não traz mediaType: é slideshow.
+  return ehSlideshowFotos(media) && media.mediaType !== 'video';
+}
+
+/**
+ * Fotos baixáveis ao lado de um vídeo de verdade (carrossel misto).
+ * Só a lista explícita images/proxyImages conta: imageUrl/thumbnail
+ * sozinhos são capa do vídeo, não foto do post.
+ */
+export function fotosAoLadoDoVideo(media: MidiaTela | null | undefined): string[] {
+  if (!media || ehSlideshowFotos(media)) return [];
+  if (media.mediaType === 'image' || media.mediaType === 'audio') return [];
+  const temVideo = media.mediaType === 'video' || Boolean(media.directVideoUrl);
+  if (!temVideo) return [];
+  const viaProxy = limpas(media.proxyImages);
+  if (viaProxy.length > 0) return viaProxy;
+  return limpas(media.images);
+}
+
+/**
+ * Música da publicação de verdade: só quando o extrator entregou
+ * audioUrl. proxyAudioUrl sozinho pode ser o áudio extraído do
+ * próprio vídeo (api/resolve monta asAudio a partir do MP4) — isso
+ * não é "música da publicação" e não pode virar player/aviso.
+ */
+export function musicaDaPublicacao(media: MidiaTela | null | undefined): string {
+  if (!media?.audioUrl) return '';
+  return media.proxyAudioUrl || media.downloadAudioUrl || media.audioUrl;
+}
+
+/**
+ * Aviso "a música não veio junto": só em plataforma onde foto pode
+ * ter música (Instagram/TikTok), foto principal e sem áudio real.
+ * Threads/Bluesky/Facebook/Pinterest/Telegram/Kwai: foto é foto.
+ */
+export function mostrarAvisoMusicaFoto(media: MidiaTela | null | undefined): boolean {
+  if (!media || !ehFotoPrincipal(media)) return false;
+  if (musicaDaPublicacao(media)) return false;
+  return media.platform === 'instagram' || media.platform === 'tiktok';
+}
+
+// ---------------------------------------------------------------------------
+// Histórico local: deduplicação canônica
+// ---------------------------------------------------------------------------
+
+export interface ItemHistoricoMinimo {
+  id?: string;
+  title?: string;
+  platform?: string;
+  url: string;
+}
+
+// Parâmetros de rastreio/compartilhamento: não mudam a mídia.
+const PARAMS_DESCARTAVEIS = new Set([
+  'igsh', 'igshid', 'fbclid', 'gclid', 'dclid', 'msclkid', 'si', 'feature',
+  'xmt', 's', 't', 'ref', 'ref_src', 'ref_url', 'mibextid', '__tn__', '__cft__',
+  '_t', '_r', 'share_id', 'share_app_id', 'sender_device', 'is_from_webapp',
+  'sender_web_id', 'web_id', 'checkpoint_src', 'locale', 'hl', 'ig_mid'
+]);
+
+const HOSTS_EQUIVALENTES: Record<string, string> = {
+  'threads.net': 'threads.com',
+  'twitter.com': 'x.com',
+  'mobile.twitter.com': 'x.com',
+  'telegram.me': 't.me'
+};
+
+/** URL canônica pra comparar histórico: mesmo post, link colado de jeitos diferentes. */
+export function canonicalizarUrlHistorico(rawUrl: string): string {
+  const bruto = (rawUrl || '').trim();
+  let u: URL;
+  try {
+    u = new URL(bruto);
+  } catch {
+    return bruto.toLowerCase();
+  }
+  let host = u.hostname.toLowerCase().replace(/^(www\.|m\.|mobile\.)/, '');
+  host = HOSTS_EQUIVALENTES[host] || host;
+  let caminho = u.pathname.replace(/\/+$/, '') || '/';
+  // Instagram: /reel/<code>, /reels/<code>, /p/<code> e /tv/<code> são o mesmo post.
+  const ig = caminho.match(/^\/(?:reel|reels|p|tv)\/([^/]+)$/);
+  if (host === 'instagram.com' && ig) caminho = `/p/${ig[1]}`;
+  // Threads: /t/<code> e /@usuario/post/<code> são o mesmo post.
+  const th = caminho.match(/^(?:\/t\/([^/]+)|\/@[^/]+\/post\/([^/]+))$/);
+  if (host === 'threads.com' && th) caminho = `/post/${th[1] || th[2]}`;
+  const params = [...u.searchParams.entries()]
+    .filter(([k]) => !PARAMS_DESCARTAVEIS.has(k.toLowerCase()) && !k.toLowerCase().startsWith('utm_'))
+    .sort(([a], [b]) => a.localeCompare(b));
+  const query = params.length
+    ? `?${params.map(([k, v]) => `${k}=${v}`).join('&')}`
+    : '';
+  return `${host}${caminho}${query}`;
+}
+
+function idEstavel(item: ItemHistoricoMinimo): string {
+  const id = (item.id || '').trim();
+  if (id.length < 4 || id === item.url) return '';
+  // Date.now() em milissegundos (13 dígitos) é id de reserva de
+  // extrator sem id próprio: muda a cada extração, não identifica.
+  if (/^1[5-9]\d{11}$/.test(id)) return '';
+  return id;
+}
+
+function mesmoItemHistorico(a: ItemHistoricoMinimo, b: ItemHistoricoMinimo): boolean {
+  if (canonicalizarUrlHistorico(a.url) === canonicalizarUrlHistorico(b.url)) return true;
+  // Segunda chave: mesma plataforma, mesmo id estável e mesmo título
+  // (ex.: Bluesky por handle x por DID; link curto x permalink).
+  const idA = idEstavel(a);
+  const idB = idEstavel(b);
+  return Boolean(
+    idA && idA === idB
+    && a.platform && a.platform === b.platform
+    && (a.title || '').trim()
+    && (a.title || '').trim() === (b.title || '').trim()
+  );
+}
+
+/** Novo item no topo, sem repetir a mesma mídia; teto de itens mantido. */
+export function mesclarHistorico<T extends ItemHistoricoMinimo>(
+  anteriores: T[],
+  novo: T,
+  limite = 30
+): T[] {
+  return [novo, ...anteriores.filter((h) => !mesmoItemHistorico(h, novo))].slice(0, limite);
+}
+
+/** Limpa duplicados já gravados (mantém o mais recente de cada mídia). */
+export function limparDuplicadosHistorico<T extends ItemHistoricoMinimo>(lista: T[]): T[] {
+  const limpa: T[] = [];
+  for (const item of lista) {
+    if (item && typeof item.url === 'string'
+      && !limpa.some((h) => mesmoItemHistorico(h, item))) {
+      limpa.push(item);
+    }
+  }
+  return limpa;
+}
