@@ -219,7 +219,7 @@ export const FALAS_POR_CONTEXTO: Record<ContextoFala, readonly string[]> = {
     'Deixa comigo, tô procurando… 💚',
   ],
   'sucesso:video': [
-    'Prontinho! Seu vídeo tá aí 🎉',
+    'Vídeo na mão! Pode baixar 🎉',
     'Achei! Vídeo prontinho pra você 🎬💚',
     'Consegui! Esse vídeo é seu agora 🐻✨',
     'Pronto, prontinho! Pode baixar e assistir 🎉',
@@ -227,7 +227,7 @@ export const FALAS_POR_CONTEXTO: Record<ContextoFala, readonly string[]> = {
     'Uhuuul! Vídeo encontrado e prontinho pra baixar 🥳',
   ],
   'sucesso:foto': [
-    'Prontinho! Sua foto tá aí 📸',
+    'Foto na mão! Pode baixar 📸',
     'Achei! Foto linda, prontinha pra você 🖼️💚',
     'Consegui! Essa foto é sua agora 🐻✨',
     'Pronto, prontinho! Pode baixar a foto 🎉',
@@ -235,7 +235,7 @@ export const FALAS_POR_CONTEXTO: Record<ContextoFala, readonly string[]> = {
     'Uhuuul! Foto encontrada e prontinha pra baixar 🥳',
   ],
   'sucesso:audio': [
-    'Prontinho! Seu áudio tá aí 🎧',
+    'Áudio na mão! Pode baixar 🎧',
     'Achei! Só o som, do jeitinho que você pediu 🎵💚',
     'Consegui! Esse áudio é seu agora 🐻✨',
     'Pronto, prontinho! Pode baixar e ouvir 🎉',
@@ -243,7 +243,7 @@ export const FALAS_POR_CONTEXTO: Record<ContextoFala, readonly string[]> = {
     'Uhuuul! Áudio encontrado e prontinho pra baixar 🥳',
   ],
   'sucesso:carrossel': [
-    'Prontinho! Seu carrossel tá aí 🎠',
+    'Carrossel na mão! Pode baixar 🎠',
     'Achei tudinho! Carrossel completo pra você 🖼️💚',
     'Consegui! Todas as fotinhas do carrossel 🐻✨',
     'Pronto, prontinho! Pode baixar o carrossel 🎉',
