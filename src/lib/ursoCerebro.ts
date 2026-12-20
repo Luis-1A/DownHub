@@ -20,6 +20,7 @@ export type Plataforma =
   | 'telegram'
   | 'pinterest'
   | 'facebook'
+  | 'soundcloud'
   | 'x'
   | 'youtube-pausado'
   | 'desconhecida';
@@ -77,6 +78,7 @@ export const CONTEXTOS_FALA: readonly ContextoFala[] = [
   'plataformaDetectada:telegram',
   'plataformaDetectada:pinterest',
   'plataformaDetectada:facebook',
+  'plataformaDetectada:soundcloud',
   'plataformaDetectada:x',
   'plataformaDetectada:youtube-pausado',
   'plataformaDetectada:desconhecida',
@@ -187,6 +189,14 @@ export const FALAS_POR_CONTEXTO: Record<ContextoFala, readonly string[]> = {
     'Facebook, boa! Bora baixar esse vídeo aí 💚',
     'Farejei Facebook no ar 👃✨ Agora é só baixar!',
     'Link do Facebook? Esse urso aqui manja 🐾',
+  ],
+  'plataformaDetectada:soundcloud': [
+    'Ah, SoundCloud! Conheço bem esse cantinho 🎧',
+    'SoundCloud detectado! Fone no ouvido e patinha no play 🐻',
+    'Opa, veio do SoundCloud! Pode deixar comigo 🎵',
+    'SoundCloud, boa! Bora baixar essa faixa aí 💚',
+    'Farejei SoundCloud no ar 👃✨ Agora é só baixar!',
+    'Link do SoundCloud? Esse urso aqui manja de música 🐾',
   ],
   'plataformaDetectada:x': [
     'Ah, X! Conheço bem esse cantinho 🐦',
@@ -315,6 +325,7 @@ export const HUMOR_POR_CONTEXTO: Record<ContextoFala, HumorUrso> = {
   'plataformaDetectada:telegram': 'feliz',
   'plataformaDetectada:pinterest': 'feliz',
   'plataformaDetectada:facebook': 'feliz',
+  'plataformaDetectada:soundcloud': 'feliz',
   'plataformaDetectada:x': 'feliz',
   'plataformaDetectada:youtube-pausado': 'triste',
   'plataformaDetectada:desconhecida': 'atento',
@@ -516,6 +527,7 @@ const PLATAFORMAS: readonly Plataforma[] = [
   'telegram',
   'pinterest',
   'facebook',
+  'soundcloud',
   'x',
   'youtube-pausado',
   'desconhecida',
@@ -761,6 +773,7 @@ const NOME_PLATAFORMA: Record<Plataforma, string> = {
   telegram: 'Telegram',
   pinterest: 'Pinterest',
   facebook: 'Facebook',
+  soundcloud: 'SoundCloud',
   x: 'X',
   'youtube-pausado': 'YouTube',
   desconhecida: 'esse site',
