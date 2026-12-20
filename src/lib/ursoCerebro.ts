@@ -23,6 +23,9 @@ export type Plataforma =
   | 'soundcloud'
   | 'threads'
   | 'bluesky'
+  | 'streamable'
+  | 'archive'
+  | 'wikimedia'
   | 'x'
   | 'youtube-pausado'
   | 'desconhecida';
@@ -83,6 +86,9 @@ export const CONTEXTOS_FALA: readonly ContextoFala[] = [
   'plataformaDetectada:soundcloud',
   'plataformaDetectada:threads',
   'plataformaDetectada:bluesky',
+  'plataformaDetectada:streamable',
+  'plataformaDetectada:archive',
+  'plataformaDetectada:wikimedia',
   'plataformaDetectada:x',
   'plataformaDetectada:youtube-pausado',
   'plataformaDetectada:desconhecida',
@@ -218,6 +224,30 @@ export const FALAS_POR_CONTEXTO: Record<ContextoFala, readonly string[]> = {
     'Farejei Bluesky no ar 👃✨ Agora é só baixar!',
     'Link do Bluesky? Moleza pra esse urso aqui 🐾',
   ],
+  'plataformaDetectada:streamable': [
+    'Ah, Streamable! Clip curtinho, do jeitinho que eu gosto 🎬',
+    'Streamable detectado! Esse eu baixo rapidinho 🐻',
+    'Opa, veio do Streamable! Pode deixar comigo ✨',
+    'Streamable, boa! Bora baixar esse clip aí 💚',
+    'Farejei Streamable no ar 👃✨ Agora é só baixar!',
+    'Link do Streamable? Moleza pra esse urso aqui 🐾',
+  ],
+  'plataformaDetectada:archive': [
+    'Ah, Internet Archive! Tesouro antigo a gente guarda 📚',
+    'Internet Archive detectado! Esse eu baixo com carinho 🐻',
+    'Opa, veio do Internet Archive! Pode deixar comigo ✨',
+    'Internet Archive, boa! Bora baixar isso aí 💚',
+    'Farejei Internet Archive no ar 👃✨ Agora é só baixar!',
+    'Link do Internet Archive? Esse urso aqui adora um acervo 🐾',
+  ],
+  'plataformaDetectada:wikimedia': [
+    'Ah, Wikimedia Commons! Arquivo livre, do jeitinho que eu gosto 🌍',
+    'Wikimedia Commons detectado! Esse eu baixo rapidinho 🐻',
+    'Opa, veio do Wikimedia Commons! Pode deixar comigo ✨',
+    'Wikimedia Commons, boa! Bora baixar isso aí 💚',
+    'Farejei Wikimedia Commons no ar 👃✨ Agora é só baixar!',
+    'Link do Wikimedia Commons? Moleza pra esse urso aqui 🐾',
+  ],
   'plataformaDetectada:x': [
     'Ah, X! Conheço bem esse cantinho 🐦',
     'X detectado! Esse eu baixo rapidinho 🐻',
@@ -348,6 +378,9 @@ export const HUMOR_POR_CONTEXTO: Record<ContextoFala, HumorUrso> = {
   'plataformaDetectada:soundcloud': 'feliz',
   'plataformaDetectada:threads': 'feliz',
   'plataformaDetectada:bluesky': 'feliz',
+  'plataformaDetectada:streamable': 'feliz',
+  'plataformaDetectada:archive': 'feliz',
+  'plataformaDetectada:wikimedia': 'feliz',
   'plataformaDetectada:x': 'feliz',
   'plataformaDetectada:youtube-pausado': 'triste',
   'plataformaDetectada:desconhecida': 'atento',
@@ -552,6 +585,9 @@ const PLATAFORMAS: readonly Plataforma[] = [
   'soundcloud',
   'threads',
   'bluesky',
+  'streamable',
+  'archive',
+  'wikimedia',
   'x',
   'youtube-pausado',
   'desconhecida',
@@ -800,6 +836,9 @@ const NOME_PLATAFORMA: Record<Plataforma, string> = {
   soundcloud: 'SoundCloud',
   threads: 'Threads',
   bluesky: 'Bluesky',
+  streamable: 'Streamable',
+  archive: 'Internet Archive',
+  wikimedia: 'Wikimedia Commons',
   x: 'X',
   'youtube-pausado': 'YouTube',
   desconhecida: 'esse site',
