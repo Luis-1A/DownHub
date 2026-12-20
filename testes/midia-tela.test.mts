@@ -14,6 +14,7 @@ import {
   ehPhotoModeTikTok,
   musicaDaPublicacao,
   mostrarAvisoMusicaFoto,
+  mostrarSomDoVideo,
   canonicalizarUrlHistorico,
   mesclarHistorico,
   limparDuplicadosHistorico
@@ -142,6 +143,45 @@ test('TikTok Photo Mode (forma nova): fotos + música, nenhum vídeo prometido',
   const velha = { ...media, mediaType: undefined, directVideoUrl: '/api/slideshow/123.mp4' };
   assert.equal(ehPhotoModeTikTok(velha), true);
   assert.equal(ehFotoPrincipal(velha), true);
+});
+
+test('bloco "Som do vídeo": fora de foto/Photo Mode, só com vídeo de verdade', () => {
+  // Ressalva da tela de 20/12/2026: no Photo Mode real
+  // (@adventurers00/photo/7684712891978665249) o seletor de som do
+  // vídeo construído aparecia sem existir vídeo pra baixar.
+  assert.equal(mostrarSomDoVideo({
+    platform: 'tiktok', mediaType: 'image', isPhotoMode: true, directVideoUrl: '',
+    images: ['https://p16.tiktokcdn.com/1.jpg'],
+    audioUrl: 'https://sf16.tiktokcdn.com/musica.mp3'
+  }), false);
+  // Resposta velha em cache com URL de slideshow também não é vídeo.
+  assert.equal(mostrarSomDoVideo({
+    platform: 'tiktok', isPhotoMode: true, directVideoUrl: '/api/slideshow/123.mp4'
+  }), false);
+  // Post de fotos de qualquer plataforma, mesmo se vier URL solta.
+  assert.equal(mostrarSomDoVideo({ platform: 'instagram', mediaType: 'image' }), false);
+  assert.equal(mostrarSomDoVideo({
+    platform: 'threads', mediaType: 'image',
+    directVideoUrl: 'https://scontent.cdninstagram.com/v.mp4'
+  }), false);
+  // Sem directVideoUrl, áudio e ausência de mídia: sem bloco.
+  assert.equal(mostrarSomDoVideo({ platform: 'tiktok', mediaType: 'video' }), false);
+  assert.equal(mostrarSomDoVideo({
+    platform: 'soundcloud', mediaType: 'audio',
+    directVideoUrl: 'https://cf-media.sndcdn.com/a.m4a'
+  }), false);
+  assert.equal(mostrarSomDoVideo(null), false);
+  // Vídeo de verdade continua podendo mostrar (comportamento atual
+  // do fluxo de vídeo não muda), inclusive carrossel misto do IG.
+  assert.equal(mostrarSomDoVideo({
+    platform: 'tiktok', mediaType: 'video',
+    directVideoUrl: 'https://v16.tiktokcdn.com/v.mp4'
+  }), true);
+  assert.equal(mostrarSomDoVideo({
+    platform: 'instagram', mediaType: 'video', isPhotoMode: true,
+    directVideoUrl: 'https://scontent.cdninstagram.com/v.mp4',
+    images: ['https://scontent.cdninstagram.com/1.jpg']
+  }), true);
 });
 
 // --- (b) aviso de música só onde foto pode ter música -----------------------
