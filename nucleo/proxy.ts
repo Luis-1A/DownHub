@@ -1,6 +1,44 @@
 // Vercel Serverless Function: /api/proxy
+// Proxy de mídia com trava anti-abuso: só http(s) público, sem credencial
+// na URL, sem host privado/loopback/metadados, redirect validado salto a
+// salto e teto simples por IP. Sem isso o endpoint vira proxy aberto e
+// queima a cota de transferência do plano gratuito.
+
+const HOSTS_PRIVADOS = /^(localhost|.*\.local|.*\.internal)$/i;
+function ipPrivado(host: string): boolean {
+  const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (m) {
+    const [a, b] = [Number(m[1]), Number(m[2])];
+    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224;
+  }
+  const h = host.replace(/^\[|\]$/g, '').toLowerCase();
+  return h === '::1' || h.startsWith('fe80:') || h.startsWith('fc') || h.startsWith('fd');
+}
+export function urlPublicaSegura(raw: string): URL | null {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    if (u.username || u.password) return null;
+    if (HOSTS_PRIVADOS.test(u.hostname) || ipPrivado(u.hostname)) return null;
+    return u;
+  } catch { return null; }
+}
+const janelaPorIp = new Map<string, { n: number; ate: number }>();
+function dentroDoTeto(req: any): boolean {
+  const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'sem-ip';
+  const agora = Date.now();
+  const atual = janelaPorIp.get(ip);
+  if (!atual || atual.ate < agora) { janelaPorIp.set(ip, { n: 1, ate: agora + 60000 }); return true; }
+  atual.n += 1;
+  return atual.n <= 120;
+}
+
 export default async function handler(req: any, res: any) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const origem = String(req.headers.origin || '');
+  if (/^https:\/\/(downhub-five\.vercel\.app|localhost(:\d+)?)$/.test(origem)) {
+    res.setHeader('Access-Control-Allow-Origin', origem);
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range');
   res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges, Content-Disposition');
@@ -13,8 +51,11 @@ export default async function handler(req: any, res: any) {
     const rawUrl = Array.isArray(req.query.url) ? req.query.url[0] : req.query.url;
     const targetUrl = typeof rawUrl === 'string' ? rawUrl.trim() : '';
 
-    if (!targetUrl) {
-      return res.status(400).send('URL necessária.');
+    if (!targetUrl || !urlPublicaSegura(targetUrl)) {
+      return res.status(400).send('URL necessária e pública.');
+    }
+    if (!dentroDoTeto(req)) {
+      return res.status(429).send('Muitos pedidos seguidos. Espera um pouquinho e tenta de novo.');
     }
 
     const rawFilename = Array.isArray(req.query.filename)
@@ -52,11 +93,20 @@ export default async function handler(req: any, res: any) {
       else headers['Referer'] = `${u.protocol}//${u.hostname}/`;
     } catch {}
 
-    const upstream = await fetch(targetUrl, {
-      method: 'GET',
-      headers,
-      redirect: 'follow'
-    });
+    // Redirect manual: cada salto precisa continuar público e seguro.
+    let upstream: Response | null = null;
+    let atual = targetUrl;
+    for (let salto = 0; salto <= 5; salto++) {
+      if (!urlPublicaSegura(atual)) break;
+      const r = await fetch(atual, { method: 'GET', headers, redirect: 'manual' });
+      if (r.status >= 300 && r.status < 400 && r.headers.get('location')) {
+        atual = new URL(r.headers.get('location') as string, atual).toString();
+        continue;
+      }
+      upstream = r;
+      break;
+    }
+    if (!upstream) return res.status(502).send('Falha ao transmitir mídia.');
 
     if (!upstream.ok && upstream.status !== 206) {
       return res.redirect(302, targetUrl);
