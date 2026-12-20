@@ -156,16 +156,19 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
       ? (media.embedUrl || media.directVideoUrl || '')
       : (media.directVideoUrl ? `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}` : '');
 
-    // downloadVideoUrl: always includes download=true and filename with .mp4 extension.
+    // downloadVideoUrl: download=true e filename com a extensão real
+    // do arquivo (WebM/OGV/AVI não saem disfarçados de .mp4).
     // Áudio embutido ruim + faixa separada bem melhor: baixa pelo remux do
     // servidor (melhor vídeo + melhor áudio); a prévia segue pelo streamUrl.
+    const extVideo = ['MP4', 'M4V', 'WEBM', 'OGV', 'MOV', 'MKV', 'AVI'].includes(media.format || '')
+      ? `.${(media.format as string).toLowerCase()}` : '.mp4';
     const downloadVideoUrl = isRestricted
       ? undefined
       : (media.precisaMuxAudio && media.directVideoUrl && media.audioUrl
           ? montarUrlRemux(media.directVideoUrl, media.audioUrl, media.title + '.mp4')
           : (isYouTubeSource
-          ? `/api/proxy?source=${encodeURIComponent(cleanUrl)}&url=${encodeURIComponent(media.directVideoUrl || '')}&quality=${encodeURIComponent(topQuality)}&filename=${encodeURIComponent(media.title + '.mp4')}&download=true`
-          : `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&source=${encodeURIComponent(cleanUrl)}&filename=${encodeURIComponent(media.title + '.mp4')}&download=true`));
+          ? `/api/proxy?source=${encodeURIComponent(cleanUrl)}&url=${encodeURIComponent(media.directVideoUrl || '')}&quality=${encodeURIComponent(topQuality)}&filename=${encodeURIComponent(media.title + extVideo)}&download=true`
+          : `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&source=${encodeURIComponent(cleanUrl)}&filename=${encodeURIComponent(media.title + extVideo)}&download=true`));
 
     // downloadAudioUrl: always includes download=true and asAudio=true with .mp3 extension
     const downloadAudioUrl = isRestricted
@@ -249,9 +252,14 @@ app.post('/api/batch', async (req, res) => {
         if (media.precisaMuxAudio && media.directVideoUrl && media.audioUrl) {
           proxyVideoUrl = montarUrlRemux(media.directVideoUrl, media.audioUrl, safeTitle + '.mp4');
         } else if (media.directVideoUrl) {
-          proxyVideoUrl = `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(safeTitle + '.mp4')}&download=true`;
+          // Extensão real (WebM/OGV/AVI não saem disfarçados de .mp4).
+          const ext = ['MP4', 'M4V', 'WEBM', 'OGV', 'MOV', 'MKV', 'AVI'].includes(media.format || '')
+            ? `.${(media.format as string).toLowerCase()}` : '.mp4';
+          proxyVideoUrl = `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(safeTitle + ext)}&download=true`;
         } else if (media.qualities && media.qualities.length > 0) {
-          proxyVideoUrl = `/api/proxy?url=${encodeURIComponent(media.qualities[0].url)}&filename=${encodeURIComponent(safeTitle + '.mp4')}&download=true`;
+          const extQ = ['MP4', 'M4V', 'WEBM', 'OGV', 'MOV', 'MKV', 'AVI'].includes(media.qualities[0].format || '')
+            ? `.${(media.qualities[0].format as string).toLowerCase()}` : '.mp4';
+          proxyVideoUrl = `/api/proxy?url=${encodeURIComponent(media.qualities[0].url)}&filename=${encodeURIComponent(safeTitle + extQ)}&download=true`;
         } else if (media.imageUrl || (media.images && media.images.length > 0)) {
           const foto = media.imageUrl || (media.images as string[])[0];
           proxyVideoUrl = foto.startsWith('http')
