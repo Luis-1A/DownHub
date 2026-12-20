@@ -28,6 +28,11 @@ import {
   ListVideo,
   Menu
 } from 'lucide-react';
+import {
+  proximaFala, humorDoContexto, sugestaoDoUrso, lerMemoriaUrso,
+  salvarMemoriaUrso, registrarDownload, registrarErro, registrarFavorito,
+  type ContextoFala, type Plataforma as PlataformaUrso
+} from './lib/ursoCerebro';
 
 // Platform recognition map
 const REDES: Record<string, string> = {
@@ -47,6 +52,14 @@ const REDES: Record<string, string> = {
   'vimeo.com': 'Vimeo',
   'pinterest.com': 'Pinterest',
   'twitch.tv': 'Twitch',
+  'kwai.com': 'Kwai',
+  'kuaishou.com': 'Kwai',
+  't.me': 'Telegram',
+  'telegram.me': 'Telegram',
+  'pin.it': 'Pinterest',
+  'soundcloud.com': 'SoundCloud',
+  'threads.com': 'Threads',
+  'fb.watch': 'Facebook',
   'whatsapp.com': 'WhatsApp'
 };
 
@@ -485,6 +498,7 @@ export function App() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const playPromiseRef = useRef<Promise<void> | null>(null);
   const playerContainerRef = useRef<HTMLDivElement>(null);
+  const processarLinkRef = useRef<((u: string) => void) | null>(null);
 
   // Controlled speech trigger: generous duration so speeches don't disappear prematurely
   const dispararHumor = useCallback((novoHumor: typeof humor, fala?: string, duracaoMs: number = 8000) => {
@@ -503,6 +517,42 @@ export function App() {
     } else {
       setBalaoFala(null);
     }
+  }, []);
+
+  // Urso inteligente: fala variada por contexto, sem repetir a última,
+  // com memória local do uso (só neste aparelho) e sugestão quando cabe.
+  const falarContexto = useCallback((contexto: ContextoFala, duracaoMs: number = 8000) => {
+    try {
+      const { fala, memoria: nova } = proximaFala(lerMemoriaUrso(), contexto);
+      salvarMemoriaUrso(nova);
+      dispararHumor(humorDoContexto(contexto) as typeof humor, fala, duracaoMs);
+    } catch {
+      dispararHumor(humorDoContexto(contexto) as typeof humor, undefined, duracaoMs);
+    }
+  }, [dispararHumor]);
+  const plataformaUrso = (rede: string): PlataformaUrso => {
+    const mapa: Record<string, PlataformaUrso> = {
+      'TikTok': 'tiktok', 'Instagram': 'instagram', 'Kwai': 'kwai',
+      'Telegram': 'telegram', 'Pinterest': 'pinterest', 'Facebook': 'facebook',
+      'X (Twitter)': 'x', 'YouTube': 'youtube-pausado'
+    };
+    return mapa[rede] || 'desconhecida';
+  };
+
+  // Link compartilhado pro app instalado (share_target do manifest):
+  // ?url= ou ?text= com link dentro já entra no campo e processa.
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const bruto = params.get('url') || params.get('text') || '';
+      const achado = bruto.match(/https?:\/\/\S+/);
+      if (achado) {
+        setUrl(achado[0]);
+        window.history.replaceState(null, '', window.location.pathname);
+        setTimeout(() => processarLinkRef.current?.(achado[0]), 350);
+      }
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Pupil tracking logic: follow pointer or look at specific target
@@ -668,7 +718,7 @@ export function App() {
     setMostrarAvisoYouTube(false);
     const rede = detectarRede(clean);
     if (rede) {
-      dispararHumor('feliz', `Ah, ${rede}! Conheço bem!`, 8000);
+      falarContexto(`plataformaDetectada:${plataformaUrso(rede)}` as ContextoFala, 8000);
     } else if (/^https?:\/\/\S+\.\S+/.test(clean)) {
       dispararHumor('atento', 'Esse site eu posso tentar!', 8000);
     }
@@ -694,9 +744,9 @@ export function App() {
         setMostrarAvisoYouTube(false);
         const rede = detectarRede(clean);
         if (rede) {
-          dispararHumor('feliz', `Ah, ${rede}! Agora é só baixar 👇`, 8000);
+          falarContexto(`plataformaDetectada:${plataformaUrso(rede)}` as ContextoFala, 8000);
         } else {
-          dispararHumor('feliz', 'Colou! Agora é só baixar 👇', 8000);
+          falarContexto('colouLink', 8000);
         }
       }
     } catch {
@@ -735,7 +785,8 @@ export function App() {
       dispararHumor('normal', 'Tirei dos favoritos!', 2000);
     } else {
       salvarFavoritos([item, ...favoritos].slice(0, 30));
-      dispararHumor('feliz', 'Favoritado! ⭐', 2500);
+      try { salvarMemoriaUrso(registrarFavorito(lerMemoriaUrso())); } catch {}
+      falarContexto('favorito', 3500);
     }
   };
   const favoritoDaMidia = (m: ExtractedMedia): HistoryItem => ({
@@ -877,7 +928,7 @@ export function App() {
     setErroVideoFoto(null);
     setFonteSom(null); // volta pro automático; áudio enviado continua disponível
     setProgressoVideoFoto(0);
-    dispararHumor('pensando', 'Procurando… 🔍');
+    falarContexto('procurando', 0);
 
     try {
       const res = await fetch('/api/resolve', {
@@ -938,7 +989,16 @@ export function App() {
         format: formato === 'mp3' ? 'audio' : 'video'
       });
 
-      dispararHumor('festa', 'Prontinho! 🎉', 4500);
+      try {
+        const plat = plataformaUrso(item.platformLabel || '');
+        let memoria = registrarDownload(lerMemoriaUrso(), plat, formato === 'mp3' ? 'mp3' : 'mp4');
+        salvarMemoriaUrso(memoria);
+        const sugestao = sugestaoDoUrso(memoria);
+        if (sugestao) dispararHumor('feliz', sugestao, 7000);
+        else falarContexto((item.images && item.images.length > 1 ? 'sucesso:carrossel' : item.mediaType === 'image' ? 'sucesso:foto' : item.mediaType === 'audio' ? 'sucesso:audio' : 'sucesso:video') as ContextoFala, 4500);
+      } catch {
+        dispararHumor('festa', 'Prontinho! 🎉', 4500);
+      }
 
       // Scroll smoothly to player
       setTimeout(() => {
@@ -946,11 +1006,14 @@ export function App() {
       }, 150);
     } catch (err: any) {
       setError(err?.message || 'Falha ao processar o link. Tente outro endereço.');
-      dispararHumor('triste', 'Ops… deu ruim 😢', 4500);
+      try { salvarMemoriaUrso(registrarErro(lerMemoriaUrso())); } catch {}
+      falarContexto('erro:naoEntregou', 6000);
     } finally {
       setLoading(false);
     }
   };
+
+  processarLinkRef.current = processarLink;
 
   // Video loaded metadata -> calculate true original aspect ratio
   const handleVideoMetadata = (e: React.SyntheticEvent<HTMLVideoElement, Event>) => {
@@ -2102,6 +2165,12 @@ export function App() {
                     <span>Foto{musicaPublicacao ? ' com música' : ''}</span>
                   </span>
                 )}
+                {media.mediaType === 'audio' && (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--peach)] text-[#1c1815] flex items-center gap-1">
+                    <Music className="w-3 h-3" />
+                    <span>Áudio{media.audioBitrateKbps ? ` • ${media.audioBitrateKbps} kbps` : ''}</span>
+                  </span>
+                )}
 
                 {media.isPhotoMode && (
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--peach)] text-[#1c1815] flex items-center gap-1">
@@ -2389,7 +2458,7 @@ export function App() {
 
                   <a
                     href={fotoAtual}
-                    download={`${(media.title || 'foto').replace(/["\r\n/\\]/g, '_')}${media.proxyImageUrl?.startsWith('data:image/svg') ? '.svg' : '.jpg'}`}
+                    download={`${(media.title || 'foto').replace(/["\r\n/\\]/g, '_')}.jpg`}
                     onClick={() => dispararHumor('festa', 'Baixando só a foto! 🖼️', 3500)}
                     className="flex items-center justify-between gap-3 bg-white/10 hover:bg-white/15 border border-[var(--line)] text-[var(--ink)] p-4 rounded-2xl font-bold transition-all active:scale-[0.99]"
                   >
@@ -2483,7 +2552,7 @@ export function App() {
               )}
 
               {/* Primary Video Action */}
-              {media.mediaType !== 'image' && ((!bestVideoUrl || media.botChallenge) ? (
+              {media.mediaType !== 'image' && media.mediaType !== 'audio' && ((!bestVideoUrl || media.botChallenge) ? (
                 <a
                   href={media.sourceUrl}
                   target="_blank"
@@ -2534,11 +2603,11 @@ export function App() {
               ))}
 
               {/* Regra do Luis: o sistema nunca impede de baixar — nem que seja só a foto/capa */}
-              {media.mediaType !== 'image' && (!bestVideoUrl || media.botChallenge) && (media.proxyImageUrl || media.imageUrl || media.thumbnail) && (
+              {media.mediaType !== 'image' && (media.mediaType === 'audio' || !bestVideoUrl || media.botChallenge) && (media.proxyImageUrl || media.imageUrl || media.thumbnail) && (
                 <a
                   href={media.proxyImageUrl || media.imageUrl || `/api/proxy?url=${encodeURIComponent(media.thumbnail)}&filename=${encodeURIComponent((media.title || 'foto').replace(/["\r\n/\\]/g, '_') + '.jpg')}`}
-                  download={`${(media.title || 'foto').replace(/["\r\n/\\]/g, '_')}${media.proxyImageUrl?.startsWith('data:image/svg') ? '.svg' : '.jpg'}`}
-                  onClick={() => dispararHumor('festa', 'Baixando a foto! 📸', 3500)}
+                  download={`${(media.title || 'foto').replace(/["\r\n/\\]/g, '_')}.${(media.imageUrl || media.thumbnail || '').endsWith('.svg') ? 'svg' : 'jpg'}`}
+                  onClick={() => dispararHumor('festa', media.mediaType === 'audio' ? 'Baixando a capa! 🎵' : 'Baixando a foto! 📸', 3500)}
                   className="flex items-center justify-between gap-3 bg-[var(--lilac)] hover:bg-[#c3e8ae] text-[#14301f] p-4 rounded-2xl font-bold transition-all shadow-md active:scale-[0.99]"
                 >
                   <div className="flex items-center gap-3">
@@ -2547,7 +2616,7 @@ export function App() {
                     </div>
                     <div>
                       <div className="leading-tight">{media.mediaType === 'audio' ? 'Baixar a capa' : 'Baixar a foto'}</div>
-                      <div className="text-xs opacity-75 font-medium">O vídeo não veio, mas a foto sempre baixa</div>
+                      <div className="text-xs opacity-75 font-medium">{media.mediaType === 'audio' ? (media.imageUrl || '').endsWith('.svg') ? 'Capa de reserva do DownHub' : 'A capa do áudio, em JPG' : 'O vídeo não veio, mas a foto sempre baixa'}</div>
                     </div>
                   </div>
                 </a>
@@ -2557,8 +2626,8 @@ export function App() {
               {bestAudioUrl && !media.botChallenge && media.mediaType !== 'image' && (
                 <a
                   href={bestAudioUrl}
-                  download={`${(media.title || 'audio').replace(/["\r\n/\\]/g, '_')}${media.mediaType === 'audio' ? '.m4a' : '.mp3'}`}
-                  onClick={() => dispararHumor('festa', 'Baixando seu áudio! 🎧', 3500)}
+                  download={`${(media.title || 'audio').replace(/["\r\n/\\]/g, '_')}.${media.mediaType === 'audio' ? 'm4a' : 'mp3'}`}
+                  onClick={() => dispararHumor('festa', 'Baixando seu áudio MP3! 🎧', 3500)}
                   className="flex items-center justify-between gap-3 bg-white/10 hover:bg-white/15 border border-[var(--line)] text-[var(--ink)] p-4 rounded-2xl font-bold transition-all active:scale-[0.99]"
                 >
                   <div className="flex items-center gap-3">
@@ -2568,7 +2637,7 @@ export function App() {
                     <div>
                       <div className="leading-tight">{media.mediaType === 'audio' ? 'Baixar o áudio' : 'Baixar Áudio MP3'}</div>
                       <div className="text-xs text-[var(--muted)] font-normal">
-                        {media.mediaType === 'audio' && media.audioBitrateKbps ? `Áudio • ${media.audioBitrateKbps} kbps • ` : ''}Melhor taxa de amostragem • Volume {selectedVolume}% {parseInt(selectedVolume, 10) > 100 ? '(Limiter Anti-Clipping)' : ''}
+                        {media.mediaType === 'audio' ? `Arquivo do Instagram${media.audioBitrateKbps ? ` • ${media.audioBitrateKbps} kbps medidos` : ''}` : `Melhor taxa de amostragem • Volume ${selectedVolume}%`} {parseInt(selectedVolume, 10) > 100 ? '(Limiter Anti-Clipping)' : ''}
                       </div>
                     </div>
                   </div>
