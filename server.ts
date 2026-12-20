@@ -107,7 +107,7 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
     console.log(`[downhub] Resolving: ${cleanUrl} (mode: ${mode}, quality: ${quality})`);
     const media = await resolveMediaUrl(cleanUrl, mode);
 
-    if (!media || (!media.directVideoUrl && !media.imageUrl && !media.embedUrl && (!media.qualities || media.qualities.length === 0))) {
+    if (!media || (!media.directVideoUrl && !media.audioUrl && !media.imageUrl && !media.embedUrl && (!media.qualities || media.qualities.length === 0))) {
       return res.status(422).json({
         success: false,
         error: 'Não foi possível extrair o vídeo ou áudio deste link. Verifique se a postagem é pública ou tente outro link.'
@@ -240,9 +240,9 @@ app.post('/api/batch', async (req, res) => {
     const items = results.map((r, i) => {
       if (r.status === 'fulfilled') {
         const media = r.value;
-        const safeTitle = (typeof media.title === 'string' && media.title.trim())
+        const safeTitleBruto = (typeof media.title === 'string' && media.title.trim())
           ? media.title.replace(/[/\\?%*:|"<>]/g, '_').trim()
-          : 'downhub_video';
+          : 'downhub_video'; const safeTitle = (media.mediaType === 'audio' || media.mediaType === 'image') ? (safeTitleBruto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9-_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || 'downhub_video') : safeTitleBruto;
 
         // Igual ao /api/batch do Vercel (api/batch.ts): nunca gera
         // "/api/proxy?url=undefined" e o link já vem com download=true.
