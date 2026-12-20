@@ -11,6 +11,7 @@ import {
   fotosAoLadoDoVideo,
   ehFotoPrincipal,
   ehSlideshowFotos,
+  ehPhotoModeTikTok,
   musicaDaPublicacao,
   mostrarAvisoMusicaFoto,
   canonicalizarUrlHistorico,
@@ -103,6 +104,44 @@ test('fotosDaPublicacao: carrossel sem proxyImages não encolhe pra 1 foto', () 
     fotosDaPublicacao({ ...media, proxyImages: ['/api/proxy?url=1', '/api/proxy?url=2'] }),
     ['/api/proxy?url=1', '/api/proxy?url=2']
   );
+});
+
+test('TikTok Photo Mode (forma nova): fotos + música, nenhum vídeo prometido', () => {
+  // Forma que os extratores entregam desde 20/12/2026: mediaType
+  // 'image', directVideoUrl vazio, fotos na ordem e música separada.
+  // Nenhum caminho da tela pode montar /api/slideshow a partir daqui
+  // (a rota não existe em produção).
+  const media = {
+    platform: 'tiktok',
+    mediaType: 'image',
+    isPhotoMode: true,
+    photoCount: 3,
+    directVideoUrl: '',
+    imageUrl: 'https://p16.tiktokcdn.com/1.jpg',
+    images: [
+      'https://p16.tiktokcdn.com/1.jpg',
+      'https://p16.tiktokcdn.com/2.jpg',
+      'https://p16.tiktokcdn.com/3.jpg'
+    ],
+    proxyImages: ['/api/proxy?url=1', '/api/proxy?url=2', '/api/proxy?url=3'],
+    audioUrl: 'https://sf16.tiktokcdn.com/musica.mp3',
+    proxyAudioUrl: '/api/proxy?url=musica&filename=a.mp3'
+  };
+  assert.equal(ehPhotoModeTikTok(media), true);
+  assert.equal(ehFotoPrincipal(media), true); // player é foto, não vídeo
+  assert.deepEqual(fotosDaPublicacao(media), media.proxyImages); // ordem mantida
+  assert.deepEqual(fotosAoLadoDoVideo(media), []); // sem seção duplicada
+  assert.equal(musicaDaPublicacao(media), media.proxyAudioUrl); // música baixável
+  assert.equal(mostrarAvisoMusicaFoto(media), false);
+  // Sem música: fotos continuam baixáveis e o aviso aparece.
+  const semMusica = { ...media, audioUrl: undefined, proxyAudioUrl: undefined };
+  assert.equal(ehFotoPrincipal(semMusica), true);
+  assert.equal(fotosDaPublicacao(semMusica).length, 3);
+  assert.equal(mostrarAvisoMusicaFoto(semMusica), true);
+  // Resposta velha em cache com URL de slideshow também cai em fotos.
+  const velha = { ...media, mediaType: undefined, directVideoUrl: '/api/slideshow/123.mp4' };
+  assert.equal(ehPhotoModeTikTok(velha), true);
+  assert.equal(ehFotoPrincipal(velha), true);
 });
 
 // --- (b) aviso de música só onde foto pode ter música -----------------------
