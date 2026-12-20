@@ -2849,7 +2849,7 @@ export function App() {
           ) : (
             (abaDrawer === 'favoritos' ? favoritos : history).map((item) => (
               <div
-                key={item.id}
+                key={`${item.url}-${item.timestamp}`}
                 className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white/5 border border-[var(--line)]"
               >
                 <div className="flex-1 min-w-0">
