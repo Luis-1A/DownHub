@@ -47,9 +47,11 @@ export default async function handler(req: any, res: any) {
           : 'downhub_video';
 
         // TikTok Photo Mode: o vídeo é o slideshow gerado pelo servidor
-        // (mesmo endereço do fluxo individual em server.ts).
+        // (mesmo endereço do fluxo individual em server.ts). isPhotoMode
+        // sozinho não basta: carrossel de Instagram/Bluesky/Telegram
+        // também marca isPhotoMode e cairia num slideshow inexistente.
         let proxyVideoUrl: string | undefined;
-        if (media.isPhotoMode && media.id) {
+        if (media.isPhotoMode && media.platform === 'tiktok' && media.id) {
           proxyVideoUrl = `/api/slideshow/${media.id}.mp4?download=true&filename=${encodeURIComponent(safeTitle + '.mp4')}`;
         } else if (media.precisaMuxAudio && media.directVideoUrl && media.audioUrl) {
           // Melhor vídeo + melhor áudio pelo remux do servidor.
@@ -58,6 +60,13 @@ export default async function handler(req: any, res: any) {
           proxyVideoUrl = `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(safeTitle + '.mp4')}&download=true`;
         } else if (media.qualities && media.qualities.length > 0) {
           proxyVideoUrl = `/api/proxy?url=${encodeURIComponent(media.qualities[0].url)}&filename=${encodeURIComponent(safeTitle + '.mp4')}&download=true`;
+        } else if (media.imageUrl || (media.images && media.images.length > 0)) {
+          // Foto/carrossel sem vídeo: a foto baixa no lote também
+          // (nunca impedir baixar, nem que seja só a foto/capa).
+          const foto = media.imageUrl || (media.images as string[])[0];
+          proxyVideoUrl = foto.startsWith('http')
+            ? `/api/proxy?url=${encodeURIComponent(foto)}&filename=${encodeURIComponent(safeTitle + '.jpg')}&download=true`
+            : foto;
         }
 
         if (!proxyVideoUrl) {
