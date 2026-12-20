@@ -79,19 +79,37 @@ export async function tryTikTokProprio(url: string): Promise<ExtractedMedia | nu
   const capa = item.video?.cover || item.video?.originCover || '';
   const musica = item.music?.playUrl || '';
 
-  // Post de fotos (slideshow): imagens na ordem + som separado.
+  // Post de fotos (Photo Mode): imagens na ordem + som separado.
+  // Sem promessa de vídeo montado (renderizador exige ffmpeg/estado
+  // que a função serverless não tem; código mantido no núcleo).
   const imagens: string[] = (item.imagePost?.images || [])
     .map((img: any) => img?.imageURL?.urlList?.[0])
     .filter(Boolean);
   if (imagens.length > 0) {
+    // Bitrate medido no arquivo (tamanho/duração via HEAD com os
+    // cookies anônimos da página); sem medida, nenhum número.
+    let audioBitrateKbps: number | undefined;
+    const duracaoMusica = Math.round(item.music?.duration || 0);
+    if (musica && duracaoMusica > 0) {
+      const bytes = await fetch(musica, {
+        method: 'HEAD',
+        headers: {
+          'User-Agent': UA,
+          Referer: 'https://www.tiktok.com/',
+          ...(pagina.cookies ? { Cookie: pagina.cookies } : {}),
+        },
+        signal: AbortSignal.timeout(3000),
+      }).then((h) => Number(h.headers.get('content-length') || 0)).catch(() => 0);
+      if (bytes > 0) audioBitrateKbps = Math.round((bytes * 8) / duracaoMusica / 1000);
+    }
     return {
       id: String(item.id || Date.now()),
       title: titulo,
       author: autor,
-      duration: Math.round(item.music?.duration || 0),
+      duration: duracaoMusica,
       thumbnail: capa || imagens[0],
       platform: 'tiktok',
-      platformLabel: 'TikTok',
+      platformLabel: 'TikTok (Photo Mode)',
       directVideoUrl: '',
       audioUrl: musica ? urlStream(url, 'audio') : undefined,
       mediaType: 'image',
@@ -101,7 +119,11 @@ export async function tryTikTokProprio(url: string): Promise<ExtractedMedia | nu
       sourceUrl: url,
       isPhotoMode: true,
       photoCount: imagens.length,
-      note: `Post de fotos com ${imagens.length} imagens: baixe as fotos, só o som, ou monte um vídeo delas com a música.`,
+      hasAudio: Boolean(musica),
+      audioBitrateKbps,
+      note: musica
+        ? `Post de fotos com ${imagens.length} imagens: baixe cada foto na ordem e a música separada${audioBitrateKbps ? ` (${audioBitrateKbps} kbps medidos no arquivo)` : ''}.`
+        : `Post de fotos com ${imagens.length} imagens: baixe cada foto na ordem. A música não veio junto neste link.`,
     };
   }
 

@@ -646,7 +646,36 @@ export function detectPlatform(rawUrl: string): { key: string; label: string } {
   }
 }
 
-// 1. TikTok via TikWM API (Fast watermark-free MP4 + Photo Mode synthesis to single MP4)
+// Bitrate real da faixa separada do TikTok: tamanho do arquivo /
+// duração, via HEAD (reserva: Range de 1 byte), sem baixar a faixa.
+// Sem tamanho nem duração, nada de número inventado — só o bt= que a
+// própria URL do CDN carrega (medido: bt=125 numa faixa de 128 kbps).
+export async function medirBitrateFaixaTikTok(
+  audioUrl: string,
+  duracaoSeg: number,
+  fetchFn: typeof fetch = fetch
+): Promise<number | undefined> {
+  if (!audioUrl || !(duracaoSeg > 0)) return undefined;
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+    Referer: 'https://www.tiktok.com/'
+  };
+  const bytes = await fetchFn(audioUrl, {
+    method: 'HEAD', headers, signal: AbortSignal.timeout(3000)
+  }).then((h) => Number(h.headers.get('content-length') || 0)).catch(() => 0)
+    || await fetchFn(audioUrl, {
+      headers: { ...headers, Range: 'bytes=0-0' },
+      signal: AbortSignal.timeout(3000)
+    }).then((h) => Number(h.headers.get('content-range')?.split('/')[1] || h.headers.get('content-length') || 0)).catch(() => 0);
+  if (bytes > 0) return Math.round((bytes * 8) / duracaoSeg / 1000);
+  try {
+    const bt = Number(new URL(audioUrl).searchParams.get('bt') || 0);
+    if (bt >= 32 && bt <= 320) return bt;
+  } catch {}
+  return undefined;
+}
+
+// 1. TikTok via TikWM API (MP4 sem marca; Photo Mode = fotos + música)
 // NOTE: TikWM's own processing takes ~8-10s per video (measured Dec 2026:
 // processed_time ~7.9s, total ~8-9.5s), so the timeout must stay well above
 // that. The old 8s timeout aborted almost every request, which made ALL
@@ -677,13 +706,19 @@ export async function tryTikTokTikWM(url: string): Promise<ExtractedMedia | null
       const d = json.data;
       const isPhotoMode = Array.isArray(d.images) && d.images.length > 0;
 
-      // Handle TikTok Photo Mode (carrossel de fotos com música) -> single MP4 video!
+      // Photo Mode: post de fotos com música separada. NÃO prometer
+      // vídeo montado: o renderizador (nucleo/slideshow.ts) exige
+      // ffmpeg + registro em memória do processo, e em produção cada
+      // função serverless é um processo sem ffmpeg e sem a memória da
+      // outra — o botão antigo apontava pra uma rota que não existe
+      // lá. Entrega honesta e completa: fotos na ordem + música com
+      // bitrate medido. O registro abaixo mantém o renderizador
+      // local utilizável; nenhuma URL dele é entregue.
       if (isPhotoMode) {
         const photoCount = d.images.length;
         const postId = String(d.id || Date.now());
         const audioTrack = d.music || d.music_info?.play || undefined;
-        const duration = d.duration || Math.max(photoCount * 3, 6);
-        const slideshowVideoUrl = `/api/slideshow/${postId}.mp4`;
+        const duration = d.duration || d.music_info?.duration || 0;
 
         registerTikTokSlideshow(postId, {
           id: postId,
@@ -695,13 +730,12 @@ export async function tryTikTokTikWM(url: string): Promise<ExtractedMedia | null
           sourceUrl: url
         });
 
-        const qualities: MediaQuality[] = [
-          {
-            quality: '1080p',
-            label: `Vídeo MP4 HD (${photoCount} fotos + música original)`,
-            url: slideshowVideoUrl
-          }
-        ];
+        const audioBitrateKbps = audioTrack
+          ? await medirBitrateFaixaTikTok(
+              audioTrack,
+              Math.max(duration, d.music_info?.duration || 0)
+            ).catch(() => undefined)
+          : undefined;
 
         return {
           id: postId,
@@ -711,19 +745,21 @@ export async function tryTikTokTikWM(url: string): Promise<ExtractedMedia | null
           thumbnail: d.cover || d.images[0] || '',
           platform: 'tiktok',
           platformLabel: 'TikTok (Photo Mode)',
-          directVideoUrl: slideshowVideoUrl,
+          directVideoUrl: '',
           audioUrl: audioTrack,
-          // Foto(s) do post + música, pra UI abrir a foto no site e
-          // oferecer baixar só a foto ou construir vídeo com duração
-          // escolhida (mesma função do Instagram).
+          mediaType: 'image',
           imageUrl: d.images[0],
           images: d.images,
-          qualities,
+          qualities: [],
           views: d.play_count ? `${Number(d.play_count).toLocaleString()} views` : undefined,
           sourceUrl: url,
           isPhotoMode: true,
           photoCount,
-          note: `Publicação com ${photoCount} fotografias convertida automaticamente em um único vídeo MP4 de alta definição com áudio sincronizado.`
+          hasAudio: Boolean(audioTrack),
+          audioBitrateKbps,
+          note: audioTrack
+            ? `Post de fotos com ${photoCount} imagens: baixe cada foto na ordem e a música separada${audioBitrateKbps ? ` (${audioBitrateKbps} kbps medidos no arquivo)` : ''}.`
+            : `Post de fotos com ${photoCount} imagens: baixe cada foto na ordem. A música não veio junto neste link.`
         };
       }
 
@@ -755,26 +791,12 @@ export async function tryTikTokTikWM(url: string): Promise<ExtractedMedia | null
       });
       // Bitrate da faixa separada: tamanho/duração via HEAD (sem baixar).
       const audioSeparado = d.music || d.music_info?.play || undefined;
-      let audioMelhorBitrateKbps: number | undefined;
-      if (audioSeparado && d.duration > 0) {
-        const bytesAudio = await fetch(audioSeparado, {
-          method: 'HEAD',
-          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', Referer: 'https://www.tiktok.com/' },
-          signal: AbortSignal.timeout(3000)
-        }).then((h) => Number(h.headers.get('content-length') || 0)).catch(() => 0)
-          || await fetch(audioSeparado, {
-            headers: { Range: 'bytes=0-0', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', Referer: 'https://www.tiktok.com/' },
-            signal: AbortSignal.timeout(3000)
-          }).then((h) => Number(h.headers.get('content-range')?.split('/')[1] || h.headers.get('content-length') || 0)).catch(() => 0);
-        const duracaoFaixa = Math.max(d.duration, d.music_info?.duration || 0);
-        if (bytesAudio > 0) audioMelhorBitrateKbps = Math.round((bytesAudio * 8) / duracaoFaixa / 1000);
-        if (!audioMelhorBitrateKbps) {
-          // CDN da música às vezes não manda Content-Length; a URL traz
-          // bt=<kbps aproximado> (medido: bt=125 numa faixa de 128 kbps).
-          const bt = Number(new URL(audioSeparado).searchParams.get('bt') || 0);
-          if (bt >= 32 && bt <= 320) audioMelhorBitrateKbps = bt;
-        }
-      }
+      const audioMelhorBitrateKbps = audioSeparado && d.duration > 0
+        ? await medirBitrateFaixaTikTok(
+            audioSeparado,
+            Math.max(d.duration, d.music_info?.duration || 0)
+          ).catch(() => undefined)
+        : undefined;
       // Pontua pelo áudio EFETIVO: se a faixa separada é boa, o mux
       // entrega esse áudio, então o HD não é punido pelo AAC embutido.
       const audioEfetivo = (c: typeof validos[number]) =>
