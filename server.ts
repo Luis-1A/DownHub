@@ -127,7 +127,7 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
       const extAudio = media.mediaType === 'audio' ? `.${(media.format || 'M4A').toLowerCase()}` : '.mp3';
       const proxyAudioUrl = media.audioUrl
         ? (media.audioUrl.startsWith('/api/')
-            ? `${media.audioUrl}&filename=${encodeURIComponent(nomeArquivo + extAudio)}`
+            ? `${media.audioUrl}${media.audioUrl.includes('?') ? '&' : '?'}filename=${encodeURIComponent(nomeArquivo + extAudio)}`
             : `/api/proxy?url=${encodeURIComponent(media.audioUrl)}&filename=${encodeURIComponent(nomeArquivo + extAudio)}`)
         : undefined;
       const proxyImages = Array.isArray(media.images)
@@ -141,44 +141,10 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
       });
     }
 
-    // Special Case: TikTok Photo Mode (Synthesized MP4 video).
-    // isPhotoMode sozinho não basta: carrossel misto do Instagram/
-    // Threads também marca e o vídeo de verdade seria trocado pelo
-    // slideshow (que nem está registrado pra essas plataformas).
-    if (media.isPhotoMode && media.platform === 'tiktok') {
-      const streamUrl = `/api/slideshow/${media.id}.mp4`;
-      const downloadVideoUrl = `/api/slideshow/${media.id}.mp4?download=true&filename=${encodeURIComponent(media.title + '.mp4')}`;
-      const downloadAudioUrl = media.audioUrl
-        ? `/api/proxy?url=${encodeURIComponent(media.audioUrl)}&asAudio=true&download=true&filename=${encodeURIComponent(media.title + '.mp3')}`
-        : undefined;
-
-      return res.json({
-        success: true,
-        media: {
-          ...media,
-          streamUrl,
-          directVideoUrl: streamUrl,
-          proxyVideoUrl: downloadVideoUrl,
-          downloadVideoUrl,
-          proxyAudioUrl: downloadAudioUrl,
-          downloadAudioUrl,
-          proxyImageUrl: media.imageUrl
-            ? `/api/proxy?url=${encodeURIComponent(media.imageUrl)}&filename=${encodeURIComponent(media.title + '.jpg')}`
-            : undefined,
-          proxyImages: Array.isArray(media.images)
-            ? media.images.map((u: string, i: number) => `/api/proxy?url=${encodeURIComponent(u)}&filename=${encodeURIComponent(media.title + `_${i + 1}.jpg`)}`)
-            : undefined,
-          qualities: [
-            {
-              quality: '1080p',
-              label: `Vídeo MP4 HD (${media.photoCount || 'Carrossel'} fotos + áudio)`,
-              url: streamUrl,
-              proxyUrl: downloadVideoUrl
-            }
-          ]
-        }
-      });
-    }
+    // Photo Mode do TikTok chega como mediaType 'image' (fotos +
+    // música) e já foi respondido no ramo de foto acima — igual à
+    // produção. A rota local /api/slideshow continua existindo com
+    // o renderizador mantido, mas nenhum fluxo entrega a URL dela.
 
     const isYouTubeSource = cleanUrl.includes('youtube.com') || cleanUrl.includes('youtu.be') || media.platform === 'youtube';
     const isRestricted = Boolean(media.botChallenge || (!media.directVideoUrl && !isYouTubeSource));
@@ -278,11 +244,9 @@ app.post('/api/batch', async (req, res) => {
 
         // Igual ao /api/batch do Vercel (api/batch.ts): nunca gera
         // "/api/proxy?url=undefined" e o link já vem com download=true.
-        // TikTok Photo Mode usa o slideshow direto, como no fluxo individual.
+        // Photo Mode cai no ramo de foto (sem URL de slideshow).
         let proxyVideoUrl: string | undefined;
-        if (media.isPhotoMode && media.platform === 'tiktok' && media.id) {
-          proxyVideoUrl = `/api/slideshow/${media.id}.mp4?download=true&filename=${encodeURIComponent(safeTitle + '.mp4')}`;
-        } else if (media.precisaMuxAudio && media.directVideoUrl && media.audioUrl) {
+        if (media.precisaMuxAudio && media.directVideoUrl && media.audioUrl) {
           proxyVideoUrl = montarUrlRemux(media.directVideoUrl, media.audioUrl, safeTitle + '.mp4');
         } else if (media.directVideoUrl) {
           proxyVideoUrl = `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(safeTitle + '.mp4')}&download=true`;
@@ -299,13 +263,28 @@ app.post('/api/batch', async (req, res) => {
           return { url: cleanUrls[i], success: false, error: 'Falha ao processar link' };
         }
 
+        // Igual à produção: fotos na ordem + música no item do lote.
+        const proxyImages = Array.isArray(media.images)
+          ? media.images.map((u: string, j: number) => u.startsWith('http')
+              ? `/api/proxy?url=${encodeURIComponent(u)}&filename=${encodeURIComponent(safeTitle + `_${j + 1}.jpg`)}&download=true`
+              : u)
+          : undefined;
+        const proxyAudioUrl = media.audioUrl
+          ? (media.audioUrl.startsWith('/api/')
+              ? `${media.audioUrl}${media.audioUrl.includes('?') ? '&' : '?'}filename=${encodeURIComponent(safeTitle + '.mp3')}`
+              : `/api/proxy?url=${encodeURIComponent(media.audioUrl)}&filename=${encodeURIComponent(safeTitle + '.mp3')}&download=true`)
+          : undefined;
+
         return {
           url: cleanUrls[i],
           success: true,
           media: {
             ...media,
             proxyVideoUrl,
-            downloadVideoUrl: proxyVideoUrl
+            downloadVideoUrl: proxyVideoUrl,
+            proxyImages,
+            proxyAudioUrl,
+            downloadAudioUrl: proxyAudioUrl
           }
         };
       } else {
