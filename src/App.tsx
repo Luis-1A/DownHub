@@ -58,8 +58,10 @@ const REDES: Record<string, string> = {
   'telegram.me': 'Telegram',
   'pin.it': 'Pinterest',
   'soundcloud.com': 'SoundCloud',
+  'snd.sc': 'SoundCloud',
   'threads.com': 'Threads',
   'fb.watch': 'Facebook',
+  'fb.me': 'Facebook',
   'whatsapp.com': 'WhatsApp'
 };
 
@@ -534,6 +536,7 @@ export function App() {
     const mapa: Record<string, PlataformaUrso> = {
       'TikTok': 'tiktok', 'Instagram': 'instagram', 'Kwai': 'kwai',
       'Telegram': 'telegram', 'Pinterest': 'pinterest', 'Facebook': 'facebook',
+      'SoundCloud': 'soundcloud',
       'X (Twitter)': 'x', 'YouTube': 'youtube-pausado'
     };
     return mapa[rede] || 'desconhecida';
@@ -2629,7 +2632,7 @@ export function App() {
                 <a
                   href={bestAudioUrl}
                   download={`${(media.title || 'audio').replace(/["\r\n/\\]/g, '_')}.${media.mediaType === 'audio' ? 'm4a' : 'mp3'}`}
-                  onClick={() => dispararHumor('festa', 'Baixando seu áudio MP3! 🎧', 3500)}
+                  onClick={() => dispararHumor('festa', media.mediaType === 'audio' ? 'Baixando seu áudio! 🎧' : 'Baixando seu áudio MP3! 🎧', 3500)}
                   className="flex items-center justify-between gap-3 bg-white/10 hover:bg-white/15 border border-[var(--line)] text-[var(--ink)] p-4 rounded-2xl font-bold transition-all active:scale-[0.99]"
                 >
                   <div className="flex items-center gap-3">
@@ -2639,7 +2642,7 @@ export function App() {
                     <div>
                       <div className="leading-tight">{media.mediaType === 'audio' ? 'Baixar o áudio' : 'Baixar Áudio MP3'}</div>
                       <div className="text-xs text-[var(--muted)] font-normal">
-                        {media.mediaType === 'audio' ? `Arquivo do Instagram${media.audioBitrateKbps ? ` • ${media.audioBitrateKbps} kbps medidos` : ''}` : `Melhor taxa de amostragem • Volume ${selectedVolume}%`} {parseInt(selectedVolume, 10) > 100 ? '(Limiter Anti-Clipping)' : ''}
+                        {media.mediaType === 'audio' ? `Arquivo do ${media.platformLabel}${media.audioBitrateKbps ? ` • ${media.audioBitrateKbps} kbps` : ''}` : `Melhor taxa de amostragem • Volume ${selectedVolume}%`} {parseInt(selectedVolume, 10) > 100 ? '(Limiter Anti-Clipping)' : ''}
                       </div>
                     </div>
                   </div>
