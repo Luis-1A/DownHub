@@ -121,6 +121,23 @@ export function mostrarAvisoMusicaFoto(media: MidiaTela | null | undefined): boo
   return media.platform === 'instagram' || media.platform === 'tiktok';
 }
 
+/**
+ * Bloco "Som do vídeo" (enviar áudio do aparelho / música da
+ * publicação / sem som): é o seletor de som do vídeo construído a
+ * partir da foto. Sem vídeo de verdade — Photo Mode, post de fotos
+ * (mediaType 'image') ou resposta sem directVideoUrl — ele só
+ * confunde: promete um vídeo que não existe pra baixar na tela
+ * (ressalva da tela de 20/12/2026 no Photo Mode). Só faz sentido
+ * com vídeo de verdade; a URL antiga de slideshow não conta.
+ */
+export function mostrarSomDoVideo(media: MidiaTela | null | undefined): boolean {
+  if (!media) return false;
+  if (media.mediaType === 'image' || media.mediaType === 'audio') return false;
+  if (ehPhotoModeTikTok(media)) return false;
+  const url = (media.directVideoUrl || '').trim();
+  return Boolean(url) && !url.startsWith('/api/slideshow/');
+}
+
 // ---------------------------------------------------------------------------
 // Histórico local: deduplicação canônica
 // ---------------------------------------------------------------------------
