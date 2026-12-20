@@ -545,7 +545,7 @@ export interface ExtractedMedia {
   // Post só de foto (ex.: Instagram): mediaType 'image' + imageUrl,
   // directVideoUrl fica vazio — a UI mostra a foto e oferece construir
   // um vídeo dela no navegador, em vez de fingir que é vídeo.
-  mediaType?: 'video' | 'image';
+  mediaType?: 'video' | 'image' | 'audio';
   imageUrl?: string;
   images?: string[];
   qualities: MediaQuality[];
@@ -880,7 +880,7 @@ export async function tryTwitterFX(url: string): Promise<ExtractedMedia | null> 
 // 2.1 Dedicated Instagram Extractor (Fast parallel probes + Ultra-IGDL + Snapsave + Cobalt + embed fallback)
 export async function tryInstagram(url: string): Promise<ExtractedMedia | null> {
   const match = url.match(/instagram\.com\/(?:p|reel|reels|tv)\/([^/?#&]+)/i);
-  const shortcode = match ? match[1] : '';
+  if (isInstagramAudioRoute(url)) { const audioId = parseInstagramAudioId(url); return audioId ? tryInstagramAudio(audioId, url) : instagramAudioFallback(null, url, 'Este link de áudio do Instagram está incompleto ou inválido, então o arquivo não foi identificado.'); } const shortcode = match ? match[1] : '';
 
   // Post só de foto: as probes que enxergam a imagem guardam a candidata
   // aqui. Se nenhuma probe achar vídeo de verdade, devolvemos a foto como
@@ -1895,7 +1895,7 @@ function chaveResolve(rawUrl: string, mode: string): string {
   try {
     const u = new URL(rawUrl.trim());
     // Instagram/TikTok: o id do post basta, query de rastreio varia.
-    const ig = u.pathname.match(/\/(?:p|reel|reels|tv)\/([^/?#]+)/);
+    const igAudioId = parseInstagramAudioId(rawUrl); if (igAudioId) return `ig-audio:${igAudioId}`; const ig = u.pathname.match(/\/(?:p|reel|reels|tv)\/([^/?#]+)/);
     if (u.hostname.includes('instagram.com') && ig) return `ig:${ig[1]}:${mode}`;
     const tt = u.pathname.match(/\/video\/(\d+)/);
     if (u.hostname.includes('tiktok.com') && tt) return `tt:${tt[1]}:${mode}`;
@@ -1931,4 +1931,314 @@ export async function resolveMediaUrl(rawUrl: string, requestedMode: 'auto' | 'a
   } finally {
     resolveInflight.delete(chave);
   }
+}
+
+
+// ---------------------------------------------------------------------------
+// Link de Áudio do Instagram: /reels/audio/<id>/ e /reel/audio/<id>/
+// Rota exclusiva, reconhecida antes do extrator de post/reel para o segmento
+// "audio" nunca virar shortcode. Sem conta, sessao ou cookie do Instagram.
+// ---------------------------------------------------------------------------
+const IG_AUDIO_HOSTS: ReadonlySet<string> = new Set(['instagram.com', 'www.instagram.com', 'm.instagram.com']);
+const IG_AUDIO_ID_RE = /^\d{5,25}$/;
+const IG_AUDIO_COVER_RESERVA = 'https://images.unsplash.com/photo-1536240478700-b869070f9279?w=800&auto=format&fit=crop&q=80';
+
+function instagramAudioSegments(rawUrl: string): string[] | null {
+  if (typeof rawUrl !== 'string') return null;
+  const raw = rawUrl.trim();
+  if (!raw || raw.length > 2048) return null;
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`;
+  let u: URL;
+  try { u = new URL(withScheme); } catch { return null; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  if (u.username || u.password) return null;
+  if (u.port && u.port !== '80' && u.port !== '443') return null;
+  const host = u.hostname.toLowerCase().replace(/\.$/, '');
+  if (!IG_AUDIO_HOSTS.has(host)) return null;
+  const segs = u.pathname.split('/').filter(Boolean);
+  if (segs.some((s) => /%2f|%5c/i.test(s))) return null;
+  return segs;
+}
+
+export function parseInstagramAudioId(rawUrl: string): string | null {
+  const segs = instagramAudioSegments(rawUrl);
+  if (!segs || segs.length !== 3) return null;
+  const first = segs[0].toLowerCase();
+  if (first !== 'reels' && first !== 'reel') return null;
+  if (segs[1].toLowerCase() !== 'audio') return null;
+  return IG_AUDIO_ID_RE.test(segs[2]) ? segs[2] : null;
+}
+
+function isInstagramAudioRoute(rawUrl: string): boolean {
+  const segs = instagramAudioSegments(rawUrl);
+  if (!segs || segs.length < 2) return false;
+  const first = segs[0].toLowerCase();
+  return (first === 'reels' || first === 'reel') && segs[1].toLowerCase() === 'audio';
+}
+
+function decodeIgText(v: string): string {
+  return v
+    .replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/\\u0026/gi, '&').replace(/\\u003d/gi, '=')
+    .replace(/\\u002f/gi, '/').replace(/\\\//g, '/')
+    .replace(/&amp;/g, '&');
+}
+
+function validIgCdnUrl(v: unknown): string | null {
+  if (typeof v !== 'string' || !v.trim()) return null;
+  try {
+    const u = new URL(decodeIgText(v.trim()));
+    if (u.protocol !== 'https:') return null;
+    const h = u.hostname.toLowerCase();
+    const ok = h === 'cdninstagram.com' || h.endsWith('.cdninstagram.com')
+      || h === 'fbcdn.net' || h.endsWith('.fbcdn.net');
+    return ok ? u.toString() : null;
+  } catch { return null; }
+}
+
+function extractBalancedJson(text: string, start: number): string | null {
+  const open = text[start];
+  if (open !== '{' && open !== '[') return null;
+  let depth = 0; let inStr = false; let esc = false;
+  for (let i = start; i < text.length && i < start + 2000000; i++) {
+    const c = text[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (c === '\\') esc = true;
+      else if (c === '"') inStr = false;
+      continue;
+    }
+    if (c === '"') inStr = true;
+    else if (c === '{' || c === '[') depth++;
+    else if (c === '}' || c === ']') { depth--; if (depth === 0) return text.slice(start, i + 1); }
+  }
+  return null;
+}
+
+const IG_AUDIO_ID_FIELDS = ['audio_asset_id', 'audio_cluster_id', 'music_canonical_id'];
+
+function collectIgAudioMatches(root: unknown, id: string, out: any[], budget: { left: number }): void {
+  const seen = new WeakSet<object>();
+  const stack: unknown[] = [root];
+  while (stack.length && budget.left > 0) {
+    const cur = stack.pop();
+    budget.left--;
+    if (typeof cur === 'string') {
+      if (cur.length > 20 && cur.includes(id) && (cur.includes('{') || cur.includes('['))) {
+        const t = decodeIgText(cur).trim();
+        const starts = [t.indexOf('{'), t.indexOf('[')].filter((n) => n >= 0);
+        for (const s of starts) {
+          const chunk = extractBalancedJson(t, s);
+          if (!chunk) continue;
+          try { stack.push(JSON.parse(chunk)); } catch { /* segue */ }
+        }
+      }
+      continue;
+    }
+    if (!cur || typeof cur !== 'object' || seen.has(cur as object)) continue;
+    seen.add(cur as object);
+    if (Array.isArray(cur)) { for (const item of cur) stack.push(item); continue; }
+    const obj = cur as Record<string, unknown>;
+    if (IG_AUDIO_ID_FIELDS.some((f) => typeof obj[f] === 'string' && obj[f] === id)) out.push(obj);
+    for (const v of Object.values(obj)) stack.push(v);
+  }
+}
+
+function parseIgAudioScripts(html: string, id: string): any[] {
+  const out: any[] = [];
+  const budget = { left: 300000 };
+  const scriptRe = /<script\b[^>]*>([\s\S]*?)<\/script>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = scriptRe.exec(html)) && budget.left > 0) {
+    const rawContent = m[1];
+    if (!rawContent.includes(id) && !IG_AUDIO_ID_FIELDS.some((f) => rawContent.includes(f))) continue;
+    const content = decodeIgText(rawContent);
+    const trimmed = content.trim();
+    try { collectIgAudioMatches(JSON.parse(trimmed), id, out, budget); } catch { /* nao e JSON puro */ }
+    let idx = content.indexOf(id);
+    let guard = 0;
+    while (idx >= 0 && guard < 20 && budget.left > 0) {
+      guard++;
+      let tries = 0;
+      for (let p = content.lastIndexOf('{', idx); p >= 0 && tries < 30 && idx - p < 60000; p = content.lastIndexOf('{', p - 1)) {
+        tries++;
+        const chunk = extractBalancedJson(content, p);
+        if (!chunk || !chunk.includes(id)) continue;
+        try { collectIgAudioMatches(JSON.parse(chunk), id, out, budget); break; } catch { /* tenta abertura anterior */ }
+      }
+      idx = content.indexOf(id, idx + id.length);
+    }
+  }
+  return out;
+}
+
+function igAudioFieldText(obj: any, fields: string[]): string {
+  const seen = new WeakSet<object>();
+  const stack: unknown[] = [obj];
+  while (stack.length) {
+    const cur = stack.pop();
+    if (!cur || typeof cur !== 'object' || seen.has(cur as object)) continue;
+    seen.add(cur as object);
+    if (Array.isArray(cur)) { for (const item of cur) stack.push(item); continue; }
+    const rec = cur as Record<string, unknown>;
+    for (const f of fields) {
+      const v = rec[f];
+      if (typeof v === 'string' && v.trim()) return decodeIgText(v).trim();
+      if (v && typeof v === 'object') {
+        const sub = v as Record<string, unknown>;
+        for (const sf of ['full_name', 'username', 'name']) {
+          if (typeof sub[sf] === 'string' && (sub[sf] as string).trim()) return decodeIgText(sub[sf] as string).trim();
+        }
+      }
+    }
+    for (const v of Object.values(rec)) stack.push(v);
+  }
+  return '';
+}
+
+function igAudioProgressiveUrls(obj: any): string[] {
+  const urls: string[] = [];
+  const seen = new WeakSet<object>();
+  const stack: unknown[] = [obj];
+  while (stack.length) {
+    const cur = stack.pop();
+    if (!cur || typeof cur !== 'object' || seen.has(cur as object)) continue;
+    seen.add(cur as object);
+    if (Array.isArray(cur)) { for (const item of cur) stack.push(item); continue; }
+    const rec = cur as Record<string, unknown>;
+    const v = validIgCdnUrl(rec['progressive_download_url']);
+    if (v) urls.push(v);
+    for (const val of Object.values(rec)) stack.push(val);
+  }
+  return urls;
+}
+
+function igAudioDurationSeconds(obj: any): number {
+  const seen = new WeakSet<object>();
+  const stack: unknown[] = [obj];
+  while (stack.length) {
+    const cur = stack.pop();
+    if (!cur || typeof cur !== 'object' || seen.has(cur as object)) continue;
+    seen.add(cur as object);
+    if (Array.isArray(cur)) { for (const item of cur) stack.push(item); continue; }
+    const rec = cur as Record<string, unknown>;
+    for (const f of ['duration_in_ms', 'duration_ms', 'audio_duration_in_ms']) {
+      const n = Number(rec[f]);
+      if (Number.isFinite(n) && n > 0) return Math.round(n / 1000);
+    }
+    for (const f of ['duration', 'duration_seconds', 'audio_duration']) {
+      const n = Number(rec[f]);
+      if (Number.isFinite(n) && n > 0) return n > 10000 ? Math.round(n / 1000) : Math.round(n);
+    }
+    for (const v of Object.values(rec)) stack.push(v);
+  }
+  return 0;
+}
+
+function igOgMeta(html: string, prop: string): string {
+  const patterns = [
+    new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]+content=["']([^"']+)["']`, 'i'),
+    new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${prop}["']`, 'i'),
+  ];
+  for (const re of patterns) {
+    const mm = html.match(re);
+    if (mm?.[1]) return decodeIgText(mm[1]).trim();
+  }
+  return '';
+}
+
+function instagramAudioFallback(id: string | null, sourceUrl: string, reason: string, cover?: string | null, title?: string): ExtractedMedia {
+  const capaReal = cover ? validIgCdnUrl(cover) : null;
+  const capa = capaReal || IG_AUDIO_COVER_RESERVA;
+  const note = capaReal
+    ? `${reason} Você pode baixar a capa deste áudio pelo botão abaixo.`
+    : `${reason} A capa abaixo é uma capa de reserva do DownHub (não é a capa original) e pode ser baixada pelo botão abaixo.`;
+  return {
+    id: id ? `ig-audio-${id}` : 'ig-audio-invalido',
+    title: (title || '').trim() || 'Áudio do Instagram',
+    author: 'Instagram',
+    thumbnail: capa,
+    duration: 0,
+    directVideoUrl: '',
+    sourceUrl,
+    platform: 'instagram',
+    platformLabel: 'Instagram',
+    mediaType: 'audio',
+    imageUrl: capa,
+    hasAudio: false,
+    note,
+  } as ExtractedMedia;
+}
+
+async function tryInstagramAudio(id: string, sourceUrl: string): Promise<ExtractedMedia> {
+  const pageUrl = `https://www.instagram.com/reels/audio/${id}/`;
+  let html = '';
+  let status = 0;
+  try {
+    const res = await fetch(pageUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml',
+        'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8',
+      },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(12000),
+    });
+    status = res.status;
+    html = await res.text();
+  } catch { html = ''; }
+  const ogCover = html ? validIgCdnUrl(igOgMeta(html, 'og:image')) : null;
+  const ogTitle = html ? igOgMeta(html, 'og:title').replace(/\s*[\u2022|\-]\s*Instagram.*$/i, '').trim() : '';
+  const semArquivo = 'O Instagram não entregou o arquivo deste áudio sem login.';
+  if (!html || status === 403 || status === 401 || status === 429) {
+    return instagramAudioFallback(id, sourceUrl, semArquivo, ogCover, ogTitle);
+  }
+  const matches = parseIgAudioScripts(html, id);
+  if (!matches.length) return instagramAudioFallback(id, sourceUrl, semArquivo, ogCover, ogTitle);
+  const allUrls: string[] = [];
+  let title = ''; let artist = ''; let cover = ''; let duration = 0;
+  for (const obj of matches) {
+    allUrls.push(...igAudioProgressiveUrls(obj));
+    if (!title) title = igAudioFieldText(obj, ['title', 'song_name', 'track_name', 'audio_title']);
+    if (!artist) artist = igAudioFieldText(obj, ['display_artist', 'artist_name', 'artist', 'ig_artist', 'username']);
+    if (!cover) cover = igAudioFieldText(obj, ['cover_artwork_thumbnail_uri', 'cover_artwork_uri', 'thumbnail_uri', 'cover_url', 'image_url']);
+    if (!duration) duration = igAudioDurationSeconds(obj);
+  }
+  const coverUrl = validIgCdnUrl(cover) || ogCover;
+  const distinct = new Map<string, string>();
+  for (const u of allUrls) {
+    try { const pu = new URL(u); distinct.set(`${pu.origin}${pu.pathname}`, u); } catch { /* ignora */ }
+  }
+  if (distinct.size !== 1) {
+    return instagramAudioFallback(id, sourceUrl, distinct.size > 1
+      ? 'O Instagram não entregou o arquivo deste áudio sem login de forma inequívoca, então nenhum arquivo foi escolhido para não baixar o errado.'
+      : semArquivo, coverUrl, title || ogTitle);
+  }
+  const audioUrl = [...distinct.values()][0];
+  let audioBitrateKbps: number | undefined;
+  try {
+    const sonda: any = await sondaMp4(audioUrl);
+    if (sonda?.audioBitrateKbps > 0) audioBitrateKbps = sonda.audioBitrateKbps;
+    if (!duration && sonda?.durationSeconds > 0) duration = Math.round(sonda.durationSeconds);
+    if (!duration && sonda?.duration > 0) duration = Math.round(sonda.duration);
+  } catch { /* bitrate fica ausente, nunca inventado */ }
+  const capa = coverUrl || IG_AUDIO_COVER_RESERVA;
+  return {
+    id: `ig-audio-${id}`,
+    title: title || ogTitle || 'Áudio do Instagram',
+    author: artist || 'Instagram',
+    thumbnail: capa,
+    duration,
+    directVideoUrl: '',
+    sourceUrl,
+    platform: 'instagram',
+    platformLabel: 'Instagram',
+    mediaType: 'audio',
+    audioUrl,
+    imageUrl: capa,
+    hasAudio: true,
+    audioBitrateKbps,
+    note: coverUrl ? undefined : 'A capa exibida é uma capa de reserva do DownHub (não é a capa original).',
+  } as ExtractedMedia;
 }
