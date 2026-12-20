@@ -33,6 +33,11 @@ import {
   salvarMemoriaUrso, registrarDownload, registrarErro, registrarFavorito,
   type ContextoFala, type Plataforma as PlataformaUrso
 } from './lib/ursoCerebro';
+import {
+  fotosDaPublicacao, fotosAoLadoDoVideo, ehFotoPrincipal, ehSlideshowFotos,
+  musicaDaPublicacao, mostrarAvisoMusicaFoto,
+  mesclarHistorico, limparDuplicadosHistorico
+} from './lib/midiaTela';
 
 // Platform recognition map
 const REDES: Record<string, string> = {
@@ -194,7 +199,7 @@ const urlRemuxServidor = (videoUrl?: string, audioUrl?: string, title?: string):
 
 // URL de download padrão da mídia: remux quando precisaMuxAudio.
 const urlDownloadPadrao = (m: ExtractedMedia): string => {
-  if (m.precisaMuxAudio && !m.isPhotoMode) {
+  if (m.precisaMuxAudio && !ehSlideshowFotos(m)) {
     if (m.downloadVideoUrl?.includes('/api/remux')) return m.downloadVideoUrl;
     const montada = urlRemuxServidor(m.directVideoUrl, m.audioUrl, m.title);
     if (montada) return montada;
@@ -208,7 +213,7 @@ const urlDownloadPadrao = (m: ExtractedMedia): string => {
 // URL de download de uma qualidade específica: idem, remux quando
 // precisaMuxAudio (vídeo daquela qualidade + faixa de áudio melhor).
 const urlDownloadQualidade = (m: ExtractedMedia, q: MediaQuality): string => {
-  if (m.precisaMuxAudio && !m.isPhotoMode) {
+  if (m.precisaMuxAudio && !ehSlideshowFotos(m)) {
     const montada = urlRemuxServidor(q.url, m.audioUrl, m.title);
     if (montada) return montada;
   }
@@ -650,7 +655,15 @@ export function App() {
       const local = localStorage.getItem('downhub:history');
       if (local) {
         const itens = JSON.parse(local);
-        if (Array.isArray(itens)) setHistory(itens.slice(0, 30));
+        if (Array.isArray(itens)) {
+          // Entradas repetidas da mesma mídia (link colado com
+          // variações) são colapsadas na leitura, mantendo a mais nova.
+          const limpos = limparDuplicadosHistorico(itens).slice(0, 30);
+          setHistory(limpos);
+          if (limpos.length !== itens.length) {
+            try { localStorage.setItem('downhub:history', JSON.stringify(limpos)); } catch {}
+          }
+        }
       }
     } catch {}
   }, []);
@@ -683,8 +696,7 @@ export function App() {
   // Salva o item no histórico local (localStorage)
   const salvarNoHistorico = (item: HistoryItem) => {
     setHistory((prev) => {
-      const filtered = prev.filter((h) => h.url !== item.url);
-      const updated = [item, ...filtered].slice(0, 30);
+      const updated = mesclarHistorico(prev, item, 30);
       try {
         localStorage.setItem('downhub:history', JSON.stringify(updated));
       } catch {}
@@ -1095,20 +1107,18 @@ export function App() {
   };
 
   // Fotos da publicação (Instagram foto / TikTok photo mode), via proxy
-  const fotosPublicacao = useMemo(() => {
-    if (!media) return [] as string[];
-    if (media.proxyImages && media.proxyImages.length > 0) return media.proxyImages;
-    if (media.proxyImageUrl) return [media.proxyImageUrl];
-    if (media.images && media.images.length > 0) return media.images;
-    if (media.imageUrl) return [media.imageUrl];
-    return [] as string[];
-  }, [media]);
-  const ehFoto = Boolean(media && (media.mediaType === 'image' || (media.isPhotoMode && fotosPublicacao.length > 0)));
+  const fotosPublicacao = useMemo(() => fotosDaPublicacao(media), [media]);
+  const ehFoto = Boolean(media && ehFotoPrincipal(media) && fotosPublicacao.length > 0);
+  // Carrossel misto (vídeo + fotos): as fotos ganham botão próprio ao
+  // lado do vídeo — antes sumiam porque a seção de foto só abria
+  // para foto principal (ressalva da tela, Threads @mosseri).
+  const fotosDoCarrossel = useMemo(() => fotosAoLadoDoVideo(media), [media]);
+  const ehSlideshow = ehSlideshowFotos(media);
   // Luis pediu pra tirar a opção de criar vídeo da frente (15/dez/2026),
   // sem apagar do código: basta voltar pra true pra ela reaparecer.
   const MOSTRAR_CRIAR_VIDEO = false;
   const fotoAtual = fotosPublicacao[Math.min(fotoIndice, Math.max(fotosPublicacao.length - 1, 0))] || '';
-  const musicaPublicacao = media?.proxyAudioUrl || media?.downloadAudioUrl || media?.audioUrl || '';
+  const musicaPublicacao = musicaDaPublicacao(media);
   // Som do vídeo construído: padrão é o áudio enviado pela pessoa; sem ele,
   // a música da publicação; sem nenhum, constrói sem som (nunca bloqueia).
   const somVideoFoto = fonteSom === 'nenhum' ? ''
@@ -1379,7 +1389,7 @@ export function App() {
   // Best video & audio download targets with custom quality & volume params
   const bestVideoUrl = useMemo(() => {
     if (!media) return '';
-    if (media.isPhotoMode) {
+    if (ehSlideshowFotos(media)) {
       return `/api/slideshow/${media.id}.mp4?duration=${selectedPhotoDuration}&download=true&filename=${encodeURIComponent((media.title || 'tiktok_photos').replace(/["\r\n/\\]/g, '_') + '.mp4')}`;
     }
     // Melhor par vídeo+áudio: na qualidade automática/máxima, o download
@@ -1431,9 +1441,9 @@ export function App() {
     // Se o alvo já é o remux do servidor, o clique baixa direto (sem
     // remontar de novo no navegador). Qualidade menor escolhida à mão
     // continua remontando aqui com a faixa separada.
-    if (!media?.precisaMuxAudio || media.isPhotoMode || remontandoAudio
+    if (!media?.precisaMuxAudio || ehSlideshowFotos(media) || remontandoAudio
         || bestVideoUrl.includes('/api/remux')) {
-      dispararHumor('festa', media?.isPhotoMode ? 'Baixando carrossel em vídeo MP4! 🎬' : 'Baixando seu vídeo MP4! 🎉', 3500);
+      dispararHumor('festa', ehSlideshowFotos(media) ? 'Baixando carrossel em vídeo MP4! 🎬' : 'Baixando seu vídeo MP4! 🎉', 3500);
       return;
     }
     // Defesa em profundidade: precisaMuxAudio e o alvo não é remux —
@@ -2180,10 +2190,16 @@ export function App() {
                   </span>
                 )}
 
-                {media.isPhotoMode && (
+                {ehSlideshow && (
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--peach)] text-[#1c1815] flex items-center gap-1">
                     <span>✨</span>
                     <span>Photo Mode ({media.photoCount} fotos em vídeo)</span>
+                  </span>
+                )}
+                {fotosDoCarrossel.length > 0 && (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--peach)] text-[#1c1815] flex items-center gap-1">
+                    <span>🖼️</span>
+                    <span>Vídeo + {fotosDoCarrossel.length} foto{fotosDoCarrossel.length > 1 ? 's' : ''}</span>
                   </span>
                 )}
 
@@ -2321,7 +2337,7 @@ export function App() {
                 </div>
 
                 {/* 3. SELETOR DE TEMPO POR FOTO (QUANDO FOR PHOTO MODE / CARROSSEL) */}
-                {media.isPhotoMode && (
+                {ehSlideshow && (
                   <div className="p-3 rounded-2xl bg-[rgba(255,194,142,0.08)] border border-[rgba(255,194,142,0.25)]">
                     <div className="flex items-center justify-between mb-2">
                       <label className="text-xs font-bold text-[var(--peach)] flex items-center gap-1.5">
@@ -2380,11 +2396,11 @@ export function App() {
                       </span>
                       <audio src={musicaPublicacao} controls loop className="w-full h-9" />
                     </div>
-                  ) : (
+                  ) : mostrarAvisoMusicaFoto(media) ? (
                     <p className="text-xs text-[var(--muted)] leading-relaxed">
                       A música da publicação não veio junto (a plataforma não entrega o áudio da foto sem login). Você pode pôr um som do seu aparelho aqui embaixo — ou construir sem som mesmo.
                     </p>
-                  )}
+                  ) : null}
 
                   {/* Som do aparelho: a pessoa põe o áudio que quiser no vídeo */}
                   <div className="grid gap-1.5">
@@ -2559,6 +2575,39 @@ export function App() {
                 </div>
               )}
 
+              {/* CARROSSEL MISTO: fotos ao lado do vídeo, uma a uma.
+                  Nunca impedir baixar — foto do post tem botão próprio
+                  mesmo quando o vídeo principal veio junto. */}
+              {fotosDoCarrossel.length > 0 && (
+                <div className="grid gap-2.5 p-3 rounded-2xl bg-[rgba(255,194,142,0.08)] border border-[rgba(255,194,142,0.25)]">
+                  <span className="text-xs font-bold text-[var(--peach)] flex items-center gap-1.5">
+                    🖼️ Fotos do carrossel ({fotosDoCarrossel.length})
+                  </span>
+                  <div className="grid grid-cols-3 gap-2">
+                    {fotosDoCarrossel.map((foto, i) => (
+                      <a
+                        key={`${foto}-${i}`}
+                        href={foto}
+                        download={`${(media.title || 'foto').replace(/["\r\n/\\]/g, '_')}_${i + 1}.jpg`}
+                        onClick={() => dispararHumor('festa', `Baixando a foto ${i + 1} do carrossel! 🖼️`, 3500)}
+                        className="grid gap-1.5 p-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-[var(--line)] text-[var(--ink)] transition-colors"
+                        aria-label={`Baixar foto ${i + 1} de ${fotosDoCarrossel.length}`}
+                      >
+                        <img
+                          src={foto}
+                          alt={`Foto ${i + 1} do carrossel`}
+                          loading="lazy"
+                          className="w-full aspect-square object-cover rounded-lg bg-black"
+                        />
+                        <span className="flex items-center justify-center gap-1 text-xs font-bold">
+                          <Download className="w-3.5 h-3.5" /> Foto {i + 1}
+                        </span>
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Primary Video Action */}
               {media.mediaType !== 'image' && media.mediaType !== 'audio' && ((!bestVideoUrl || media.botChallenge) ? (
                 <a
@@ -2594,10 +2643,10 @@ export function App() {
                     </div>
                     <div>
                       <div className="leading-tight">
-                        {remontandoAudio ? 'Preparando…' : media.isPhotoMode ? 'Baixar Vídeo MP4 (Fotos + Música)' : 'Baixar Vídeo MP4'}
+                        {remontandoAudio ? 'Preparando…' : ehSlideshow ? 'Baixar Vídeo MP4 (Fotos + Música)' : 'Baixar Vídeo MP4'}
                       </div>
                       <div className="text-xs opacity-75 font-medium">
-                        {media.isPhotoMode
+                        {ehSlideshow
                           ? `${media.photoCount} fotos sincronizadas • ${selectedPhotoDuration}s/foto • MP4 único`
                           : `${selectedQuality === 'auto' ? 'Automática (Melhor)' : selectedQuality.toUpperCase()} • ${downloadSpecs?.resLabel || topQualityLabel} • Vol: ${selectedVolume}%`}
                       </div>
@@ -2605,7 +2654,7 @@ export function App() {
                   </div>
                   <div className="flex items-center gap-1 text-xs uppercase tracking-wider bg-[#14301f]/15 px-2.5 py-1 rounded-full">
                     <Download className="w-3.5 h-3.5" />
-                    <span>{media.isPhotoMode ? `${selectedPhotoDuration}s` : (selectedQuality === 'auto' ? 'AUTO' : selectedQuality.toUpperCase())}</span>
+                    <span>{ehSlideshow ? `${selectedPhotoDuration}s` : (selectedQuality === 'auto' ? 'AUTO' : selectedQuality.toUpperCase())}</span>
                   </div>
                 </a>
               ))}
