@@ -70,7 +70,7 @@ export default async function handler(req: any, res: any) {
         ? `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(safeTitle + (media.mediaType === 'audio' ? '.m4a' : '.mp3'))}&asAudio=true`
         : '';
     // Post de foto: proxy da imagem (download e uso no canvas sem CORS)
-    const proxyImageUrl = media.imageUrl
+    const proxyImageUrl = media.imageUrl?.startsWith('data:') ? media.imageUrl : media.imageUrl
       ? `/api/proxy?url=${encodeURIComponent(media.imageUrl)}&filename=${encodeURIComponent(safeTitle + '.jpg')}`
       : '';
     const proxyImages = Array.isArray(media.images)
