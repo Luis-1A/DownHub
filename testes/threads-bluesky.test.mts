@@ -90,6 +90,12 @@ test('Threads carrossel misto: vídeo + fotos na ordem', () => {
   assert.equal(media.images?.length, 3);
   assert.match(media.images?.[0] || '', /item1\.jpg/);
   assert.match(media.images?.[2] || '', /item3\.jpg/);
+  // Fotos ao lado do vídeo precisam ser enxergáveis pela tela:
+  // imageUrl/photoCount acompanham, sem isPhotoMode (slideshow).
+  assert.equal(media.imageUrl, media.images?.[0]);
+  assert.equal(media.photoCount, 3);
+  assert.equal(media.isPhotoMode, undefined);
+  assert.match(media.note || '', /fotos também/);
 });
 
 test('Threads texto (media_type 19): capa definitiva com aviso', () => {
