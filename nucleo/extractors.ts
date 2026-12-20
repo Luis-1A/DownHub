@@ -6,6 +6,8 @@ import { promisify } from 'util';
 import { tryKwai, tryTelegram, tryPinterest, tryGenericoOg } from './plataformas-novas.ts';
 import { trySoundCloud } from './soundcloud.ts';
 import { tryFacebook } from './facebook.ts';
+import { tryThreads } from './threads.ts';
+import { tryBluesky } from './bluesky.ts';
 import { tryTikTokProprio } from './tiktok-proprio.ts';
 
 const execFileAsync = promisify(execFile);
@@ -444,15 +446,39 @@ async function sondarMp4SemCache(url: string): Promise<SondaMp4 | null> {
     if (u.protocol !== 'https:') return null;
     const host = u.hostname.toLowerCase();
     if (/^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(':') || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return null;
-    const permitidos = ['.cdninstagram.com', '.fbcdn.net', '.rapidcdn.app', '.tiktokcdn-us.com', '.tiktokcdn.com', '.tiktokv.com', '.tiktokv.us', '.tiktok.com', '.muscdn.com'];
-    if (!permitidos.some((s) => host.endsWith(s))) return null;
+    // .bsky.social/.bsky.network: PDS comum do Bluesky (getBlob do
+    // arquivo original), que redireciona pro armazenamento assinado
+    // (.r2.cloudflarestorage.com). PDS de terceiro fora da lista não é
+    // sondado — sem sonda, nenhum bitrate é inventado.
+    const permitidos = ['.cdninstagram.com', '.fbcdn.net', '.rapidcdn.app', '.tiktokcdn-us.com', '.tiktokcdn.com', '.tiktokv.com', '.tiktokv.us', '.tiktok.com', '.muscdn.com', '.bsky.social', '.bsky.network', '.r2.cloudflarestorage.com'];
+    const hostPermitido = (h: string) => permitidos.some((sufixo) => h.endsWith(sufixo));
+    if (!hostPermitido(host)) return null;
+    const refererSonda = host.includes('instagram') || host.includes('fbcdn')
+      ? 'https://www.instagram.com/'
+      : host.includes('bsky') ? 'https://bsky.app/' : 'https://www.tiktok.com/';
+    // Redirect manual, salto a salto: cada destino precisa continuar
+    // HTTPS e dentro da allowlist — nunca segue pra fora dela.
+    const buscarRange = async (range: string, timeoutMs: number): Promise<Response | null> => {
+      let atual = url;
+      for (let salto = 0; salto <= 3; salto++) {
+        const destino = new URL(atual);
+        if (destino.protocol !== 'https:' || !hostPermitido(destino.hostname.toLowerCase())) return null;
+        const r = await fetch(atual, {
+          headers: { Range: range, 'Accept-Encoding': 'identity', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', Referer: refererSonda },
+          redirect: 'manual',
+          signal: AbortSignal.timeout(timeoutMs)
+        });
+        if (r.status >= 300 && r.status < 400 && r.headers.get('location')) {
+          atual = new URL(r.headers.get('location') as string, atual).toString();
+          continue;
+        }
+        return r;
+      }
+      return null;
+    };
     // 512 KB: vídeo longo tem moov grande (stsz de milhares de amostras).
-    const res = await fetch(url, {
-      headers: { Range: 'bytes=0-524287', 'Accept-Encoding': 'identity', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', Referer: host.includes('instagram') || host.includes('fbcdn') ? 'https://www.instagram.com/' : 'https://www.tiktok.com/' },
-      redirect: 'error',
-      signal: AbortSignal.timeout(5000)
-    });
-    if (res.status !== 206 && res.status !== 200) return null;
+    const res = await buscarRange('bytes=0-524287', 5000);
+    if (!res || (res.status !== 206 && res.status !== 200)) return null;
     const buf = Buffer.from(await res.arrayBuffer());
     const sonda = analisarMoovMp4(buf);
     if (sonda) return sonda;
@@ -460,11 +486,7 @@ async function sondarMp4SemCache(url: string): Promise<SondaMp4 | null> {
     const total = Number(res.headers.get('content-range')?.split('/')[1] || 0);
     if (total > buf.length) {
       const inicio = Math.max(0, total - 2 * 1024 * 1024);
-      const cauda = await fetch(url, {
-        headers: { Range: `bytes=${inicio}-${total - 1}`, 'Accept-Encoding': 'identity', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', Referer: host.includes('instagram') || host.includes('fbcdn') ? 'https://www.instagram.com/' : 'https://www.tiktok.com/' },
-        redirect: 'error',
-        signal: AbortSignal.timeout(3500)
-      }).catch(() => null);
+      const cauda = await buscarRange(`bytes=${inicio}-${total - 1}`, 3500).catch(() => null);
       if (cauda && (cauda.status === 206 || cauda.status === 200)) {
         const bufCauda = Buffer.from(await cauda.arrayBuffer());
         const posMoov = bufCauda.indexOf('moov');
@@ -576,10 +598,11 @@ export interface ExtractedMedia {
   audioMelhorBitrateKbps?: number;
   precisaMuxAudio?: boolean;
   availableResolutions?: string[];
-  // Só capa/foto e nenhum fallback entrega mais que isso (ex.: faixa de
-  // gravadora com DRM, foto de embed): o resolve devolve já, sem gastar
-  // tempo em terceiro. Sem a marca, a capa fica de reserva enquanto o
-  // Cobalt tenta o arquivo — nunca sair de mãos vazias.
+  // Resultado de imagem final do extrator próprio e nenhum fallback
+  // entrega mais que isso (ex.: faixa de gravadora com DRM, foto real
+  // do post, post só de texto): o resolve devolve já, sem gastar tempo
+  // em terceiro. Sem a marca, a capa fica de reserva enquanto o Cobalt
+  // tenta o arquivo atrás — nunca sair de mãos vazias.
   somenteCapaDefinitiva?: boolean;
 }
 
@@ -1067,16 +1090,22 @@ export function acharAudioNoHtml(html: string, audioId: string): AudioInstagramA
 function resultadoAudioInstagram(
   audioId: string, canonica: string, achado: AudioInstagramAchado,
   tituloPagina: string, capaPagina: string,
-  audioBitrateKbps?: number, duracaoSonda?: number, notaForcada?: string
+  audioBitrateKbps?: number, duracaoSonda?: number, notaForcada?: string,
+  reelsTexto?: string
 ): ExtractedMedia {
   const capa = achado.capa || capaPagina || '/icons/bear.svg';
-  const tituloBruto = achado.titulo || tituloPagina.replace(/\s*[•|·-]\s*Instagram.*$/i, '').trim();
+  // og:title vem "Artista | Música no Instagram": o sufixo sai, o
+  // "Artista | Música" fica (é o título útil) e o artista vira autor.
+  const tituloBruto = achado.titulo || tituloPagina
+    .replace(/\s+(?:no|on)\s+Instagram\s*$/i, '')
+    .replace(/\s*[•·-]\s*Instagram.*$/i, '').trim();
   const titulo = tituloBruto && !/^(instagram|entrar|login|log in|sign up|cadastre-se)$/i.test(tituloBruto) ? tituloBruto : 'Áudio do Instagram';
+  const autorDoTitulo = titulo.includes('|') ? titulo.split('|')[0].trim() : '';
   const duracao = achado.duracaoMs ? Math.round(achado.duracaoMs / 1000) : (duracaoSonda || 0);
   return {
     id: audioId || 'audio-instagram',
     title: titulo,
-    author: achado.autor || 'Instagram',
+    author: achado.autor || autorDoTitulo || 'Instagram',
     duration: duracao,
     thumbnail: capa,
     platform: 'instagram',
@@ -1096,11 +1125,20 @@ function resultadoAudioInstagram(
         ? 'Link de áudio reconhecido, mas a página trouxe arquivos diferentes para o mesmo áudio e não dá pra provar qual é o certo. A capa continua baixável; para o som, cole o link de um reel público que usa esse áudio.'
         : capa.endsWith('.svg')
           ? 'Link de áudio reconhecido, mas o Instagram não entregou o arquivo nem a capa sem login. Baixe a capa de reserva ou cole o link de um reel público que usa esse áudio para baixar o som.'
-          : 'Link de áudio reconhecido, mas o Instagram não entregou o arquivo de áudio sem login. A capa continua baixável; para o som, cole o link de um reel público que usa esse áudio.')
+          : `Link de áudio reconhecido${reelsTexto ? ` (${reelsTexto} usam esse som)` : ''}, mas o Instagram não entregou o arquivo nem a lista de reels sem login. A capa continua baixável; para o som, cole o link de um reel público que usa esse áudio.`)
   };
 }
 
-export async function tryInstagramAudio(url: string): Promise<ExtractedMedia | null> {
+// UA simples e honesto: medido ao vivo em 20/12/2026, é o que destrava
+// o og da página do áudio e o shortcode_media do embed. UA completo de
+// Chrome recebe a casca sem og/sem mídia; fingir crawler de rede social
+// não precisa — o UA mínimo já entrega a página pública.
+export const UA_SIMPLES_INSTAGRAM = 'Mozilla/5.0';
+
+export async function tryInstagramAudio(
+  url: string,
+  fetchFn: typeof fetch = fetch
+): Promise<ExtractedMedia | null> {
   const audioId = parseInstagramAudioId(url);
   if (!audioId) {
     // Ramo exclusivo: rota de áudio em host válido com id inválido ganha
@@ -1115,41 +1153,34 @@ export async function tryInstagramAudio(url: string): Promise<ExtractedMedia | n
   let achado: AudioInstagramAchado = {};
   let tituloPagina = '';
   let capaPagina = '';
+  let reelsTexto = '';
 
-  // Duas leituras públicas da própria página: navegador comum e a
-  // prévia social (og:title/og:image). Sem cookie, sem login. O og só
-  // serve de capa/título de reserva, nunca como prova do arquivo.
-  for (const ua of [
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
-    'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)'
-  ]) {
-    try {
-      const res = await fetch(canonica, {
-        headers: { 'User-Agent': ua, 'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8', Accept: 'text/html' },
-        redirect: 'follow',
-        signal: AbortSignal.timeout(8000)
-      });
-      if (!res.ok) continue;
-      const html = await res.text();
-      const doHtml = acharAudioNoHtml(html, audioId);
-      // Ambiguidade em qualquer leitura derruba o arquivo: sem prova,
-      // não entrega áudio — a capa segue baixável.
-      const ambiguo = Boolean(achado.ambiguo || doHtml.ambiguo)
-        || Boolean(achado.audioUrl && doHtml.audioUrl
-          && identidadeArquivo(achado.audioUrl) !== identidadeArquivo(doHtml.audioUrl));
-      achado = {
-        titulo: achado.titulo || doHtml.titulo,
-        autor: achado.autor || doHtml.autor,
-        capa: achado.capa || doHtml.capa,
-        audioUrl: ambiguo ? undefined : (achado.audioUrl || doHtml.audioUrl),
-        duracaoMs: achado.duracaoMs || doHtml.duracaoMs,
-        ambiguo
-      };
-      tituloPagina ||= metaInstagram(html, 'og:title');
-      capaPagina = capaPagina || urlCdnInstagram(metaInstagram(html, 'og:image'));
-      if (achado.audioUrl && achado.capa) break;
-    } catch {}
-  }
+  // Uma leitura pública da própria página canônica, sem cookie e sem
+  // login. O og só serve de capa/título/contagem de reserva, nunca como
+  // prova do arquivo — arquivo só com o id casado estrito no HTML
+  // (acharAudioNoHtml). A grade de reels não vem sem login (medido:
+  // ssrEnabled=false, 0 shortcodes), então sem arquivo provado o
+  // resultado é capa + aviso, nunca trilha inventada.
+  try {
+    const res = await fetchFn(canonica, {
+      headers: {
+        'User-Agent': UA_SIMPLES_INSTAGRAM,
+        Accept: 'text/html',
+        'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8'
+      },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(10000)
+    });
+    if (res.ok) {
+      const html = (await res.text()).slice(0, 4_000_000);
+      achado = acharAudioNoHtml(html, audioId);
+      tituloPagina = metaInstagram(html, 'og:title');
+      capaPagina = urlCdnInstagram(metaInstagram(html, 'og:image'));
+      const contagem = metaInstagram(html, 'og:description')
+        .match(/([\d.,]+\s*[KkMm]?)\s+reels/i)?.[1]?.trim();
+      if (contagem) reelsTexto = `${contagem} reels`;
+    }
+  } catch {}
 
   let audioBitrateKbps: number | undefined;
   let duracaoSonda = 0;
@@ -1160,7 +1191,10 @@ export async function tryInstagramAudio(url: string): Promise<ExtractedMedia | n
     audioBitrateKbps = sonda?.audioBitrateKbps;
     if (sonda?.duration) duracaoSonda = Math.round(sonda.duration);
   }
-  return resultadoAudioInstagram(audioId, canonica, achado, tituloPagina, capaPagina, audioBitrateKbps, duracaoSonda);
+  return resultadoAudioInstagram(
+    audioId, canonica, achado, tituloPagina, capaPagina,
+    audioBitrateKbps, duracaoSonda, undefined, reelsTexto
+  );
 }
 
 // 2.1 Dedicated Instagram Extractor (Fast parallel probes + Ultra-IGDL + Snapsave + Cobalt + embed fallback)
@@ -1170,22 +1204,44 @@ export async function tryInstagramAudio(url: string): Promise<ExtractedMedia | n
 // É a superfície feita pra sites de terceiros embutirem — sem login,
 // sem conta, sem API de terceiro. Devolve null pra qualquer casca de
 // erro (post privado/restrito/apagado), e o fluxo segue pras probes.
-export async function tryInstagramEmbed(url: string, shortcode: string): Promise<ExtractedMedia | null> {
-  if (!shortcode) return null;
+//
+// Medido ao vivo em 20/12/2026: o embed só entrega com UA simples +
+// Accept: text/html (UA de Chrome = casca sem shortcode_media) e o JSON
+// vem dentro de "contextJSON":"{...escapado...}" — procurar
+// "shortcode_media":{ solto no HTML não casa no formato real, e a via
+// embed nunca entregava (reel vinha das probes de terceiros).
+
+/**
+ * Extrai o shortcode_media do HTML do embed (puro, testável).
+ * Caminho real: decodifica a string contextJSON e lê
+ * gql_data.shortcode_media. Reserva: objeto shortcode_media solto no
+ * HTML (formato antigo), balanceando chaves.
+ */
+export function extrairShortcodeMediaEmbed(html: string): any | null {
   try {
-    const tipo = /\/reels?\//i.test(url) ? 'reel' : 'p';
-    const res = await fetch(`https://www.instagram.com/${tipo}/${encodeURIComponent(shortcode)}/embed/captioned/`, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
-        'Accept-Language': 'pt-BR,pt;q=0.9'
-      },
-      signal: AbortSignal.timeout(12000)
-    });
-    if (!res.ok) return null;
-    const html = await res.text();
+    const marcador = html.match(/"contextJSON"\s*:\s*"/);
+    if (marcador?.index !== undefined) {
+      // Lê a string JSON a partir da aspa de abertura, respeitando escapes.
+      let i = marcador.index + marcador[0].length - 1;
+      let esc = false;
+      const inicio = i;
+      for (i++; i < html.length; i++) {
+        const c = html[i];
+        if (esc) { esc = false; continue; }
+        if (c === '\\') { esc = true; continue; }
+        if (c === '"') { i++; break; }
+      }
+      const ctx = JSON.parse(JSON.parse(html.slice(inicio, i)));
+      const media = ctx?.gql_data?.shortcode_media;
+      if (media && typeof media === 'object') {
+        // copyright_blocked mora no contexto, fora do media: anexa pra
+        // quem chama saber que o video_url sumiu por bloqueio.
+        if (ctx?.context?.copyright_blocked) media.__copyrightBlocked = true;
+        return media;
+      }
+    }
     const m = html.match(/"shortcode_media":\s*(\{)/);
     if (!m || m.index === undefined) return null;
-    // Extrai o objeto JSON balanceando chaves a partir do início.
     let i = m.index + m[0].length - 1; let depth = 0; let inStr = false; let esc = false; const start = i;
     for (; i < html.length; i++) {
       const c = html[i];
@@ -1195,38 +1251,121 @@ export async function tryInstagramEmbed(url: string, shortcode: string): Promise
       else if (c === '}') { depth--; if (depth === 0) { i++; break; } }
     }
     const media = JSON.parse(html.slice(start, i));
+    return media && typeof media === 'object' ? media : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function tryInstagramEmbed(
+  url: string,
+  shortcode: string,
+  fetchFn: typeof fetch = fetch,
+  sondarFn: typeof sondarMp4 = sondarMp4
+): Promise<ExtractedMedia | null> {
+  if (!shortcode) return null;
+  try {
+    const tipo = /\/reels?\//i.test(url) ? 'reel' : 'p';
+    const res = await fetchFn(`https://www.instagram.com/${tipo}/${encodeURIComponent(shortcode)}/embed/captioned/`, {
+      headers: {
+        'User-Agent': UA_SIMPLES_INSTAGRAM,
+        Accept: 'text/html',
+        'Accept-Language': 'pt-BR,pt;q=0.9'
+      },
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!res.ok) return null;
+    const html = (await res.text()).slice(0, 4_000_000);
+    const media = extrairShortcodeMediaEmbed(html);
+    if (!media) return null;
+    // Nunca entregar mídia de outro post: se o objeto nomeia o
+    // shortcode, ele tem que ser o pedido.
+    if (typeof media.shortcode === 'string' && media.shortcode && media.shortcode !== shortcode) {
+      return null;
+    }
     const autor = media.owner?.username ? `@${media.owner.username}` : 'Instagram Creator';
-    const legenda = media.edge_media_to_caption?.edges?.[0]?.node?.text || '';
-    const capa = media.display_url || media.thumbnail_src || '';
-    const filhos = media.edge_sidecar_to_children?.edges?.map((e: any) => e.node) || [];
+    const legendaBruta = typeof media.edge_media_to_caption?.edges?.[0]?.node?.text === 'string'
+      ? media.edge_media_to_caption.edges[0].node.text : '';
+    // Título é a primeira linha da legenda (curta); a legenda inteira
+    // vai na descrição, sem quebra de linha estourando a tela.
+    const legenda = limparTextoInstagram(legendaBruta.split('\n')[0] || '').slice(0, 120);
+    const descricao = limparTextoInstagram(legendaBruta) || undefined;
+    const capa = urlCdnInstagram(media.display_url || media.thumbnail_src);
+    const filhos = (media.edge_sidecar_to_children?.edges?.map((e: any) => e.node) || [])
+      .filter((n: any) => n && typeof n === 'object');
+    // Marcador interno (só log do servidor, nunca tela): prova que a
+    // via embed própria entregou, em vez das probes de terceiros.
+    const registrarEntrega = (tipoMidia: string) =>
+      console.log('[downhub] instagram embed entregou', tipoMidia, shortcode);
     if (filhos.length > 1) {
-      const imagens = filhos.map((n: any) => n.display_url).filter(Boolean);
-      const videoFilho = filhos.find((n: any) => n.is_video && n.video_url);
-      if (imagens.length) return {
-        id: shortcode, title: legenda || 'Instagram Carrossel', author: autor, duration: 0,
-        thumbnail: capa || imagens[0], platform: 'instagram', platformLabel: 'Instagram',
-        directVideoUrl: videoFilho?.video_url || '', mediaType: videoFilho ? 'video' : 'image',
-        imageUrl: imagens[0], images: imagens,
-        qualities: videoFilho ? [{ quality: 'original', label: 'Original', url: videoFilho.video_url }] : [],
-        sourceUrl: url,
-        note: `Carrossel com ${imagens.length} itens: baixe as fotos uma a uma ou monte um vídeo delas.`
+      const imagens = filhos
+        .map((n: any) => urlCdnInstagram(n.display_url))
+        .filter(Boolean);
+      const filhoVideo = filhos.find((n: any) => n.is_video && urlCdnInstagram(n.video_url));
+      const videoUrl = filhoVideo ? urlCdnInstagram(filhoVideo.video_url) : '';
+      if (imagens.length) {
+        registrarEntrega(videoUrl ? 'carrossel-video' : 'carrossel');
+        const resultado: ExtractedMedia = {
+          id: shortcode, title: legenda || 'Instagram Carrossel', author: autor, duration: 0,
+          thumbnail: capa || imagens[0], platform: 'instagram', platformLabel: 'Instagram',
+          directVideoUrl: videoUrl, mediaType: videoUrl ? 'video' : 'image',
+          imageUrl: imagens[0], images: imagens,
+          isPhotoMode: imagens.length > 1, photoCount: imagens.length,
+          qualities: videoUrl ? [{ quality: 'original', label: 'Original', url: videoUrl, format: 'MP4' }] : [],
+          description: descricao,
+          sourceUrl: url,
+          note: `Carrossel com ${imagens.length} itens: baixe as fotos uma a uma ou monte um vídeo delas.`
+        };
+        if (videoUrl) {
+          const sonda = await sondarFn(videoUrl).catch(() => null);
+          if (sonda) {
+            resultado.width = sonda.width; resultado.height = sonda.height;
+            resultado.audioBitrateKbps = sonda.audioBitrateKbps;
+            resultado.hasAudio = sonda.temAudio;
+            if (resultado.qualities[0]) resultado.qualities[0].audioBitrateKbps = sonda.audioBitrateKbps;
+          }
+        }
+        return resultado;
+      }
+    }
+    const videoUrl = urlCdnInstagram(media.video_url);
+    if (media.is_video && videoUrl) {
+      registrarEntrega('video');
+      // Bitrate real medido na estrutura do arquivo (sonda MP4), igual
+      // às probes: sem sonda, nenhum número inventado.
+      const sonda = await sondarFn(videoUrl).catch(() => null);
+      return {
+        id: shortcode, title: legenda || 'Instagram Reel', author: autor,
+        duration: Math.round(media.video_duration || sonda?.duration || 0), thumbnail: capa,
+        platform: 'instagram', platformLabel: 'Instagram',
+        directVideoUrl: videoUrl, mediaType: 'video',
+        qualities: [{
+          quality: 'original', label: 'Original', url: videoUrl, format: 'MP4',
+          audioBitrateKbps: sonda?.audioBitrateKbps
+        }],
+        width: sonda?.width || media.dimensions?.width,
+        height: sonda?.height || media.dimensions?.height,
+        hasAudio: sonda ? sonda.temAudio : undefined,
+        audioBitrateKbps: sonda?.audioBitrateKbps,
+        audioMelhorBitrateKbps: sonda?.audioBitrateKbps,
+        description: descricao,
+        sourceUrl: url
       };
     }
-    if (media.is_video && media.video_url) return {
-      id: shortcode, title: legenda || 'Instagram Reel', author: autor,
-      duration: Math.round(media.video_duration || 0), thumbnail: capa,
-      platform: 'instagram', platformLabel: 'Instagram',
-      directVideoUrl: media.video_url, mediaType: 'video',
-      qualities: [{ quality: 'original', label: 'Original', url: media.video_url }],
-      width: media.dimensions?.width, height: media.dimensions?.height,
-      sourceUrl: url
-    };
-    if (capa) return {
-      id: shortcode, title: legenda || 'Instagram Foto', author: autor, duration: 0,
-      thumbnail: capa, platform: 'instagram', platformLabel: 'Instagram',
-      directVideoUrl: '', mediaType: 'image', imageUrl: capa, qualities: [], sourceUrl: url,
-      note: 'Publicação de foto: baixe só a foto ou construa um vídeo dela no tempo que você escolher. A música da publicação não veio junto (o Instagram não entrega o áudio da foto sem login), então o vídeo é montado sem som.'
-    };
+    // Vídeo sem arquivo no embed (copyright/restrito): devolve null
+    // pras probes tentarem — devolver a capa aqui bloquearia quem
+    // ainda pode entregar o vídeo, e a capa segue garantida no fim.
+    if (media.is_video) return null;
+    if (capa) {
+      registrarEntrega('foto');
+      return {
+        id: shortcode, title: legenda || 'Instagram Foto', author: autor, duration: 0,
+        thumbnail: capa, platform: 'instagram', platformLabel: 'Instagram',
+        directVideoUrl: '', mediaType: 'image', imageUrl: capa, images: [capa],
+        qualities: [], description: descricao, sourceUrl: url,
+        note: 'Publicação de foto: baixe só a foto ou construa um vídeo dela no tempo que você escolher. A música da publicação não veio junto (o Instagram não entrega o áudio da foto sem login), então o vídeo é montado sem som.'
+      };
+    }
     return null;
   } catch { return null; }
 }
@@ -1509,24 +1648,28 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
     }
   } catch {}
 
-  // 6. Scrape da página embed procurando video_url/og:video no HTML
-  // (hoje o Instagram serve página de login sem a URL, mas o probe fica
-  // pronto se ele voltar a expor; custo: 1 fetch com timeout curto)
+  // 6. Segunda leitura do embed (a primeira via, tryInstagramEmbed, já
+  // rodou antes das probes; esta cobre o post que só expõe o arquivo
+  // na forma /reel/ quando o link colado era /p/, e vice-versa).
+  // Mesmo UA simples + parser contextJSON da via principal.
   if (shortcode) {
     try {
       const res = await fetch(`https://www.instagram.com/reel/${shortcode}/embed/captioned/`, {
         headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+          'User-Agent': UA_SIMPLES_INSTAGRAM,
+          Accept: 'text/html',
           'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8'
         },
         signal: AbortSignal.timeout(6000)
       });
       if (res.ok) {
-        const html = await res.text();
-        const raw = html.match(/"video_url":"([^"]+)"/)?.[1]
+        const html = (await res.text()).slice(0, 4_000_000);
+        const doEmbed = extrairShortcodeMediaEmbed(html);
+        const raw = urlCdnInstagram(doEmbed?.video_url)
           || html.match(/property="og:video" content="([^"]+)"/)?.[1];
         if (raw) {
-          const videoUrl = raw.replace(/\\u0026/g, '&').replace(/\\\//g, '/').replace(/&amp;/g, '&');
+          const videoUrl = urlCdnInstagram(raw)
+            || raw.replace(/\\u0026/g, '&').replace(/\\\//g, '/').replace(/&amp;/g, '&');
           return {
             id: shortcode,
             title: 'Instagram Vídeo / Reel',
@@ -2149,6 +2292,28 @@ export async function enrichMedia(media: ExtractedMedia): Promise<ExtractedMedia
   return media;
 }
 
+// Sonda MP4 existente aplicada ao resultado de um extrator próprio:
+// bitrate real do áudio + resolução, sem baixar o arquivo (Range no
+// moov). Sem sonda (host fora da lista, CDN falhou), nada é inventado.
+async function aplicarSondaMp4(media: ExtractedMedia): Promise<ExtractedMedia> {
+  if (!media.directVideoUrl) return media;
+  const sonda = await sondarMp4(media.directVideoUrl).catch(() => null);
+  if (sonda) {
+    if (sonda.audioBitrateKbps) {
+      media.audioBitrateKbps = sonda.audioBitrateKbps;
+      media.audioMelhorBitrateKbps = sonda.audioBitrateKbps;
+      if (media.qualities[0]) media.qualities[0].audioBitrateKbps = sonda.audioBitrateKbps;
+    }
+    if (sonda.width) media.width = sonda.width;
+    if (sonda.height) media.height = sonda.height;
+    if (sonda.duration && !media.duration) media.duration = Math.round(sonda.duration);
+    if (sonda.audioCodec) media.acodec = sonda.audioCodec;
+    if (sonda.videoCodec) media.vcodec = sonda.videoCodec;
+    if (media.hasAudio === undefined) media.hasAudio = sonda.temAudio;
+  }
+  return media;
+}
+
 // Master Resolve Function: Runs the fastest targeted strategy first, then falls back
 async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' = 'auto'): Promise<ExtractedMedia | null> {
   const url = rawUrl.trim();
@@ -2232,9 +2397,10 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
   }
 
   // 7b. Plataformas com extrator próprio sem login (Kwai, Telegram,
-  // Pinterest, SoundCloud, Facebook): núcleo da casa, sem terceiro no
-  // caminho e antes da rede genérica og (que no Facebook só pegaria a
-  // capa — og:video não vem — e no SoundCloud nem isso).
+  // Pinterest, SoundCloud, Facebook, Threads, Bluesky): núcleo da
+  // casa, sem terceiro no caminho e antes da rede genérica og (que no
+  // Facebook/Threads só pegaria a capa — og:video não vem — e no
+  // SoundCloud nem isso).
   if (platform.key === 'kwai') { const k = await tryKwai(url); if (k) return k; }
   if (platform.key === 'telegram') { const t = await tryTelegram(url); if (t) return t; }
   if (platform.key === 'pinterest') { const pin = await tryPinterest(url); if (pin) return pin; }
@@ -2252,30 +2418,26 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
   }
   if (platform.key === 'facebook') {
     const fb = await tryFacebook(url);
-    if (fb?.directVideoUrl) {
-      // Sonda MP4 existente: bitrate real do áudio + resolução do HD,
-      // sem baixar o arquivo (Range no moov).
-      const sonda = await sondarMp4(fb.directVideoUrl).catch(() => null);
-      if (sonda) {
-        if (sonda.audioBitrateKbps) {
-          fb.audioBitrateKbps = sonda.audioBitrateKbps;
-          fb.audioMelhorBitrateKbps = sonda.audioBitrateKbps;
-          if (fb.qualities[0]) fb.qualities[0].audioBitrateKbps = sonda.audioBitrateKbps;
-        }
-        if (sonda.width) fb.width = sonda.width;
-        if (sonda.height) fb.height = sonda.height;
-        if (sonda.duration && !fb.duration) fb.duration = Math.round(sonda.duration);
-        if (sonda.audioCodec) fb.acodec = sonda.audioCodec;
-        if (sonda.videoCodec) fb.vcodec = sonda.videoCodec;
-      }
-      return fb;
-    }
+    if (fb?.directVideoUrl) return aplicarSondaMp4(fb);
     if (fb?.somenteCapaDefinitiva) return fb;
     reservaCapa = fb;
   }
-  if (platform.key === 'threads' || platform.key === 'bluesky') {
-    const og = await tryGenericoOg(url);
-    if (og) return og;
+  // Threads/Bluesky: vídeo/foto/carrossel do extrator próprio devolve
+  // já (com sonda de bitrate no vídeo); capa não-definitiva (og sem o
+  // objeto do post, thumb sem o arquivo original) fica de reserva
+  // enquanto o Cobalt tenta atrás. A rede og só entra no fim, se tudo
+  // falhar — antes ela era a única via e só pegava a capa.
+  if (platform.key === 'threads') {
+    const th = await tryThreads(url);
+    if (th?.directVideoUrl) return aplicarSondaMp4(th);
+    if (th?.somenteCapaDefinitiva) return th;
+    reservaCapa = th;
+  }
+  if (platform.key === 'bluesky') {
+    const bs = await tryBluesky(url);
+    if (bs?.directVideoUrl) return aplicarSondaMp4(bs);
+    if (bs?.somenteCapaDefinitiva) return bs;
+    reservaCapa = bs;
   }
 
   // 8. Cobalt (Great for YouTube, Reddit, Instagram, Pinterest, Vimeo, Twitch)
