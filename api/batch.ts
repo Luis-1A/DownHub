@@ -46,14 +46,12 @@ export default async function handler(req: any, res: any) {
           ? media.title.replace(/[/\\?%*:|"<>]/g, '_').trim()
           : 'downhub_video';
 
-        // TikTok Photo Mode: o vídeo é o slideshow gerado pelo servidor
-        // (mesmo endereço do fluxo individual em server.ts). isPhotoMode
-        // sozinho não basta: carrossel de Instagram/Bluesky/Telegram
-        // também marca isPhotoMode e cairia num slideshow inexistente.
+        // TikTok Photo Mode é post de fotos + música, não vídeo: no
+        // lote ele cai no ramo de foto abaixo (primeira foto), com
+        // todas as fotos e a música nos campos do item. Nada de URL
+        // de slideshow — essa rota não existe em produção.
         let proxyVideoUrl: string | undefined;
-        if (media.isPhotoMode && media.platform === 'tiktok' && media.id) {
-          proxyVideoUrl = `/api/slideshow/${media.id}.mp4?download=true&filename=${encodeURIComponent(safeTitle + '.mp4')}`;
-        } else if (media.precisaMuxAudio && media.directVideoUrl && media.audioUrl) {
+        if (media.precisaMuxAudio && media.directVideoUrl && media.audioUrl) {
           // Melhor vídeo + melhor áudio pelo remux do servidor.
           proxyVideoUrl = montarUrlRemux(media.directVideoUrl, media.audioUrl, safeTitle + '.mp4');
         } else if (media.directVideoUrl) {
@@ -73,13 +71,30 @@ export default async function handler(req: any, res: any) {
           return { url: cleanUrls[i], success: false, error: 'Falha ao processar link' };
         }
 
+        // Fotos na ordem + música também no lote (Photo Mode e
+        // carrosséis): o arquivo principal do item é um só, mas nada
+        // do que o resolve entregou fica sem endereço baixável.
+        const proxyImages = Array.isArray(media.images)
+          ? media.images.map((u: string, j: number) => u.startsWith('http')
+              ? `/api/proxy?url=${encodeURIComponent(u)}&filename=${encodeURIComponent(safeTitle + `_${j + 1}.jpg`)}&download=true`
+              : u)
+          : undefined;
+        const proxyAudioUrl = media.audioUrl
+          ? (media.audioUrl.startsWith('/api/')
+              ? `${media.audioUrl}${media.audioUrl.includes('?') ? '&' : '?'}filename=${encodeURIComponent(safeTitle + '.mp3')}`
+              : `/api/proxy?url=${encodeURIComponent(media.audioUrl)}&filename=${encodeURIComponent(safeTitle + '.mp3')}&download=true`)
+          : undefined;
+
         return {
           url: cleanUrls[i],
           success: true,
           media: {
             ...media,
             proxyVideoUrl,
-            downloadVideoUrl: proxyVideoUrl
+            downloadVideoUrl: proxyVideoUrl,
+            proxyImages,
+            proxyAudioUrl,
+            downloadAudioUrl: proxyAudioUrl
           }
         };
       } else {
