@@ -67,6 +67,11 @@ const REDES: Record<string, string> = {
   'threads.com': 'Threads',
   'threads.net': 'Threads',
   'bsky.app': 'Bluesky',
+  'streamable.com': 'Streamable',
+  'archive.org': 'Internet Archive',
+  'commons.wikimedia.org': 'Wikimedia Commons',
+  'upload.wikimedia.org': 'Wikimedia Commons',
+  'thumb.wikimedia.org': 'Wikimedia Commons',
   'fb.watch': 'Facebook',
   'fb.me': 'Facebook',
   'whatsapp.com': 'WhatsApp'
@@ -74,7 +79,14 @@ const REDES: Record<string, string> = {
 
 function detectarRede(url: string): string {
   try {
-    const host = new URL(url).hostname.replace(/^(www|vt|vm|m)\./, '');
+    const u = new URL(url);
+    const host = u.hostname.replace(/^(www|vt|vm|m)\./, '');
+    // Arquivo do Commons colado pela Wikipédia: só a página do arquivo
+    // (File:/Special:FilePath), artigo comum não é Wikimedia Commons.
+    if (host.endsWith('.wikipedia.org') &&
+        /\/(?:wiki|w\/index\.php)\/(?:File:|Special:FilePath\/)/i.test(u.pathname)) {
+      return 'Wikimedia Commons';
+    }
     // Fronteira de domínio de verdade: "netflix.com" não é "x.com".
     const chave = Object.keys(REDES).find((d) => host === d || host.endsWith(`.${d}`));
     return chave ? REDES[chave] : '';
@@ -544,6 +556,8 @@ export function App() {
       'TikTok': 'tiktok', 'Instagram': 'instagram', 'Kwai': 'kwai',
       'Telegram': 'telegram', 'Pinterest': 'pinterest', 'Facebook': 'facebook',
       'SoundCloud': 'soundcloud', 'Threads': 'threads', 'Bluesky': 'bluesky',
+      'Streamable': 'streamable', 'Internet Archive': 'archive',
+      'Wikimedia Commons': 'wikimedia',
       'X (Twitter)': 'x', 'YouTube': 'youtube-pausado'
     };
     return mapa[rede] || 'desconhecida';
