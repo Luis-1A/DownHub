@@ -291,17 +291,23 @@ export function parseThreadsHtml(
       if (img) fotos.push(img.url);
     }
     if (video) {
+      // Carrossel misto: vídeo principal + fotos baixáveis ao lado.
+      // imageUrl/photoCount acompanham images pra tela e histórico
+      // enxergarem as fotos; isPhotoMode NÃO entra aqui (isso é o
+      // slideshow do TikTok e trocaria o vídeo de verdade por ele).
       return {
         ...base,
         mediaType: 'video',
         directVideoUrl: video.url,
         qualities: qualidadesDe([video]),
         thumbnail: fotos[0] || capa,
+        imageUrl: fotos[0],
         images: fotos.length ? fotos : undefined,
+        photoCount: fotos.length || undefined,
         hasAudio: videoAudio,
         format: 'MP4',
-        note: fotos.length > 1
-          ? 'Carrossel com vídeo: o vídeo e as fotos estão aqui.'
+        note: fotos.length > 0
+          ? 'Carrossel com vídeo: o vídeo principal está aqui embaixo e as fotos também, uma a uma.'
           : undefined
       };
     }
