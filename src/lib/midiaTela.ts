@@ -18,7 +18,11 @@
 //
 // isPhotoMode sozinho NÃO quer dizer slideshow: carrossel de
 // Instagram/Bluesky/Telegram/Threads também marca isPhotoMode.
-// Slideshow (vídeo montado das fotos) é só o Photo Mode do TikTok.
+// Photo Mode do TikTok é post de fotos + música separada: a tela
+// entrega as fotos na ordem e a música, sem prometer vídeo montado
+// (o renderizador de slideshow precisa de ffmpeg e de estado em
+// memória — nenhum dos dois existe numa função serverless; o código
+// dele fica mantido no núcleo, fora da promessa da tela).
 
 export interface MidiaTela {
   platform?: string;
@@ -53,19 +57,31 @@ export function fotosDaPublicacao(media: MidiaTela | null | undefined): string[]
   return [];
 }
 
-/** Photo Mode do TikTok: o "vídeo" é o slideshow montado das fotos. */
-export function ehSlideshowFotos(media: MidiaTela | null | undefined): boolean {
+/**
+ * Photo Mode do TikTok: post de fotos com música separada.
+ * NÃO é vídeo: nenhum caminho da tela pode montar URL de slideshow
+ * a partir daqui. O directVideoUrl antigo (/api/slideshow/...) só
+ * entra como reconhecimento de resposta velha em cache, pra ela
+ * também cair no fluxo de fotos + música em vez de num botão quebrado.
+ */
+export function ehPhotoModeTikTok(media: MidiaTela | null | undefined): boolean {
   if (!media?.isPhotoMode) return false;
   return media.platform === 'tiktok'
     || (media.directVideoUrl || '').startsWith('/api/slideshow/');
+}
+
+/** Nome antigo, mantido pros chamadores atuais: é o Photo Mode acima. */
+export function ehSlideshowFotos(media: MidiaTela | null | undefined): boolean {
+  return ehPhotoModeTikTok(media);
 }
 
 /** A foto é a mídia principal (player mostra foto, não vídeo). */
 export function ehFotoPrincipal(media: MidiaTela | null | undefined): boolean {
   if (!media) return false;
   if (media.mediaType === 'image') return true;
-  // TikTok Photo Mode via tikwm não traz mediaType: é slideshow.
-  return ehSlideshowFotos(media) && media.mediaType !== 'video';
+  // Photo Mode do TikTok é foto principal mesmo se uma resposta
+  // antiga vier sem mediaType.
+  return ehPhotoModeTikTok(media) && media.mediaType !== 'video';
 }
 
 /**
@@ -143,6 +159,11 @@ export function canonicalizarUrlHistorico(rawUrl: string): string {
   let host = u.hostname.toLowerCase().replace(/^(www\.|m\.|mobile\.)/, '');
   host = HOSTS_EQUIVALENTES[host] || host;
   let caminho = u.pathname.replace(/\/+$/, '') || '/';
+  // Instagram, link de áudio: /reel/audio/<id> e /reels/audio/<id> são
+  // o mesmo áudio (o extrator aceita as duas formas). Sem isto, a
+  // entrada antiga numa forma não colapsava com a nova na outra.
+  const igAudio = caminho.match(/^\/(?:reel|reels)\/audio\/(\d+)$/i);
+  if (host === 'instagram.com' && igAudio) caminho = `/reels/audio/${igAudio[1]}`;
   // Instagram: /reel/<code>, /reels/<code>, /p/<code> e /tv/<code> são o mesmo post.
   const ig = caminho.match(/^\/(?:reel|reels|p|tv)\/([^/]+)$/);
   if (host === 'instagram.com' && ig) caminho = `/p/${ig[1]}`;
@@ -167,17 +188,29 @@ function idEstavel(item: ItemHistoricoMinimo): string {
   return id;
 }
 
+// Título comparável: entrada antiga do áudio do Instagram gravou o
+// og:title inteiro ("Artista | Música no Instagram") e a nova grava
+// limpo ("Artista | Música"). O sufixo da plataforma sai só na
+// comparação — o título guardado não é reescrito.
+function tituloComparavel(titulo?: string): string {
+  return (titulo || '').trim()
+    .replace(/\s+(?:no|on)\s+Instagram\s*$/i, '')
+    .replace(/\s*[•·-]\s*Instagram\s*$/i, '')
+    .trim();
+}
+
 function mesmoItemHistorico(a: ItemHistoricoMinimo, b: ItemHistoricoMinimo): boolean {
   if (canonicalizarUrlHistorico(a.url) === canonicalizarUrlHistorico(b.url)) return true;
   // Segunda chave: mesma plataforma, mesmo id estável e mesmo título
   // (ex.: Bluesky por handle x por DID; link curto x permalink).
   const idA = idEstavel(a);
   const idB = idEstavel(b);
+  const tituloA = tituloComparavel(a.title);
   return Boolean(
     idA && idA === idB
     && a.platform && a.platform === b.platform
-    && (a.title || '').trim()
-    && (a.title || '').trim() === (b.title || '').trim()
+    && tituloA
+    && tituloA === tituloComparavel(b.title)
   );
 }
 
