@@ -2389,7 +2389,7 @@ export function App() {
 
                   <a
                     href={fotoAtual}
-                    download={`${(media.title || 'foto').replace(/["\r\n/\\]/g, '_')}.jpg`}
+                    download={`${(media.title || 'foto').replace(/["\r\n/\\]/g, '_')}${media.proxyImageUrl?.startsWith('data:image/svg') ? '.svg' : '.jpg'}`}
                     onClick={() => dispararHumor('festa', 'Baixando só a foto! 🖼️', 3500)}
                     className="flex items-center justify-between gap-3 bg-white/10 hover:bg-white/15 border border-[var(--line)] text-[var(--ink)] p-4 rounded-2xl font-bold transition-all active:scale-[0.99]"
                   >
@@ -2537,7 +2537,7 @@ export function App() {
               {media.mediaType !== 'image' && (!bestVideoUrl || media.botChallenge) && (media.proxyImageUrl || media.imageUrl || media.thumbnail) && (
                 <a
                   href={media.proxyImageUrl || media.imageUrl || `/api/proxy?url=${encodeURIComponent(media.thumbnail)}&filename=${encodeURIComponent((media.title || 'foto').replace(/["\r\n/\\]/g, '_') + '.jpg')}`}
-                  download={`${(media.title || 'foto').replace(/["\r\n/\\]/g, '_')}.jpg`}
+                  download={`${(media.title || 'foto').replace(/["\r\n/\\]/g, '_')}${media.proxyImageUrl?.startsWith('data:image/svg') ? '.svg' : '.jpg'}`}
                   onClick={() => dispararHumor('festa', 'Baixando a foto! 📸', 3500)}
                   className="flex items-center justify-between gap-3 bg-[var(--lilac)] hover:bg-[#c3e8ae] text-[#14301f] p-4 rounded-2xl font-bold transition-all shadow-md active:scale-[0.99]"
                 >
