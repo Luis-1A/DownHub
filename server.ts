@@ -8,6 +8,8 @@ import { promisify } from 'util';
 import { detectPlatform, resolveMediaUrl, ensureStandaloneYtDlp, resolveYtDlpPath, buildYouTubeAuthArgs } from './nucleo/extractors.ts';
 import { renderTikTokSlideshowToMp4 } from './nucleo/slideshow.ts';
 import remuxHandler, { montarUrlRemux } from './nucleo/remux.ts';
+import { handlerStreamTikTok } from './nucleo/tiktok-proprio.ts';
+import { handlerStreamSoundCloud } from './nucleo/soundcloud.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -107,18 +109,26 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
     console.log(`[downhub] Resolving: ${cleanUrl} (mode: ${mode}, quality: ${quality})`);
     const media = await resolveMediaUrl(cleanUrl, mode);
 
-    if (!media || (!media.directVideoUrl && !media.audioUrl && !media.imageUrl && !media.embedUrl && (!media.qualities || media.qualities.length === 0))) {
+    if (!media || (!media.directVideoUrl && !media.imageUrl && !media.audioUrl && !media.embedUrl && (!media.qualities || media.qualities.length === 0))) {
       return res.status(422).json({
         success: false,
         error: 'Não foi possível extrair o vídeo ou áudio deste link. Verifique se a postagem é pública ou tente outro link.'
       });
     }
 
-    // Special Case: post só de foto (Instagram) — foto + música se houver
-    if (media.mediaType === 'image' && media.imageUrl) {
-      const proxyImageUrl = media.imageUrl?.startsWith('data:') ? media.imageUrl : `/api/proxy?url=${encodeURIComponent(media.imageUrl)}&filename=${encodeURIComponent(media.title + '.jpg')}`;
+    // Foto ou link de áudio (Instagram): capa sempre baixável; áudio só
+    // entra quando o Instagram entregou o arquivo sem login.
+    if ((media.mediaType === 'image' || media.mediaType === 'audio') && media.imageUrl) {
+      // Título vira nome de arquivo: sem barra nem caractere de caminho.
+      const nomeArquivo = (media.title || 'downhub_media').replace(/[/\\?%*:|"<>]/g, '_').trim() || 'downhub_media';
+      const proxyImageUrl = media.imageUrl.startsWith('http')
+        ? `/api/proxy?url=${encodeURIComponent(media.imageUrl)}&filename=${encodeURIComponent(nomeArquivo + '.jpg')}`
+        : media.imageUrl;
+      const extAudio = media.mediaType === 'audio' ? `.${(media.format || 'M4A').toLowerCase()}` : '.mp3';
       const proxyAudioUrl = media.audioUrl
-        ? `/api/proxy?url=${encodeURIComponent(media.audioUrl)}&filename=${encodeURIComponent(media.title + '.mp3')}`
+        ? (media.audioUrl.startsWith('/api/')
+            ? `${media.audioUrl}&filename=${encodeURIComponent(nomeArquivo + extAudio)}`
+            : `/api/proxy?url=${encodeURIComponent(media.audioUrl)}&filename=${encodeURIComponent(nomeArquivo + extAudio)}`)
         : undefined;
       return res.json({
         success: true,
@@ -240,9 +250,9 @@ app.post('/api/batch', async (req, res) => {
     const items = results.map((r, i) => {
       if (r.status === 'fulfilled') {
         const media = r.value;
-        const safeTitleBruto = (typeof media.title === 'string' && media.title.trim())
+        const safeTitle = (typeof media.title === 'string' && media.title.trim())
           ? media.title.replace(/[/\\?%*:|"<>]/g, '_').trim()
-          : 'downhub_video'; const safeTitle = (media.mediaType === 'audio' || media.mediaType === 'image') ? (safeTitleBruto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9-_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || 'downhub_video') : safeTitleBruto;
+          : 'downhub_video';
 
         // Igual ao /api/batch do Vercel (api/batch.ts): nunca gera
         // "/api/proxy?url=undefined" e o link já vem com download=true.
@@ -328,6 +338,14 @@ app.get('/api/slideshow/:id', async (req, res) => {
 
 // Remux melhor vídeo + melhor áudio (núcleo); falha cai no vídeo normal.
 app.all('/api/remux', (req, res) => remuxHandler(req, res));
+
+// Stream próprio (TikTok/SoundCloud): relê a página e transmite na hora.
+app.all('/api/stream', (req, res) => {
+  const fonte = Array.isArray(req.query.fonte) ? req.query.fonte[0] : req.query.fonte;
+  if (fonte === 'tiktok') return handlerStreamTikTok(req, res);
+  if (fonte === 'soundcloud') return handlerStreamSoundCloud(req, res);
+  return res.status(400).send('Fonte não suportada.');
+});
 
 // Streaming & Direct File Download Proxy (Supports Range requests, Quality downscaling, and Volume control)
 app.all('/api/proxy', async (req, res) => {
