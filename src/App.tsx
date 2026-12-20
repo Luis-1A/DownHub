@@ -35,7 +35,7 @@ import {
 } from './lib/ursoCerebro';
 import {
   fotosDaPublicacao, fotosAoLadoDoVideo, ehFotoPrincipal, ehSlideshowFotos, ehPhotoModeTikTok,
-  musicaDaPublicacao, mostrarAvisoMusicaFoto,
+  musicaDaPublicacao, mostrarAvisoMusicaFoto, mostrarSomDoVideo,
   mesclarHistorico, limparDuplicadosHistorico
 } from './lib/midiaTela';
 
@@ -2367,7 +2367,11 @@ export function App() {
                     </p>
                   ) : null}
 
-                  {/* Som do aparelho: a pessoa põe o áudio que quiser no vídeo */}
+                  {/* Som do aparelho: seletor de som do vídeo construído.
+                      Só com criar-vídeo visível E vídeo de verdade —
+                      em Photo Mode/post de fotos ele prometia um vídeo
+                      que não existe pra baixar (ressalva de 20/12/2026). */}
+                  {MOSTRAR_CRIAR_VIDEO && mostrarSomDoVideo(media) && (
                   <div className="grid gap-1.5">
                     <span className="text-xs font-bold text-[var(--peach)] flex items-center gap-1.5">
                       <Music className="w-3.5 h-3.5" /> Som do vídeo
@@ -2444,6 +2448,7 @@ export function App() {
                       O som é cortado no tempo do vídeo, com fade no fim. Se for mais curto que o vídeo, repete em loop.
                     </p>
                   </div>
+                  )}
 
                   <a
                     href={fotoAtual}
