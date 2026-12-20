@@ -1941,7 +1941,7 @@ export async function resolveMediaUrl(rawUrl: string, requestedMode: 'auto' | 'a
 // ---------------------------------------------------------------------------
 const IG_AUDIO_HOSTS: ReadonlySet<string> = new Set(['instagram.com', 'www.instagram.com', 'm.instagram.com']);
 const IG_AUDIO_ID_RE = /^\d{5,25}$/;
-const IG_AUDIO_COVER_RESERVA = 'https://images.unsplash.com/photo-1536240478700-b869070f9279?w=800&auto=format&fit=crop&q=80';
+const IG_AUDIO_COVER_RESERVA = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c3aed"/><stop offset="1" stop-color="#db2777"/></linearGradient></defs><rect width="800" height="800" fill="url(#g)"/><text x="400" y="380" font-family="Arial" font-size="54" font-weight="bold" fill="white" text-anchor="middle">Áudio do Instagram</text><text x="400" y="450" font-family="Arial" font-size="34" fill="white" text-anchor="middle">capa de reserva do DownHub</text></svg>');
 
 function instagramAudioSegments(rawUrl: string): string[] | null {
   if (typeof rawUrl !== 'string') return null;
@@ -2194,7 +2194,7 @@ async function tryInstagramAudio(id: string, sourceUrl: string): Promise<Extract
   if (!html || status === 403 || status === 401 || status === 429) {
     return instagramAudioFallback(id, sourceUrl, semArquivo, ogCover, ogTitle);
   }
-  const matches = parseIgAudioScripts(html, id);
+  let matches = parseIgAudioScripts(html, id); if (!matches.length) { try { const apiRes = await fetch(`https://www.instagram.com/api/v1/clips/audio/${id}/`, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36', 'Accept': 'application/json', 'X-IG-App-ID': '936619743392459', 'X-Requested-With': 'XMLHttpRequest', 'Referer': pageUrl }, signal: AbortSignal.timeout(12000) }); const apiText = await apiRes.text(); const apiOut: any[] = []; try { collectIgAudioMatches(JSON.parse(apiText), id, apiOut, { left: 300000 }); } catch { apiOut.push(...parseIgAudioScripts(apiText, id)); } if (apiOut.length) matches = apiOut; } catch { /* mantem a reserva */ } }
   if (!matches.length) return instagramAudioFallback(id, sourceUrl, semArquivo, ogCover, ogTitle);
   const allUrls: string[] = [];
   let title = ''; let artist = ''; let cover = ''; let duration = 0;
