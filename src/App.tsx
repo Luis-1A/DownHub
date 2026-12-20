@@ -34,7 +34,7 @@ import {
   type ContextoFala, type Plataforma as PlataformaUrso
 } from './lib/ursoCerebro';
 import {
-  fotosDaPublicacao, fotosAoLadoDoVideo, ehFotoPrincipal, ehSlideshowFotos,
+  fotosDaPublicacao, fotosAoLadoDoVideo, ehFotoPrincipal, ehSlideshowFotos, ehPhotoModeTikTok,
   musicaDaPublicacao, mostrarAvisoMusicaFoto,
   mesclarHistorico, limparDuplicadosHistorico
 } from './lib/midiaTela';
@@ -453,10 +453,9 @@ export function App() {
   const [showAllQualities, setShowAllQualities] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  // Quality, Audio Volume & Photo Mode timing preferences
+  // Quality & Audio Volume preferences
   const [selectedQuality, setSelectedQuality] = useState<'auto' | 'max' | '1080p' | '720p' | '480p' | '360p'>('auto');
   const [selectedVolume, setSelectedVolume] = useState<'50' | '75' | '100' | '125' | '150'>('100');
-  const [selectedPhotoDuration, setSelectedPhotoDuration] = useState<number>(3);
 
   // Foto (Instagram/TikTok photo mode): foto escolhida, duração do vídeo
   // construído no navegador e resultado da montagem
@@ -1113,7 +1112,7 @@ export function App() {
   // lado do vídeo — antes sumiam porque a seção de foto só abria
   // para foto principal (ressalva da tela, Threads @mosseri).
   const fotosDoCarrossel = useMemo(() => fotosAoLadoDoVideo(media), [media]);
-  const ehSlideshow = ehSlideshowFotos(media);
+  const ehPhotoMode = ehPhotoModeTikTok(media);
   // Luis pediu pra tirar a opção de criar vídeo da frente (15/dez/2026),
   // sem apagar do código: basta voltar pra true pra ela reaparecer.
   const MOSTRAR_CRIAR_VIDEO = false;
@@ -1389,9 +1388,9 @@ export function App() {
   // Best video & audio download targets with custom quality & volume params
   const bestVideoUrl = useMemo(() => {
     if (!media) return '';
-    if (ehSlideshowFotos(media)) {
-      return `/api/slideshow/${media.id}.mp4?duration=${selectedPhotoDuration}&download=true&filename=${encodeURIComponent((media.title || 'tiktok_photos').replace(/["\r\n/\\]/g, '_') + '.mp4')}`;
-    }
+    // Photo Mode do TikTok é fotos + música: não existe vídeo pra
+    // baixar (a rota de slideshow não existe em produção).
+    if (ehPhotoModeTikTok(media)) return '';
     // Melhor par vídeo+áudio: na qualidade automática/máxima, o download
     // vai pelo remux do servidor (melhor vídeo + faixa de áudio separada),
     // SEM depender de downloadVideoUrl já vir como /api/remux: se vier
@@ -1422,7 +1421,7 @@ export function App() {
       if (chosen) return urlDownloadQualidade(media, chosen);
     }
     return urlDownloadPadrao(media);
-  }, [media, selectedQuality, selectedVolume, selectedPhotoDuration]);
+  }, [media, selectedQuality, selectedVolume]);
 
   const bestAudioUrl = useMemo(() => {
     if (!media) return '';
@@ -1443,7 +1442,7 @@ export function App() {
     // continua remontando aqui com a faixa separada.
     if (!media?.precisaMuxAudio || ehSlideshowFotos(media) || remontandoAudio
         || bestVideoUrl.includes('/api/remux')) {
-      dispararHumor('festa', ehSlideshowFotos(media) ? 'Baixando carrossel em vídeo MP4! 🎬' : 'Baixando seu vídeo MP4! 🎉', 3500);
+      dispararHumor('festa', 'Baixando seu vídeo MP4! 🎉', 3500);
       return;
     }
     // Defesa em profundidade: precisaMuxAudio e o alvo não é remux —
@@ -2190,10 +2189,10 @@ export function App() {
                   </span>
                 )}
 
-                {ehSlideshow && (
+                {ehPhotoMode && (
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--peach)] text-[#1c1815] flex items-center gap-1">
                     <span>✨</span>
-                    <span>Photo Mode ({media.photoCount} fotos em vídeo)</span>
+                    <span>Photo Mode ({media.photoCount} fotos{media.audioUrl ? ' + música' : ''})</span>
                   </span>
                 )}
                 {fotosDoCarrossel.length > 0 && (
@@ -2336,51 +2335,6 @@ export function App() {
                   </div>
                 </div>
 
-                {/* 3. SELETOR DE TEMPO POR FOTO (QUANDO FOR PHOTO MODE / CARROSSEL) */}
-                {ehSlideshow && (
-                  <div className="p-3 rounded-2xl bg-[rgba(255,194,142,0.08)] border border-[rgba(255,194,142,0.25)]">
-                    <div className="flex items-center justify-between mb-2">
-                      <label className="text-xs font-bold text-[var(--peach)] flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5" />
-                        <span>Tempo de Exibição por Foto (Vídeo MP4)</span>
-                      </label>
-                      <span className="text-xs font-mono text-[var(--peach)] font-bold">
-                        {selectedPhotoDuration}s / foto
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-5 gap-1.5">
-                      {[
-                        { sec: 1, label: '1s', tip: 'Rápido' },
-                        { sec: 2, label: '2s', tip: 'Dinâmico' },
-                        { sec: 3, label: '3s', tip: 'Padrão' },
-                        { sec: 4, label: '4s', tip: 'Suave' },
-                        { sec: 5, label: '5s', tip: 'Lento' }
-                      ].map((t) => {
-                        const isSelected = selectedPhotoDuration === t.sec;
-                        return (
-                          <button
-                            key={t.sec}
-                            type="button"
-                            onClick={() => {
-                              setSelectedPhotoDuration(t.sec);
-                              dispararHumor('feliz', `Cada foto terá ${t.sec} segundo(s) no vídeo final!`, 2500);
-                            }}
-                            className={`py-1.5 px-1 rounded-xl text-center border transition-all ${
-                              isSelected
-                                ? 'bg-[var(--peach)] border-[var(--peach)] text-[#1c1815] font-bold'
-                                : 'bg-black/30 border-white/10 text-[var(--ink)] hover:bg-white/10'
-                            }`}
-                          >
-                            <div className="text-xs font-semibold">{t.label}</div>
-                            <div className={`text-[10px] ${isSelected ? 'text-[#1c1815]/80' : 'text-[var(--muted)]'}`}>{t.tip}</div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
               </div>
             )}
 
@@ -2392,13 +2346,24 @@ export function App() {
                   {musicaPublicacao ? (
                     <div className="grid gap-1.5">
                       <span className="text-xs font-bold text-[var(--peach)] flex items-center gap-1.5">
-                        <Music className="w-3.5 h-3.5" /> Música da publicação
+                        <Music className="w-3.5 h-3.5" /> Música da publicação{media.audioBitrateKbps ? ` • ${media.audioBitrateKbps} kbps` : ''}
                       </span>
                       <audio src={musicaPublicacao} controls loop className="w-full h-9" />
+                      {/* A música baixa separada também (Photo Mode é
+                          fotos + música; nenhum dos dois fica preso). */}
+                      <a
+                        href={musicaPublicacao}
+                        download={`${(media.title || 'musica').replace(/["\r\n/\\]/g, '_')}.mp3`}
+                        onClick={() => dispararHumor('festa', 'Baixando a música da publicação! 🎵', 3500)}
+                        className="flex items-center justify-center gap-2 bg-white/10 hover:bg-white/15 border border-[var(--line)] text-[var(--ink)] p-3 rounded-2xl font-bold active:scale-[0.99]"
+                      >
+                        <Download className="w-4 h-4" />
+                        Baixar a música{media.audioBitrateKbps ? ` (${media.audioBitrateKbps} kbps)` : ''}
+                      </a>
                     </div>
                   ) : mostrarAvisoMusicaFoto(media) ? (
                     <p className="text-xs text-[var(--muted)] leading-relaxed">
-                      A música da publicação não veio junto (a plataforma não entrega o áudio da foto sem login). Você pode pôr um som do seu aparelho aqui embaixo — ou construir sem som mesmo.
+                      A música da publicação não veio junto (a plataforma não entrega o áudio da foto sem login). As fotos baixam normalmente aqui embaixo.
                     </p>
                   ) : null}
 
@@ -2643,18 +2608,16 @@ export function App() {
                     </div>
                     <div>
                       <div className="leading-tight">
-                        {remontandoAudio ? 'Preparando…' : ehSlideshow ? 'Baixar Vídeo MP4 (Fotos + Música)' : 'Baixar Vídeo MP4'}
+                        {remontandoAudio ? 'Preparando…' : 'Baixar Vídeo MP4'}
                       </div>
                       <div className="text-xs opacity-75 font-medium">
-                        {ehSlideshow
-                          ? `${media.photoCount} fotos sincronizadas • ${selectedPhotoDuration}s/foto • MP4 único`
-                          : `${selectedQuality === 'auto' ? 'Automática (Melhor)' : selectedQuality.toUpperCase()} • ${downloadSpecs?.resLabel || topQualityLabel} • Vol: ${selectedVolume}%`}
+                        {`${selectedQuality === 'auto' ? 'Automática (Melhor)' : selectedQuality.toUpperCase()} • ${downloadSpecs?.resLabel || topQualityLabel} • Vol: ${selectedVolume}%`}
                       </div>
                     </div>
                   </div>
                   <div className="flex items-center gap-1 text-xs uppercase tracking-wider bg-[#14301f]/15 px-2.5 py-1 rounded-full">
                     <Download className="w-3.5 h-3.5" />
-                    <span>{ehSlideshow ? `${selectedPhotoDuration}s` : (selectedQuality === 'auto' ? 'AUTO' : selectedQuality.toUpperCase())}</span>
+                    <span>{selectedQuality === 'auto' ? 'AUTO' : selectedQuality.toUpperCase()}</span>
                   </div>
                 </a>
               ))}
