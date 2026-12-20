@@ -1,6 +1,5 @@
 {
-  "name": "react-example",
-  "private": true,
+  "name": "downhub",
   "version": "0.0.0",
   "type": "module",
   "scripts": {
@@ -12,11 +11,9 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
-    "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
     "btch-downloader": "^6.4.0",
-    "dotenv": "^17.2.3",
     "express": "^4.21.2",
     "instagram-url-direct": "^2.0.7",
     "lucide-react": "^0.546.0",
@@ -38,5 +35,6 @@
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2"
-  }
+  },
+  "description": "Baixador de vídeos, fotos e áudios de redes sociais — sem login, sem marca d'água, sempre com algo baixável."
 }
