@@ -55,9 +55,14 @@ export default async function handler(req: any, res: any) {
           // Melhor vídeo + melhor áudio pelo remux do servidor.
           proxyVideoUrl = montarUrlRemux(media.directVideoUrl, media.audioUrl, safeTitle + '.mp4');
         } else if (media.directVideoUrl) {
-          proxyVideoUrl = `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(safeTitle + '.mp4')}&download=true`;
+          // Extensão real (WebM/OGV/AVI não saem disfarçados de .mp4).
+          const ext = ['MP4', 'M4V', 'WEBM', 'OGV', 'MOV', 'MKV', 'AVI'].includes(media.format || '')
+            ? `.${(media.format as string).toLowerCase()}` : '.mp4';
+          proxyVideoUrl = `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(safeTitle + ext)}&download=true`;
         } else if (media.qualities && media.qualities.length > 0) {
-          proxyVideoUrl = `/api/proxy?url=${encodeURIComponent(media.qualities[0].url)}&filename=${encodeURIComponent(safeTitle + '.mp4')}&download=true`;
+          const extQ = ['MP4', 'M4V', 'WEBM', 'OGV', 'MOV', 'MKV', 'AVI'].includes(media.qualities[0].format || '')
+            ? `.${(media.qualities[0].format as string).toLowerCase()}` : '.mp4';
+          proxyVideoUrl = `/api/proxy?url=${encodeURIComponent(media.qualities[0].url)}&filename=${encodeURIComponent(safeTitle + extQ)}&download=true`;
         } else if (media.imageUrl || (media.images && media.images.length > 0)) {
           // Foto/carrossel sem vídeo: a foto baixa no lote também
           // (nunca impedir baixar, nem que seja só a foto/capa).

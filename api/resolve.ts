@@ -66,8 +66,13 @@ export default async function handler(req: any, res: any) {
     // Prévia sempre pelo proxy normal; o download, quando o áudio embutido
     // é ruim e a faixa separada é bem melhor (precisaMuxAudio), vai pelo
     // remux do servidor (melhor vídeo + melhor áudio, cópia de bytes).
+    // Extensão real do arquivo principal: WebM/OGV do Commons e
+    // AVI/OGV do Archive não podem sair disfarçados de .mp4.
+    const extVideo = ['MP4', 'M4V', 'WEBM', 'OGV', 'MOV', 'MKV', 'AVI'].includes(media.format || '')
+      ? `.${(media.format as string).toLowerCase()}`
+      : '.mp4';
     const streamUrl = media.directVideoUrl
-      ? urlEntrega(media.directVideoUrl, safeTitle + '.mp4')
+      ? urlEntrega(media.directVideoUrl, safeTitle + extVideo)
       : '';
     const proxyVideoUrl = media.precisaMuxAudio && media.directVideoUrl && media.audioUrl
       ? montarUrlRemux(media.directVideoUrl, media.audioUrl, safeTitle + '.mp4')
