@@ -8,6 +8,9 @@ import { trySoundCloud } from './soundcloud.ts';
 import { tryFacebook } from './facebook.ts';
 import { tryThreads } from './threads.ts';
 import { tryBluesky } from './bluesky.ts';
+import { tryStreamable } from './streamable.ts';
+import { tryArchive } from './archive.ts';
+import { tryWikimedia } from './wikimedia.ts';
 import { tryTikTokProprio } from './tiktok-proprio.ts';
 
 const execFileAsync = promisify(execFile);
@@ -450,12 +453,20 @@ async function sondarMp4SemCache(url: string): Promise<SondaMp4 | null> {
     // arquivo original), que redireciona pro armazenamento assinado
     // (.r2.cloudflarestorage.com). PDS de terceiro fora da lista não é
     // sondado — sem sonda, nenhum bitrate é inventado.
-    const permitidos = ['.cdninstagram.com', '.fbcdn.net', '.rapidcdn.app', '.tiktokcdn-us.com', '.tiktokcdn.com', '.tiktokv.com', '.tiktokv.us', '.tiktok.com', '.muscdn.com', '.bsky.social', '.bsky.network', '.r2.cloudflarestorage.com'];
-    const hostPermitido = (h: string) => permitidos.some((sufixo) => h.endsWith(sufixo));
+    // .streamable.com: MP4 assinado do CDN próprio (mede o AAC real).
+    // archive.org/.archive.org: download do item redireciona pro
+    // servidor do acervo (ia*.us.archive.org) — Range no moov mede o
+    // áudio sem baixar o arquivo, mesmo com centenas de MB.
+    const permitidos = ['.cdninstagram.com', '.fbcdn.net', '.rapidcdn.app', '.tiktokcdn-us.com', '.tiktokcdn.com', '.tiktokv.com', '.tiktokv.us', '.tiktok.com', '.muscdn.com', '.bsky.social', '.bsky.network', '.r2.cloudflarestorage.com', '.streamable.com', '.archive.org'];
+    // Sufixo com ponto casa subdomínio; o domínio pelado (archive.org)
+    // casa exato — "evilarchive.org" nunca passa.
+    const hostPermitido = (h: string) => permitidos.some((sufixo) => h === sufixo.slice(1) || h.endsWith(sufixo));
     if (!hostPermitido(host)) return null;
     const refererSonda = host.includes('instagram') || host.includes('fbcdn')
       ? 'https://www.instagram.com/'
-      : host.includes('bsky') ? 'https://bsky.app/' : 'https://www.tiktok.com/';
+      : host.includes('bsky') ? 'https://bsky.app/'
+      : host.endsWith('streamable.com') ? 'https://streamable.com/'
+      : host.endsWith('archive.org') ? 'https://archive.org/' : 'https://www.tiktok.com/';
     // Redirect manual, salto a salto: cada destino precisa continuar
     // HTTPS e dentro da allowlist — nunca segue pra fora dela.
     const buscarRange = async (range: string, timeoutMs: number): Promise<Response | null> => {
@@ -638,6 +649,21 @@ export function detectPlatform(rawUrl: string): { key: string; label: string } {
     if (host.includes('twitch.tv')) return { key: 'twitch', label: 'Twitch' };
     if (host.includes('vimeo.com')) return { key: 'vimeo', label: 'Vimeo' };
     if (host.includes('soundcloud.com') || host === 'snd.sc') return { key: 'soundcloud', label: 'SoundCloud' };
+    if (host === 'streamable.com' || host === 'www.streamable.com') return { key: 'streamable', label: 'Streamable' };
+    // Archive/Wikimedia antes do "direct": link de arquivo deles
+    // (archive.org/download/…, upload.wikimedia.org/…webm) merece as
+    // qualidades + capa do extrator, não o arquivo pelado. Artigo da
+    // Wikipédia e página comum do Archive seguem no fluxo genérico.
+    if ((host === 'archive.org' || host === 'www.archive.org') &&
+        /^\/(details|embed|download|stream)\//.test(url.pathname)) {
+      return { key: 'archive', label: 'Internet Archive' };
+    }
+    if (host === 'upload.wikimedia.org' || host === 'thumb.wikimedia.org' ||
+        ((host === 'commons.wikimedia.org' || host.endsWith('.wikipedia.org')) &&
+          (/\/(?:wiki|w\/index\.php)\/(?:File:|Special:FilePath\/)/i.test(url.pathname) ||
+            /^File:/i.test(url.searchParams.get('title') || '')))) {
+      return { key: 'wikimedia', label: 'Wikimedia Commons' };
+    }
     if (/\.(mp4|webm|mkv|mov|mp3|m4a|wav)(\?|$)/i.test(url.pathname)) return { key: 'direct', label: 'Direct Media' };
     
     return { key: 'web', label: 'Web Video' };
@@ -2419,7 +2445,8 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
   }
 
   // 7b. Plataformas com extrator próprio sem login (Kwai, Telegram,
-  // Pinterest, SoundCloud, Facebook, Threads, Bluesky): núcleo da
+  // Pinterest, SoundCloud, Facebook, Threads, Bluesky, Streamable,
+  // Internet Archive, Wikimedia Commons): núcleo da
   // casa, sem terceiro no caminho e antes da rede genérica og (que no
   // Facebook/Threads só pegaria a capa — og:video não vem — e no
   // SoundCloud nem isso).
@@ -2460,6 +2487,33 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
     if (bs?.directVideoUrl) return aplicarSondaMp4(bs);
     if (bs?.somenteCapaDefinitiva) return bs;
     reservaCapa = bs;
+  }
+  // Pacote abertas (Streamable, Internet Archive, Wikimedia Commons):
+  // API pública oficial/da plataforma, extrator próprio antes de
+  // qualquer terceiro. Vídeo MP4 passa pela sonda (bitrate real do
+  // áudio muxado); áudio/imagem definitivos devolvem já; capa de
+  // reserva do Streamable (processando) fica enquanto o Cobalt tenta.
+  if (platform.key === 'streamable') {
+    const st = await tryStreamable(url);
+    if (st?.directVideoUrl) return aplicarSondaMp4(st);
+    reservaCapa = st;
+  }
+  if (platform.key === 'archive') {
+    const ar = await tryArchive(url);
+    if (ar?.directVideoUrl) {
+      // Sonda só no MP4/M4V principal (moov); AVI/OGV/WebM não têm
+      // moov pra medir — sem sonda, nenhum bitrate é inventado.
+      return ar.format === 'MP4' || ar.format === 'M4V' ? aplicarSondaMp4(ar) : ar;
+    }
+    if (ar?.audioUrl || ar?.somenteCapaDefinitiva) return ar;
+    reservaCapa = ar;
+  }
+  if (platform.key === 'wikimedia') {
+    const wm = await tryWikimedia(url);
+    // Vídeo WebM/OGV/MOV sem MP4: aviso de formato já vai na nota e o
+    // original gigante fica por último, rotulado e com tamanho.
+    if (wm?.directVideoUrl || wm?.audioUrl || wm?.somenteCapaDefinitiva) return wm;
+    reservaCapa = wm;
   }
 
   // 8. Cobalt (Great for YouTube, Reddit, Instagram, Pinterest, Vimeo, Twitch)
