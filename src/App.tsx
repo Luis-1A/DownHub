@@ -60,6 +60,8 @@ const REDES: Record<string, string> = {
   'soundcloud.com': 'SoundCloud',
   'snd.sc': 'SoundCloud',
   'threads.com': 'Threads',
+  'threads.net': 'Threads',
+  'bsky.app': 'Bluesky',
   'fb.watch': 'Facebook',
   'fb.me': 'Facebook',
   'whatsapp.com': 'WhatsApp'
@@ -68,7 +70,8 @@ const REDES: Record<string, string> = {
 function detectarRede(url: string): string {
   try {
     const host = new URL(url).hostname.replace(/^(www|vt|vm|m)\./, '');
-    const chave = Object.keys(REDES).find((d) => host.endsWith(d));
+    // Fronteira de domínio de verdade: "netflix.com" não é "x.com".
+    const chave = Object.keys(REDES).find((d) => host === d || host.endsWith(`.${d}`));
     return chave ? REDES[chave] : '';
   } catch {
     return '';
@@ -536,7 +539,7 @@ export function App() {
     const mapa: Record<string, PlataformaUrso> = {
       'TikTok': 'tiktok', 'Instagram': 'instagram', 'Kwai': 'kwai',
       'Telegram': 'telegram', 'Pinterest': 'pinterest', 'Facebook': 'facebook',
-      'SoundCloud': 'soundcloud',
+      'SoundCloud': 'soundcloud', 'Threads': 'threads', 'Bluesky': 'bluesky',
       'X (Twitter)': 'x', 'YouTube': 'youtube-pausado'
     };
     return mapa[rede] || 'desconhecida';
