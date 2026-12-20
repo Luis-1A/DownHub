@@ -44,16 +44,16 @@ export default async function handler(req: any, res: any) {
     const media = await resolveMediaUrl(cleanUrl, mode);
     // Auditoria silenciosa da qualidade entregue (logs da Vercel)
     if (media) console.log('[downhub] resolve', media.platform, media.mediaType || 'video', 'qualities:', (media.qualities || []).map((q: any) => q.quality).join(',') || '-', 'direct:', media.directVideoUrl ? 'sim' : 'não');
-    if (!media || (!media.directVideoUrl && !media.imageUrl && !media.embedUrl && (!media.qualities || media.qualities.length === 0))) {
+    if (!media || (!media.directVideoUrl && !media.audioUrl && !media.imageUrl && !media.embedUrl && (!media.qualities || media.qualities.length === 0))) {
       return res.status(422).json({
         success: false,
         error: 'Não foi possível extrair a mídia deste link. Verifique se a postagem é pública.'
       });
     }
 
-    const safeTitle = (typeof media.title === 'string' && media.title.trim())
+    const safeTitleBruto = (typeof media.title === 'string' && media.title.trim())
       ? media.title.replace(/[/\\?%*:|"<>]/g, '_').trim()
-      : 'downhub_media';
+      : 'downhub_media'; const safeTitle = (media.mediaType === 'audio' || media.mediaType === 'image') ? (safeTitleBruto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9-_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || 'downhub_media') : safeTitleBruto;
 
     // Prévia sempre pelo proxy normal; o download, quando o áudio embutido
     // é ruim e a faixa separada é bem melhor (precisaMuxAudio), vai pelo
@@ -65,9 +65,9 @@ export default async function handler(req: any, res: any) {
       ? montarUrlRemux(media.directVideoUrl, media.audioUrl, safeTitle + '.mp4')
       : streamUrl;
     const proxyAudioUrl = media.audioUrl
-      ? `/api/proxy?url=${encodeURIComponent(media.audioUrl)}&filename=${encodeURIComponent(safeTitle + '.mp3')}`
+      ? `/api/proxy?url=${encodeURIComponent(media.audioUrl)}&filename=${encodeURIComponent(safeTitle + (media.mediaType === 'audio' ? '.m4a' : '.mp3'))}`
       : media.directVideoUrl
-        ? `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(safeTitle + '.mp3')}&asAudio=true`
+        ? `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(safeTitle + (media.mediaType === 'audio' ? '.m4a' : '.mp3'))}&asAudio=true`
         : '';
     // Post de foto: proxy da imagem (download e uso no canvas sem CORS)
     const proxyImageUrl = media.imageUrl
