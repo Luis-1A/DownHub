@@ -1491,11 +1491,11 @@ export function App() {
     if (!media || !bestVideoUrl || melhorando) return;
     setMelhorando(1);
     dispararHumor('pensando', 'Melhorando a qualidade do vídeo… ✨');
-    const baixarBlob = (blob: Blob, ext: string) => {
+    const baixarBlob = (blob: Blob, ext: string, sufixo = 'melhorado') => {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${(media.title || 'video').replace(/["\r\n/\\]/g, '_')}-melhorado.${ext}`;
+      a.download = `${(media.title || 'video').replace(/["\r\n/\\]/g, '_')}-${sufixo}.${ext}`;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     };
@@ -1505,7 +1505,8 @@ export function App() {
       const plano = planejarMelhoria({ width: media.width, height: media.height, fps: media.fps, videoKbps: media.videoBitrateKbps, codec: media.vcodec });
       const opcoes = {
         denoiseStrength: plano.denoise, deblockStrength: plano.deblock,
-        sharpenStrength: plano.sharpen, microContrast: plano.micro,
+        sharpenStrength: plano.sharpen, microContrast: plano.micro, upscaleFactor: plano.escala,
+        clarityStrength: plano.clarity,
         onProgress: (p: any) => setMelhorando(Math.max(1, Math.round((p.progress || 0) * 100))),
       };
       // Fonte da melhoria: maior qualidade via proxy (AAC embutido).
@@ -1534,7 +1535,9 @@ export function App() {
           const { melhorarViaElementoVideo } = await import('./lib/melhorarViaVideo');
           const r2 = await melhorarViaElementoVideo(original, {
             denoise: plano.denoise, deblock: plano.deblock,
-            sharpen: plano.sharpen, micro: plano.micro,
+            sharpen: plano.sharpen, micro: plano.micro, escala: plano.escala,
+            temporal: plano.temporal, clarity: plano.clarity,
+            temAudio: Boolean(media.audioUrl || media.proxyAudioUrl || media.precisaMuxAudio),
             onProgress: (pct) => setMelhorando(Math.max(1, pct)),
           });
           blobFinal = r2.blob; extFinal = r2.ext;
@@ -1558,8 +1561,9 @@ export function App() {
       }
 
       if (!blobFinal) {
-        baixarBlob(original, 'mp4');
-        dispararHumor('festa', 'Baixando o original (melhoria indisponível neste navegador) 🎉', 4000);
+        // Honesto: original nunca sai com nome nem aviso de "melhorado".
+        baixarBlob(original, 'mp4', 'original');
+        dispararHumor('triste', 'Não deu pra melhorar neste navegador — baixando o original, sem melhoria 😢', 5000);
         return;
       }
 
