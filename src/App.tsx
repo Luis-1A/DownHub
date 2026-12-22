@@ -1560,7 +1560,7 @@ export function App() {
           const r2 = await melhorarViaElementoVideo(original, {
             denoise: plano.denoise, deblock: plano.deblock,
             sharpen: plano.sharpen, micro: plano.micro, escala: plano.escala,
-            temporal: plano.temporal, clarity: plano.clarity,
+            temporal: plano.temporal, clarity: plano.clarity, fps: media.fps,
             temAudio: Boolean(media.audioUrl || media.proxyAudioUrl || media.precisaMuxAudio),
             onProgress: (pct) => setMelhorando(Math.max(1, pct)),
           });
