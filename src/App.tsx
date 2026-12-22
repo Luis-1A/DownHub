@@ -175,6 +175,7 @@ interface ExtractedMedia {
   acodec?: string;
   hasAudio?: boolean;
   audioBitrateKbps?: number;
+  videoBitrateKbps?: number;
   audioMelhorBitrateKbps?: number;
   precisaMuxAudio?: boolean;
   availableResolutions?: string[];
@@ -475,6 +476,7 @@ export function App() {
   const [duracaoVideoFoto, setDuracaoVideoFoto] = useState<number>(10);
   const [construindoVideo, setConstruindoVideo] = useState(false);
   const [remontandoAudio, setRemontandoAudio] = useState(false);
+  const [melhorando, setMelhorando] = useState(0); // 0 parado, 1-100 progresso
   const [progressoVideoFoto, setProgressoVideoFoto] = useState(0);
   const [videoFotoUrl, setVideoFotoUrl] = useState<string | null>(null);
   const [videoFotoExt, setVideoFotoExt] = useState<'mp4' | 'webm'>('webm');
@@ -1129,7 +1131,7 @@ export function App() {
   const ehPhotoMode = ehPhotoModeTikTok(media);
   // Luis pediu pra tirar a opção de criar vídeo da frente (15/dez/2026),
   // sem apagar do código: basta voltar pra true pra ela reaparecer.
-  const MOSTRAR_CRIAR_VIDEO = false;
+  const MOSTRAR_CRIAR_VIDEO = true; // Luis pediu de volta 22/dez/2026: baixar vídeo da foto
   const fotoAtual = fotosPublicacao[Math.min(fotoIndice, Math.max(fotosPublicacao.length - 1, 0))] || '';
   const musicaPublicacao = musicaDaPublicacao(media);
   // Som do vídeo construído: padrão é o áudio enviado pela pessoa; sem ele,
@@ -1144,6 +1146,17 @@ export function App() {
 
   // Último recurso: canvas + MediaRecorder em tempo real (Safari é
   // inconsistente e pode sair WebM). Caminho principal é WebCodecs abaixo.
+  // Um clique em "Baixar vídeo da foto" baixa direto ao terminar
+  // (a prévia continua na tela pra baixar de novo se quiser).
+  const baixarVideoFotoPronto = (blob: Blob, ext: string) => {
+    const url = URL.createObjectURL(blob);
+    setVideoFotoUrl(url);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(media?.title || 'foto').replace(/["\r\n/\\]/g, '_')}-video.${ext}`;
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+
   const construirVideoFotoMediaRecorder = async () => {
     if (!media || !fotoAtual || construindoVideo) return;
     setConstruindoVideo(true);
@@ -1226,7 +1239,7 @@ export function App() {
 
       const blob = new Blob(pedacos, { type: mime || 'video/webm' });
       setVideoFotoExt(ext as 'mp4' | 'webm');
-      setVideoFotoUrl(URL.createObjectURL(blob));
+      baixarVideoFotoPronto(blob, ext);
       setProgressoVideoFoto(100);
       dispararHumor('festa', somVideoFoto && fonteAudio ? 'Vídeo montado com som! 🎬🎵' : 'Vídeo montado! 🎬', 4000);
     } catch (err: any) {
@@ -1386,7 +1399,7 @@ export function App() {
       muxer.finalize();
       const blob = new Blob([(muxer.target as any).buffer], { type: 'video/mp4' });
       setVideoFotoExt('mp4');
-      setVideoFotoUrl(URL.createObjectURL(blob));
+      baixarVideoFotoPronto(blob, 'mp4');
       setProgressoVideoFoto(100);
       dispararHumor('festa', audioBuf ? 'Vídeo montado com som! 🎬🎵' : 'Vídeo montado! 🎬', 4000);
     } catch (err: any) {
@@ -1436,6 +1449,101 @@ export function App() {
     }
     return urlDownloadPadrao(media);
   }, [media, selectedQuality, selectedVolume]);
+
+  const baixarMelhorado = async () => {
+    if (!media || !bestVideoUrl || melhorando) return;
+    setMelhorando(1);
+    dispararHumor('pensando', 'Melhorando a qualidade do vídeo… ✨');
+    const baixarBlob = (blob: Blob, ext: string) => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(media.title || 'video').replace(/["\r\n/\\]/g, '_')}-melhorado.${ext}`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    };
+    try {
+      const [{ enhanceVideoQuality }, { planejarMelhoria }] = await Promise.all([
+        import('./lib/enhanceVideoQuality'), import('./lib/melhorarQualidade')]);
+      const plano = planejarMelhoria({ width: media.width, height: media.height, fps: media.fps, videoKbps: media.videoBitrateKbps, codec: media.vcodec });
+      const opcoes = {
+        denoiseStrength: plano.denoise, deblockStrength: plano.deblock,
+        sharpenStrength: plano.sharpen, microContrast: plano.micro,
+        onProgress: (p: any) => setMelhorando(Math.max(1, Math.round((p.progress || 0) * 100))),
+      };
+      // Fonte da melhoria: maior qualidade via proxy (AAC embutido).
+      // O remux do servidor (MP3 dentro do MP4) é rejeitado pelo
+      // pipeline; o áudio bom volta depois, remontado por cima.
+      const qs = [...(media.qualities || [])]
+        .filter((q) => q.proxyUrl || q.url)
+        .sort((a, b) => (parseInt(String(b.quality).match(/(\d{3,4})/)?.[1] || '0', 10))
+          - (parseInt(String(a.quality).match(/(\d{3,4})/)?.[1] || '0', 10)));
+      const fontePrincipal = qs[0]?.proxyUrl || qs[0]?.url || bestVideoUrl;
+      const resp = await fetch(fontePrincipal);
+      if (!resp.ok) throw new Error('download falhou');
+      const original = await resp.blob();
+
+      let blobFinal: Blob | null = null;
+      let extFinal = 'mp4';
+
+      // 1) WebCodecs frame a frame (rápido, sem tempo real).
+      const r1 = await enhanceVideoQuality(original, opcoes).catch(() => null);
+      if (r1?.enhanced) blobFinal = r1.blob;
+
+      // 2) HEVC sem decoder WebCodecs: player do aparelho decodifica
+      //    por hardware e gravamos melhorado em tempo real.
+      if (!blobFinal) {
+        try {
+          const { melhorarViaElementoVideo } = await import('./lib/melhorarViaVideo');
+          const r2 = await melhorarViaElementoVideo(original, {
+            denoise: plano.denoise, deblock: plano.deblock,
+            sharpen: plano.sharpen, micro: plano.micro,
+            onProgress: (pct) => setMelhorando(Math.max(1, pct)),
+          });
+          blobFinal = r2.blob; extFinal = r2.ext;
+        } catch { /* próximo caminho */ }
+      }
+
+      // 3) Candidato menor em H.264 (decodifica em qualquer lugar),
+      //    melhorado e ampliado até perto do tamanho original.
+      if (!blobFinal && qs.length > 1) {
+        try {
+          const menor = qs[qs.length - 1];
+          const alturaMenor = parseInt(String(menor.quality).match(/(\d{3,4})/)?.[1] || '0', 10);
+          const respMenor = await fetch(menor.proxyUrl || menor.url || '');
+          if (respMenor.ok) {
+            const fator = media.height && alturaMenor
+              ? Math.min(2, Math.max(1, media.height / alturaMenor)) : 1.5;
+            const r3 = await enhanceVideoQuality(await respMenor.blob(), { ...opcoes, upscaleFactor: fator });
+            if (r3.enhanced) blobFinal = r3.blob;
+          }
+        } catch { /* original abaixo */ }
+      }
+
+      if (!blobFinal) {
+        baixarBlob(original, 'mp4');
+        dispararHumor('festa', 'Baixando o original (melhoria indisponível neste navegador) 🎉', 4000);
+        return;
+      }
+
+      // Áudio bom de volta: faixa separada remontada sobre o melhorado.
+      if (media.precisaMuxAudio && extFinal === 'mp4') {
+        try {
+          const audioFonte = media.proxyAudioUrl || media.audioUrl || '';
+          if (audioFonte) {
+            const { remuxarComAudioMelhor } = await import('./lib/remuxAudio');
+            const urlTmp = URL.createObjectURL(blobFinal);
+            try { blobFinal = await remuxarComAudioMelhor(urlTmp, audioFonte); }
+            finally { URL.revokeObjectURL(urlTmp); }
+          }
+        } catch { /* fica o áudio embutido do melhorado */ }
+      }
+      baixarBlob(blobFinal, extFinal);
+      dispararHumor('festa', 'Vídeo melhorado baixando! ✨', 4000);
+    } catch {
+      window.location.href = bestVideoUrl; // nunca impedir de baixar
+    } finally { setMelhorando(0); }
+  };
 
   const bestAudioUrl = useMemo(() => {
     if (!media) return '';
@@ -2184,6 +2292,14 @@ export function App() {
             </div>
 
             {/* MEDIA INFORMATION */}
+            {ehFoto ? (
+              <div className="px-5 pt-4 pb-1">
+                <p className="text-sm font-semibold truncate">
+                  Foto{musicaPublicacao ? ' com música' : ''} do {media.platformLabel}
+                  {media.author ? <span className="text-[var(--muted)] font-normal"> • {media.author}</span> : null}
+                </p>
+              </div>
+            ) : (
             <div className="p-5 pb-3">
               <div className="flex items-center gap-2 flex-wrap mb-1.5">
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[var(--lilac)] text-[#14301f]">
@@ -2245,6 +2361,7 @@ export function App() {
                 </div>
               )}
             </div>
+            )}
 
             {/* ============================================================
                QUALITY & VOLUME & PHOTO DURATION SELECTORS
@@ -2356,7 +2473,10 @@ export function App() {
             <div className="p-5 pt-2 grid gap-2.5">
               {/* FOTO: baixar só a foto ou construir vídeo com a música */}
               {ehFoto && fotoAtual && (
-                <div className="grid gap-2.5 p-3 rounded-2xl bg-[rgba(255,194,142,0.08)] border border-[rgba(255,194,142,0.25)]">
+                <div className="flex flex-col gap-2.5">
+                  <details className="order-3 rounded-2xl border border-[var(--line)] bg-white/5 px-4 py-3">
+                    <summary className="text-sm font-semibold cursor-pointer text-[var(--muted)]">Mais opções</summary>
+                    <div className="grid gap-2.5 pt-3">
                   {musicaPublicacao ? (
                     <div className="grid gap-1.5">
                       <span className="text-xs font-bold text-[var(--peach)] flex items-center gap-1.5">
@@ -2464,11 +2584,14 @@ export function App() {
                   </div>
                   )}
 
+                    </div>
+                  </details>
+
                   <a
                     href={fotoAtual}
                     download={`${(media.title || 'foto').replace(/["\r\n/\\]/g, '_')}.jpg`}
                     onClick={() => dispararHumor('festa', 'Baixando só a foto! 🖼️', 3500)}
-                    className="flex items-center justify-between gap-3 bg-white/10 hover:bg-white/15 border border-[var(--line)] text-[var(--ink)] p-4 rounded-2xl font-bold transition-all active:scale-[0.99]"
+                    className="order-2 flex items-center justify-between gap-3 bg-[#29243D] hover:bg-[#332C4D] border border-[var(--line)] text-[var(--ink)] p-4 rounded-2xl font-bold transition-all active:scale-[0.99]"
                   >
                     <div className="flex items-center gap-3">
                       <div className="w-8 h-8 rounded-full bg-white/10 grid place-items-center">🖼️</div>
@@ -2482,7 +2605,7 @@ export function App() {
                     <Download className="w-4 h-4" />
                   </a>
 
-                  {MOSTRAR_CRIAR_VIDEO && (<>
+                  {MOSTRAR_CRIAR_VIDEO && (<div className="order-1 grid gap-2.5">
                   <div>
                     <label className="text-xs font-bold uppercase tracking-wider text-[var(--muted)] flex items-center gap-1.5 mb-2">
                       <Clock className="w-3.5 h-3.5 text-[var(--peach)]" />
@@ -2520,16 +2643,16 @@ export function App() {
                     type="button"
                     onClick={construirVideoFoto}
                     disabled={construindoVideo}
-                    className="flex items-center justify-between gap-3 bg-[var(--lilac)] hover:bg-[#c3e8ae] text-[#14301f] p-4 rounded-2xl font-bold transition-all shadow-md active:scale-[0.99] cursor-pointer disabled:opacity-70"
+                    className="flex items-center justify-between gap-3 bg-[#39C978] hover:bg-[#45D986] text-[#0D120F] min-h-[58px] px-4 py-3 rounded-2xl font-bold text-base transition-all shadow-md active:scale-[0.99] cursor-pointer disabled:opacity-70"
                   >
                     <div className="flex items-center gap-3">
                       <div className="w-8 h-8 rounded-full bg-[#14301f]/10 grid place-items-center">
                         <Film className="w-4 h-4" />
                       </div>
                       <div className="text-left">
-                        <div className="leading-tight">{construindoVideo ? `Construindo vídeo… ${progressoVideoFoto}%` : 'Construir vídeo'}</div>
+                        <div className="leading-tight">{construindoVideo ? `Montando vídeo da foto… ${progressoVideoFoto}%` : 'Baixar vídeo da foto'}</div>
                         <div className="text-xs opacity-75 font-medium">
-                          Foto parada por {duracaoVideoFoto}s{musicaPublicacao ? ' + música da publicação' : ' • sem som'}
+                          {duracaoVideoFoto}s{musicaPublicacao ? ' com a música da publicação' : ' • sem som'}
                         </div>
                       </div>
                     </div>
@@ -2555,7 +2678,7 @@ export function App() {
                       </a>
                     </div>
                   )}
-                  </>)}
+                  </div>)}
                 </div>
               )}
 
@@ -2640,6 +2763,20 @@ export function App() {
                   </div>
                 </a>
               ))}
+
+              {media.mediaType !== 'image' && media.mediaType !== 'audio' && bestVideoUrl && !media.botChallenge && (
+                <button type="button" onClick={baixarMelhorado} disabled={melhorando > 0}
+                  className="flex items-center justify-between gap-3 bg-white/10 hover:bg-white/15 border border-[var(--line)] text-[var(--ink)] p-4 rounded-2xl font-bold transition-all active:scale-[0.99] disabled:opacity-70">
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full bg-white/10 grid place-items-center text-[var(--peach)]"><Film className="w-4 h-4" /></div>
+                    <div className="text-left">
+                      <div className="leading-tight">{melhorando ? `Melhorando qualidade… ${melhorando}%` : 'Baixar melhorado ✨'}</div>
+                      <div className="text-xs text-[var(--muted)] font-normal">Limpa blocos/ruído e realça nitidez no seu aparelho{media.videoBitrateKbps ? ` • vídeo original ${media.videoBitrateKbps} kbps` : ''}</div>
+                    </div>
+                  </div>
+                  <span className="text-xs uppercase tracking-wider bg-white/10 px-2.5 py-1 rounded-full text-[var(--muted)]">HD+</span>
+                </button>
+              )}
 
               {/* Regra do Luis: o sistema nunca impede de baixar — nem que seja só a foto/capa */}
               {media.mediaType !== 'image' && (media.mediaType === 'audio' || !bestVideoUrl || media.botChallenge) && (media.proxyImageUrl || media.imageUrl || media.thumbnail) && (
