@@ -116,34 +116,34 @@ void main(){
   // Coring: detalhe miúdo (ruído de compressão) é descartado antes do
   // ganho; só borda de verdade é realçada.
   vec3 detalheBruto = base - blur;
-  float limiar = 0.008;
+  float limiar = 0.014;
   vec3 detalheCoring = sign(detalheBruto) * max(abs(detalheBruto) - limiar, 0.0);
-  float k = uSharpen * 2.3 * (1.0 - 0.45 * smoothstep(0.12, 0.45, faixa)); // CAS: forte no detalhe, contido na borda dura
+  float k = uSharpen * 1.5 * (1.0 - 0.45 * smoothstep(0.12, 0.45, faixa)); // CAS: forte no detalhe, contido na borda dura
   vec3 nitido = base + k * detalheCoring;
   // Clarity: contraste local largo só na luma, com teto baixo via tanh
   // (ajuda a melhora a aparecer sem virar halo largo nem franja de cor).
-  float clarityDelta = uClarity * 0.16 * tanh((luma(base) - luma(blur)) * 6.0);
+  float clarityDelta = uClarity * 0.10 * tanh((luma(base) - luma(blur)) * 6.0);
   nitido += clarityDelta;
-  vec3 margem = (maximo - minimo) * 0.35 + 0.012;
+  vec3 margem = (maximo - minimo) * 0.18 + 0.006;
   nitido = clamp(nitido, minimo - margem, maximo + margem);
   // Só realça onde há detalhe; área plana fica limpa, sem ruído novo.
   float detalhe = smoothstep(0.006, 0.05, faixa);
   vec3 col = mix(base, nitido, detalhe);
   // S-curve de contraste (sobe meio-tom, protege preto/branco).
-  float forca = uMicro * 1.6;
-  col = mix(col, col*col*(3.0-2.0*col), clamp(forca,0.0,0.55));
+  float forca = uMicro * 0.8;
+  col = mix(col, col*col*(3.0-2.0*col), clamp(forca,0.0,0.25));
   // Vibrância: cor apagada ganha mais que cor já forte.
   float l = luma(col);
   float satAtual = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));
-  float vib = 1.0 + uMicro * 1.5 * (1.0 - clamp(satAtual*2.2, 0.0, 1.0));
+  float vib = 1.0 + uMicro * 0.7 * (1.0 - clamp(satAtual*2.2, 0.0, 1.0));
   col = l + (col - l) * vib;
   // Deband + grão fino: em área plana, mistura um pouco do borrado
   // (some a faixa de cor) e soma grão triangular bem fino, que
   // mascara o degrau sem virar chuvisco. Borda não recebe nada.
-  col = mix(col, blur, plana * 0.18);
+  col = mix(col, blur, plana * 0.10);
   float r1 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898,78.233))) * 43758.5453);
   float r2 = fract(sin(dot(gl_FragCoord.xy + 17.0, vec2(26.651,41.313))) * 28001.8384);
-  float grao = (r1 + r2 - 1.0) / 255.0 * mix(1.2, 2.6, plana);
+  float grao = (r1 + r2 - 1.0) / 255.0 * mix(0.5, 1.2, plana);
   col += grao;
   fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
