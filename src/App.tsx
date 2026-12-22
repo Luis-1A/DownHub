@@ -132,6 +132,7 @@ interface MediaQuality {
   size?: string;
   audioBitrateKbps?: number;
   videoBitrateKbps?: number;
+  hasWatermark?: boolean;
 }
 
 interface ExtractedMedia {
@@ -203,6 +204,15 @@ interface HistoryItem {
 // Não dependemos de downloadVideoUrl já vir como /api/remux — se vier
 // proxy (deploy parcial/cache), montamos a URL do remux aqui mesmo a
 // partir de directVideoUrl + audioUrl.
+// Marca d'água nunca é escolhida se existir variante sem marca
+// (wmplay vem com bitrate maior e vencia na ordenação por altura/
+// bitrate). Só resta se for a única opção, rotulada na tela.
+const qualidadesSemMarca = (qs?: MediaQuality[]): MediaQuality[] => {
+  const lista = (qs || []).filter((q) => q.proxyUrl || q.url);
+  const limpas = lista.filter((q) => !q.hasWatermark && !/com marca|watermark/i.test(q.label || ''));
+  return limpas.length > 0 ? limpas : lista;
+};
+
 const nomeArquivoVideo = (title?: string) =>
   `${(title || 'video').replace(/["\r\n/\\]/g, '_')}.mp4`;
 
@@ -1474,7 +1484,7 @@ export function App() {
     // Escolhe de verdade entre as qualities retornadas (antes o seletor só
     // anexava ?quality= que o proxy ignorava e baixava sempre a mesma URL).
     // auto/max = maior qualidade disponível (com áudio, garantido no servidor).
-    const qs = (media.qualities || []).filter((q) => q.proxyUrl || q.url);
+    const qs = qualidadesSemMarca(media.qualities);
     if (qs.length > 0) {
       const heightOf = (q: MediaQuality) => {
         const m = String(q.quality).match(/(\d{3,4})/);
@@ -1546,7 +1556,9 @@ export function App() {
         denoiseStrength: plano.denoise, deblockStrength: plano.deblock,
         sharpenStrength: plano.sharpen, microContrast: plano.micro, upscaleFactor: plano.escala,
         clarityStrength: plano.clarity,
-        onProgress: (p: any) => setMelhorando(Math.max(1, Math.round((p.progress || 0) * 100))),
+        // Nunca 100% antes de validar e baixar: 100% travado foi o
+        // bug relatado. O fim é o download disparado + finally zera.
+        onProgress: (p: any) => setMelhorando(Math.min(99, Math.max(1, Math.round((p.progress || 0) * 100)))),
         signal: controle.signal,
       };
       // Fonte da melhoria: maior qualidade via proxy (AAC embutido).
@@ -1554,8 +1566,7 @@ export function App() {
       // pipeline; o áudio bom volta depois, remontado por cima.
       // Fonte da melhoria: maior altura E, no empate, maior bitrate
       // de vídeo medido — nunca a variante faminta da mesma altura.
-      const qs = [...(media.qualities || [])]
-        .filter((q) => q.proxyUrl || q.url)
+      const qs = qualidadesSemMarca(media.qualities)
         .sort((a, b) => (parseInt(String(b.quality).match(/(\d{3,4})/)?.[1] || '0', 10))
           - (parseInt(String(a.quality).match(/(\d{3,4})/)?.[1] || '0', 10))
           || (b.videoBitrateKbps || 0) - (a.videoBitrateKbps || 0));
@@ -1578,8 +1589,12 @@ export function App() {
           dur = await new Promise<number>((resolve) => {
             const v = document.createElement('video');
             const u = URL.createObjectURL(blob);
-            v.onloadedmetadata = () => { URL.revokeObjectURL(u); resolve(v.duration || 0); };
-            v.onerror = () => { URL.revokeObjectURL(u); resolve(0); };
+            let feito = false;
+            const fim = (d: number) => { if (!feito) { feito = true; URL.revokeObjectURL(u); resolve(d); } };
+            // Timeout: metadado que nunca chega não pode travar em 99/100%.
+            setTimeout(() => fim(0), 5000);
+            v.onloadedmetadata = () => fim(v.duration || 0);
+            v.onerror = () => fim(0);
             v.src = u;
           });
         }
@@ -1610,7 +1625,7 @@ export function App() {
             sharpen: plano.sharpen, micro: plano.micro, escala: plano.escala,
             temporal: plano.temporal, clarity: plano.clarity, fps: media.fps,
             temAudio: Boolean(media.audioUrl || media.proxyAudioUrl || media.precisaMuxAudio),
-            onProgress: (pct) => setMelhorando(Math.max(1, pct)),
+            onProgress: (pct) => setMelhorando(Math.min(99, Math.max(1, pct))),
             signal: controle.signal,
           });
           if (await validarBitrate(r2.blob)) { blobFinal = r2.blob; extFinal = r2.ext; }
@@ -1649,7 +1664,12 @@ export function App() {
           if (audioFonte) {
             const { remuxarComAudioMelhor } = await import('./lib/remuxAudio');
             const urlTmp = URL.createObjectURL(blobFinal);
-            try { blobFinal = await remuxarComAudioMelhor(urlTmp, audioFonte); }
+            try {
+              blobFinal = await Promise.race([
+                remuxarComAudioMelhor(urlTmp, audioFonte),
+                new Promise<never>((_, reject) => setTimeout(() => reject(new Error('remux timeout')), 20000)),
+              ]);
+            }
             finally { URL.revokeObjectURL(urlTmp); }
           }
         } catch { /* fica o áudio embutido do melhorado */ }
@@ -1676,7 +1696,7 @@ export function App() {
       const { melhorarFotoMaxima } = await import('./lib/melhorarFotoMaxima');
       const r = await melhorarFotoMaxima(original, {
         signal: controle.signal,
-        onProgress: (pct) => setFotoMaximaPct(Math.max(1, pct)),
+        onProgress: (pct) => setFotoMaximaPct(Math.min(99, Math.max(1, pct))),
       });
       const url = URL.createObjectURL(r.blob);
       const a = document.createElement('a');
