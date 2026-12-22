@@ -11,9 +11,14 @@
 //   4) upscale 1.5x (teto de pixels pro celular aguentar em tempo real)
 //      com amostragem de alta qualidade do próprio shader;
 //   5) grão fino (dither) pra quebrar faixas de cor do bitrate baixo.
-// Grava em bitrate alto. Tempo real: vídeo de 60s leva ~60s. Sem WebGL2,
-// cai pra canvas 2D reforçado. Se tudo falhar, lança erro e quem chama
-// tenta o próximo caminho — o download original nunca é impedido.
+// Grava em bitrate alto. Caminho rápido: toca acelerado (2x) e codifica
+// com WebCodecs usando o timestamp REAL de cada quadro (mediaTime), com
+// o áudio original recodificado em AAC e remontado — duração, fps e
+// sincronia preservados, tempo ~metade. Só entra se o encoder H.264 (e
+// AAC, havendo áudio) existir; se quadros caírem demais ou algo falhar,
+// cai pro tempo real com MediaRecorder. Sem WebGL2, canvas 2D reforçado.
+// Se tudo falhar, lança erro e quem chama tenta o próximo caminho — o
+// download original nunca é impedido.
 export interface MelhorarViaVideoOpcoes {
   denoise?: number;   // 0..1
   deblock?: number;   // 0..1
@@ -23,6 +28,7 @@ export interface MelhorarViaVideoOpcoes {
   temporal?: number;  // 0..0.2 denoise temporal leve (sem movimento)
   clarity?: number;   // 0..0.25 contraste local largo, teto baixo
   temAudio?: boolean; // fonte tem áudio: saída muda é rejeitada
+  fps?: number;       // fps da fonte (gravação/encoder na taxa certa, não 60)
   onProgress?: (pct: number) => void;
 }
 
@@ -42,8 +48,9 @@ layout(location=0) in vec2 aPos;
 out vec2 vUv;
 void main(){ vUv = aPos*0.5+0.5; gl_Position = vec4(aPos,0.0,1.0); }`;
 
-// Um passe só, pensado pra GPU de celular: 25 amostras da textura
-// (denoise 5x5 reaproveitado como blur do unsharp).
+// Um passe só, pensado pra GPU de celular: 9 amostras da textura com
+// passo de 1.6 texel (mesmo raio do antigo 5x5, ~64% menos custo —
+// era gargalo a 60 apresentações/s no caminho acelerado).
 const FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D uTex;
@@ -67,11 +74,11 @@ void main(){
   vec3 somaBlur = vec3(0.0); float pesoBlur = 0.0;
   vec3 minimo = center; vec3 maximo = center;
   float sigma = mix(0.015, 0.055, uDenoise);
-  for(int dy=-2; dy<=2; dy++){
-    for(int dx=-2; dx<=2; dx++){
-      vec2 off = vec2(float(dx), float(dy)) * uTexel;
+  for(int dy=-1; dy<=1; dy++){
+    for(int dx=-1; dx<=1; dx++){
+      vec2 off = vec2(float(dx), float(dy)) * uTexel * 1.6;
       vec3 s = texture(uTex, uv + off).rgb;
-      float dist2 = float(dx*dx + dy*dy);
+      float dist2 = float(dx*dx + dy*dy) * 2.56;
       float wEspacial = exp(-dist2 / 4.5);
       float dif = luma(s - center);
       float wCor = exp(-(dif*dif) / (2.0*sigma*sigma));
@@ -79,9 +86,7 @@ void main(){
       pesoSuave += wEspacial * wCor;
       somaBlur += s * wEspacial;
       pesoBlur += wEspacial;
-      if(abs(dx) <= 1 && abs(dy) <= 1){
-        minimo = min(minimo, s); maximo = max(maximo, s);
-      }
+      minimo = min(minimo, s); maximo = max(maximo, s);
     }
   }
   vec3 suave = somaSuave / max(pesoSuave, 1e-5);
@@ -195,18 +200,15 @@ function criarRenderizadorGL(
     gl.uniform1f(u('uMicro'), Math.min(0.35, Math.max(0, op.micro ?? 0.16)));
     gl.uniform1f(u('uClarity'), Math.min(0.25, Math.max(0, op.clarity ?? 0.15)));
     gl.uniform1f(uTemporal, 0); // 1º quadro não tem anterior válido
-    let alocada = false;
     return {
       canvas,
       desenhar: () => {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, tex);
-        if (!alocada) {
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
-          alocada = true;
-        } else {
-          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, video);
-        }
+        // texImage2D a cada quadro (padrão pra textura de vídeo):
+        // texSubImage2D com <video> falha em alguns drivers
+        // (GL_INVALID_OPERATION) e congela/engasga o quadro.
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, texAnterior);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -243,6 +245,179 @@ async function validarSaida(blob: Blob, largura: number, altura: number, duracao
     sonda.removeAttribute('src');
     URL.revokeObjectURL(url);
   }
+}
+
+// Caminho rápido: playback acelerado + WebCodecs com timestamps reais.
+// O gargalo do tempo real é o relógio, não o filtro: tocando a 2x e
+// carimbando cada quadro com seu mediaTime, o arquivo final tem a
+// duração/fps originais e o áudio (recodificado em AAC dos samples
+// originais) fica sincronizado. Proteções de qualidade:
+//  - backpressure: encoder atrasado pausa o vídeo (não estoura fila);
+//  - contagem de quadros: se o decoder pular >12% dos quadros, rejeita
+//    e quem chama cai pro tempo real (nunca entrega vídeo picotado);
+//  - aborto cedo se a queda de quadros aparecer logo no começo.
+async function tentarAcelerado(
+  fonte: Blob,
+  video: HTMLVideoElement,
+  canvas: HTMLCanvasElement,
+  desenhar: () => void,
+  outW: number,
+  outH: number,
+  op: MelhorarViaVideoOpcoes,
+): Promise<{ blob: Blob; ext: 'mp4' } | null> {
+  const W = window as any;
+  if (!W.VideoEncoder || !W.VideoFrame) return null;
+  const fps = Math.min(60, Math.max(12, Math.round(op.fps || 30)));
+  const duracao = video.duration;
+  if (!isFinite(duracao) || duracao < 4) return null; // curto: tempo real já é rápido
+
+  // Áudio primeiro (falha rápido, antes de gastar tempo com vídeo):
+  // decodifica o áudio original e exige encoder AAC se houver áudio.
+  let audioBuf: AudioBuffer | null = null;
+  if (op.temAudio) {
+    if (!W.AudioEncoder || !W.AudioData) return null;
+    try {
+      const actx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      audioBuf = await actx.decodeAudioData(await fonte.arrayBuffer());
+      actx.close().catch(() => {});
+    } catch { return null; }
+    const canais = Math.min(2, audioBuf.numberOfChannels);
+    const suporte = await W.AudioEncoder.isConfigSupported({
+      codec: 'mp4a.40.2', sampleRate: audioBuf.sampleRate,
+      numberOfChannels: canais, bitrate: 192_000,
+    }).catch(() => null);
+    if (!suporte?.supported) return null;
+  }
+
+  const bps = Math.round(Math.min(16_000_000, Math.max(6_000_000, outW * outH * 30 * 0.2)));
+  let configVideo: any = null;
+  for (const codec of ['avc1.640028', 'avc1.4D4028', 'avc1.42001f']) {
+    const cfg = { codec, width: outW, height: outH, bitrate: bps, framerate: fps };
+    const suporte = await W.VideoEncoder.isConfigSupported(cfg).catch(() => null);
+    if (suporte?.supported) { configVideo = cfg; break; }
+  }
+  if (!configVideo) return null;
+
+  const { Muxer, ArrayBufferTarget } = await import('mp4-muxer');
+  const canais = audioBuf ? Math.min(2, audioBuf.numberOfChannels) : 0;
+  const muxer = new Muxer({
+    target: new ArrayBufferTarget(),
+    video: { codec: 'avc', width: outW, height: outH },
+    ...(audioBuf ? { audio: { codec: 'aac', sampleRate: audioBuf.sampleRate, numberOfChannels: canais } } : {}),
+    fastStart: 'in-memory',
+    // Primeiro quadro pode não ser t=0 (mediaTime da apresentação).
+    firstTimestampBehavior: 'offset',
+  } as any);
+  let erroEncode: Error | null = null;
+  const videoEncoder = new W.VideoEncoder({
+    output: (chunk: any, meta: any) => muxer.addVideoChunk(chunk, meta),
+    error: (e: Error) => { erroEncode = e; },
+  });
+  videoEncoder.configure(configVideo);
+
+  // 2x pra fonte até 30fps (apresentação de 60 quadros/s, que tela e
+  // decoder de hardware seguram); fonte 60fps fica em 1.5x.
+  const taxa = fps <= 30 ? 2 : 1.5;
+  let codificados = 0;
+  let ultimoTs = -1;
+  let abortar = false;
+  try {
+    video.muted = true;
+    video.playbackRate = taxa;
+    video.currentTime = 0;
+    await video.play();
+    await new Promise<void>((resolve, reject) => {
+      let paradoDesde = performance.now();
+      let ultimoTempo = -1;
+      const tick = (_agora?: number, meta?: any) => {
+        if (erroEncode) return reject(erroEncode);
+        const mt = meta?.mediaTime ?? video.currentTime;
+        desenhar();
+        const ts = Math.round(mt * 1_000_000);
+        if (ts > ultimoTs) {
+          const frame = new W.VideoFrame(canvas, {
+            timestamp: ts, duration: Math.round(1_000_000 / fps),
+          });
+          videoEncoder.encode(frame, { keyFrame: codificados % (fps * 2) === 0 });
+          frame.close();
+          codificados++;
+          ultimoTs = ts;
+        }
+        op.onProgress?.(Math.min(95, Math.round((mt / duracao) * 95)));
+        if (mt !== ultimoTempo) { ultimoTempo = mt; paradoDesde = performance.now(); }
+        // Queda de quadros cedo = decoder não segura a taxa: aborta e
+        // cai pro tempo real em vez de entregar vídeo picotado.
+        if (mt > 3 && codificados < mt * fps * 0.8) { abortar = true; return resolve(); }
+        if (video.ended || mt >= duracao - 0.05) return resolve();
+        if (performance.now() - paradoDesde > 15_000) return reject(new Error('vídeo travou na melhoria'));
+        const agendar = () => {
+          const rvfc = (video as any).requestVideoFrameCallback;
+          if (rvfc) rvfc.call(video, tick); else requestAnimationFrame(() => tick());
+        };
+        // Backpressure: encoder atrasado pausa a reprodução até drenar.
+        if (videoEncoder.encodeQueueSize > 8) {
+          video.pause();
+          const esperar = () => {
+            if (videoEncoder.encodeQueueSize <= 2) { video.play().catch(() => {}); agendar(); }
+            else setTimeout(esperar, 20);
+          };
+          esperar();
+        } else agendar();
+      };
+      const rvfc = (video as any).requestVideoFrameCallback;
+      if (rvfc) rvfc.call(video, tick); else requestAnimationFrame(() => tick());
+    });
+  } finally {
+    video.pause();
+    video.playbackRate = 1;
+  }
+  if (abortar) { try { videoEncoder.close(); } catch {} return null; }
+  // Garantia: quadro faltando demais = vídeo picotado, rejeita.
+  const esperados = Math.round(duracao * fps);
+  if (codificados < esperados * 0.88) { try { videoEncoder.close(); } catch {} return null; }
+  await videoEncoder.flush();
+  videoEncoder.close();
+  if (erroEncode) return null;
+
+  if (audioBuf) {
+    const audioEncoder = new W.AudioEncoder({
+      output: (chunk: any, meta: any) => muxer.addAudioChunk(chunk, meta),
+      error: (e: Error) => { erroEncode = e; },
+    });
+    audioEncoder.configure({
+      codec: 'mp4a.40.2', sampleRate: audioBuf.sampleRate,
+      numberOfChannels: canais, bitrate: 192_000,
+    });
+    const totalAmostras = Math.min(audioBuf.length, Math.floor(duracao * audioBuf.sampleRate));
+    const bloco = 1024;
+    for (let inicio = 0; inicio < totalAmostras; inicio += bloco) {
+      if (erroEncode) return null;
+      const qtd = Math.min(bloco, totalAmostras - inicio);
+      const dados = new Float32Array(qtd * canais);
+      for (let c = 0; c < canais; c++) {
+        dados.set(audioBuf.getChannelData(c).subarray(inicio, inicio + qtd), c * qtd);
+      }
+      const audioData = new W.AudioData({
+        format: 'f32-planar', sampleRate: audioBuf.sampleRate,
+        numberOfFrames: qtd, numberOfChannels: canais,
+        timestamp: Math.round((inicio / audioBuf.sampleRate) * 1_000_000),
+        data: dados,
+      });
+      audioEncoder.encode(audioData);
+      audioData.close();
+      if (audioEncoder.encodeQueueSize > 50) await new Promise((r) => setTimeout(r, 5));
+    }
+    await audioEncoder.flush();
+    audioEncoder.close();
+    if (erroEncode) return null;
+  }
+
+  muxer.finalize();
+  const blob = new Blob([(muxer.target as any).buffer], { type: 'video/mp4' });
+  if (blob.size < 100_000) return null;
+  await validarSaida(blob, outW, outH, duracao);
+  op.onProgress?.(100);
+  return { blob, ext: 'mp4' };
 }
 
 export async function melhorarViaElementoVideo(
@@ -309,7 +484,17 @@ export async function melhorarViaElementoVideo(
     }
     desenhar();
 
-    const stream = (canvas as any).captureStream(60) as MediaStream;
+    // Rápido primeiro: acelerado com timestamps reais (~metade do
+    // tempo). Se não der (sem encoder, quadro caindo), tempo real abaixo.
+    const rapido = await tentarAcelerado(fonte, video, canvas, desenhar, outW, outH, op)
+      .catch(() => null);
+    if (rapido) return rapido;
+    video.currentTime = 0;
+
+    // Grava na taxa da fonte: forçar 60fps numa fonte de 30 só dobra o
+    // trabalho do encoder com quadro repetido (era parte da demora).
+    const fpsFonte = Math.min(60, Math.max(12, Math.round(op.fps || 30)));
+    const stream = (canvas as any).captureStream(fpsFonte) as MediaStream;
     let audioCtx: AudioContext | null = null;
     let audioRoteado = false;
     try {
