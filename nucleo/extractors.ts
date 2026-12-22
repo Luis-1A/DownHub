@@ -268,6 +268,7 @@ export interface MediaQuality {
   size?: string;
   audioBitrateKbps?: number;
   videoBitrateKbps?: number;
+  hasWatermark?: boolean;
 }
 
 // Sonda leve de MP4: lê o moov via Range e mede de verdade as trilhas.
@@ -845,11 +846,18 @@ export async function tryTikTokTikWM(url: string): Promise<ExtractedMedia | null
           : c.sonda?.audioBitrateKbps;
       const pontos = (c: typeof validos[number]) =>
         pontuarCandidato(c.sonda ? { ...c.sonda, audioBitrateKbps: audioEfetivo(c) } : null, c.bytes)
-        + (!c.sonda && c.bytes > 0 ? Math.min(0.6, c.bytes / 20000000) : 0)
-        - (c.nome === 'wmplay' ? 0.8 : 0);
-      const semVeto = validos.some((c) => (audioEfetivo(c) || 0) >= 64)
-        ? validos.filter((c) => (audioEfetivo(c) || 0) >= 64 || !c.sonda?.audioBitrateKbps)
-        : validos;
+        + (!c.sonda && c.bytes > 0 ? Math.min(0.6, c.bytes / 20000000) : 0);
+      // Marca d'água NUNCA vence: wmplay costuma vir com bitrate bem
+      // maior (medido 22/dez/2026: 1472 vs 486 kbps no mesmo 576x1024)
+      // e qualquer penalidade fixa perde pra isso. Existindo play ou
+      // hdplay sem marca, wmplay sai da disputa e nem entra nas
+      // qualities; só resta como último recurso rotulado se for o
+      // único candidato.
+      const semMarca = validos.filter((c) => c.nome !== 'wmplay');
+      const disputantes = semMarca.length > 0 ? semMarca : validos;
+      const semVeto = disputantes.some((c) => (audioEfetivo(c) || 0) >= 64)
+        ? disputantes.filter((c) => (audioEfetivo(c) || 0) >= 64 || !c.sonda?.audioBitrateKbps)
+        : disputantes;
       const ordenados = [...semVeto].sort((a, b) => pontos(b) - pontos(a));
       const escolhido = ordenados[0];
       const directVideo = escolhido.url;
@@ -876,7 +884,8 @@ export async function tryTikTokTikWM(url: string): Promise<ExtractedMedia | null
         quality: c.sonda?.height ? `${c.sonda.height}p` : rotulos[c.nome].quality,
         url: c.url,
         audioBitrateKbps: c.sonda?.audioBitrateKbps,
-        videoBitrateKbps: c.sonda?.videoBitrateKbps
+        videoBitrateKbps: c.sonda?.videoBitrateKbps,
+        hasWatermark: c.nome === 'wmplay'
       }));
 
       return {
