@@ -1133,6 +1133,28 @@ export function App() {
   // sem apagar do código: basta voltar pra true pra ela reaparecer.
   const MOSTRAR_CRIAR_VIDEO = true; // Luis pediu de volta 22/dez/2026: baixar vídeo da foto
   const fotoAtual = fotosPublicacao[Math.min(fotoIndice, Math.max(fotosPublicacao.length - 1, 0))] || '';
+  const rotuloVideoFoto = fotosPublicacao.length > 1
+    ? `Baixar vídeo das ${fotosPublicacao.length} fotos` : 'Baixar vídeo da foto';
+  // Sequência do vídeo: TODAS as fotos, tempo dividido igualmente,
+  // crossfade curto entre uma e outra (Luis, 22/dez/2026).
+  const quadroSequencia = (tempoSeg: number, duracaoSeg: number, totalFotos: number) => {
+    const porFoto = duracaoSeg / Math.max(1, totalFotos);
+    const idx = Math.min(totalFotos - 1, Math.floor(tempoSeg / porFoto));
+    const fade = Math.min(0.4, porFoto * 0.25);
+    const resto = tempoSeg - idx * porFoto;
+    const alpha = idx < totalFotos - 1 && resto > porFoto - fade
+      ? (resto - (porFoto - fade)) / fade : 0;
+    return { idx, alpha: Math.max(0, Math.min(1, alpha)) };
+  };
+  const desenharFoto9x16 = (ctx: CanvasRenderingContext2D, img: any, largura: number, altura: number) => {
+    const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+    const escalaFundo = Math.max(largura / iw, altura / ih) * 1.1;
+    ctx.filter = 'blur(40px) brightness(0.7)';
+    ctx.drawImage(img, (largura - iw * escalaFundo) / 2, (altura - ih * escalaFundo) / 2, iw * escalaFundo, ih * escalaFundo);
+    ctx.filter = 'none';
+    const escalaFoto = Math.min(largura / iw, altura / ih);
+    ctx.drawImage(img, (largura - iw * escalaFoto) / 2, (altura - ih * escalaFoto) / 2, iw * escalaFoto, ih * escalaFoto);
+  };
   const musicaPublicacao = musicaDaPublicacao(media);
   // Som do vídeo construído: padrão é o áudio enviado pela pessoa; sem ele,
   // a música da publicação; sem nenhum, constrói sem som (nunca bloqueia).
@@ -1163,24 +1185,31 @@ export function App() {
     setErroVideoFoto(null);
     setVideoFotoUrl(null);
     setProgressoVideoFoto(0);
-    dispararHumor('pensando', 'Montando seu vídeo da foto… 🎬');
+    dispararHumor('pensando', 'Montando seu vídeo das fotos… 🎬');
     try {
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      await new Promise<void>((resolve, reject) => {
-        img.onload = () => resolve();
-        img.onerror = () => reject(new Error('Não consegui carregar a foto pra montar o vídeo.'));
-        img.src = fotoAtual;
-      });
-      const maxLado = 1080;
-      const escala = Math.min(1, maxLado / Math.max(img.naturalWidth || 1080, img.naturalHeight || 1080));
+      const imgs = await Promise.all(fotosPublicacao.map((src) => new Promise<HTMLImageElement>((resolve, reject) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('Não consegui carregar uma foto pra montar o vídeo.'));
+        img.src = src;
+      })));
       const canvas = document.createElement('canvas');
-      canvas.width = Math.max(2, Math.round((img.naturalWidth || 1080) * escala) & ~1);
-      canvas.height = Math.max(2, Math.round((img.naturalHeight || 1080) * escala) & ~1);
+      canvas.width = 720;
+      canvas.height = 1280;
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('Seu navegador não deixou montar o vídeo.');
-      const desenhar = () => ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      desenhar();
+      const durSegTotal = Math.min(60, Math.max(1, duracaoVideoFoto));
+      const desenhar = (tempoSeg = 0) => {
+        const { idx, alpha } = quadroSequencia(tempoSeg, durSegTotal, imgs.length);
+        desenharFoto9x16(ctx, imgs[idx], canvas.width, canvas.height);
+        if (alpha > 0 && imgs[idx + 1]) {
+          ctx.globalAlpha = alpha;
+          desenharFoto9x16(ctx, imgs[idx + 1], canvas.width, canvas.height);
+          ctx.globalAlpha = 1;
+        }
+      };
+      desenhar(0);
 
       const stream = (canvas as any).captureStream(30) as MediaStream;
       let audioCtx: AudioContext | null = null;
@@ -1224,8 +1253,8 @@ export function App() {
       const inicio = performance.now();
       await new Promise<void>((resolve) => {
         const tick = () => {
-          desenhar();
           const decorrido = performance.now() - inicio;
+          desenhar(decorrido / 1000);
           setProgressoVideoFoto(Math.min(100, Math.round((decorrido / duracaoMs) * 100)));
           if (decorrido >= duracaoMs) resolve();
           else requestAnimationFrame(tick);
@@ -1267,12 +1296,14 @@ export function App() {
     setErroVideoFoto(null);
     setVideoFotoUrl(null);
     setProgressoVideoFoto(0);
-    dispararHumor('pensando', 'Montando seu vídeo da foto… 🎬');
+    dispararHumor('pensando', 'Montando seu vídeo das fotos… 🎬');
     try {
-      // Foto via proxy do site (sem CORS), como Blob + createImageBitmap
-      const fotoResp = await fetch(fotoAtual);
-      if (!fotoResp.ok) throw new Error('Não consegui carregar a foto pra montar o vídeo.');
-      const bitmap = await createImageBitmap(await fotoResp.blob());
+      // Todas as fotos via proxy do site (sem CORS), como ImageBitmap
+      const bitmaps = await Promise.all(fotosPublicacao.map(async (src) => {
+        const r = await fetch(src);
+        if (!r.ok) throw new Error('Não consegui carregar uma foto pra montar o vídeo.');
+        return createImageBitmap(await r.blob());
+      }));
 
       // Som escolhido (enviado pela pessoa ou música da publicação),
       // decodificado pra cortar/repetir/fade
@@ -1291,17 +1322,11 @@ export function App() {
       const duracaoSeg = Math.max(1, Math.min(60, duracaoVideoFoto)); // som curto repete em loop
 
       // 9:16, fundo desfocado + foto inteira no meio; cai pra 540x960 se preciso
-      const desenharQuadro = (largura: number, altura: number) => {
+      const desenharQuadro = (largura: number, altura: number, bitmap: ImageBitmap) => {
         const canvas = document.createElement('canvas');
         canvas.width = largura;
         canvas.height = altura;
-        const ctx = canvas.getContext('2d')!;
-        const escalaFundo = Math.max(largura / bitmap.width, altura / bitmap.height) * 1.1;
-        ctx.filter = 'blur(40px) brightness(0.7)';
-        ctx.drawImage(bitmap, (largura - bitmap.width * escalaFundo) / 2, (altura - bitmap.height * escalaFundo) / 2, bitmap.width * escalaFundo, bitmap.height * escalaFundo);
-        ctx.filter = 'none';
-        const escalaFoto = Math.min(largura / bitmap.width, altura / bitmap.height);
-        ctx.drawImage(bitmap, (largura - bitmap.width * escalaFoto) / 2, (altura - bitmap.height * escalaFoto) / 2, bitmap.width * escalaFoto, bitmap.height * escalaFoto);
+        desenharFoto9x16(canvas.getContext('2d')!, bitmap, largura, altura);
         return canvas;
       };
 
@@ -1343,11 +1368,23 @@ export function App() {
       });
       videoEncoder.configure(configVideo);
 
-      const canvas = desenharQuadro(largura, altura);
+      const quadros = bitmaps.map((b) => desenharQuadro(largura, altura, b));
+      const canvas = document.createElement('canvas');
+      canvas.width = largura;
+      canvas.height = altura;
+      const ctxQuadro = canvas.getContext('2d')!;
       const fps = 30;
       const totalFrames = Math.round(duracaoSeg * fps);
       for (let i = 0; i < totalFrames; i++) {
         if (erroEncode) throw erroEncode;
+        const { idx, alpha } = quadroSequencia(i / fps, duracaoSeg, quadros.length);
+        ctxQuadro.globalAlpha = 1;
+        ctxQuadro.drawImage(quadros[idx], 0, 0);
+        if (alpha > 0 && quadros[idx + 1]) {
+          ctxQuadro.globalAlpha = alpha;
+          ctxQuadro.drawImage(quadros[idx + 1], 0, 0);
+          ctxQuadro.globalAlpha = 1;
+        }
         const frame = new W.VideoFrame(canvas, { timestamp: Math.round((i / fps) * 1_000_000), duration: Math.round(1_000_000 / fps) });
         videoEncoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
         frame.close();
@@ -2650,9 +2687,9 @@ export function App() {
                         <Film className="w-4 h-4" />
                       </div>
                       <div className="text-left">
-                        <div className="leading-tight">{construindoVideo ? `Montando vídeo da foto… ${progressoVideoFoto}%` : 'Baixar vídeo da foto'}</div>
+                        <div className="leading-tight">{construindoVideo ? `Montando vídeo das fotos… ${progressoVideoFoto}%` : rotuloVideoFoto}</div>
                         <div className="text-xs opacity-75 font-medium">
-                          {duracaoVideoFoto}s{musicaPublicacao ? ' com a música da publicação' : ' • sem som'}
+                          {duracaoVideoFoto}s{fotosPublicacao.length > 1 ? ` • ${fotosPublicacao.length} fotos em sequência` : ''}{musicaPublicacao ? ' com a música da publicação' : ' • sem som'}
                         </div>
                       </div>
                     </div>
