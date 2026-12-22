@@ -267,6 +267,7 @@ export interface MediaQuality {
   format?: string;
   size?: string;
   audioBitrateKbps?: number;
+  videoBitrateKbps?: number;
 }
 
 // Sonda leve de MP4: lê o moov via Range e mede de verdade as trilhas.
@@ -573,7 +574,12 @@ export function sortQualitiesDescending(qualities: MediaQuality[]): MediaQuality
     if (raw.includes('hd') || raw.includes('best') || raw.includes('max')) return 1000;
     return 100;
   };
-  return [...qualities].sort((a, b) => getScore(b) - getScore(a));
+  // Mesma altura: vence o maior bitrate de vídeo medido (variante
+  // faminta nunca ganha da variante boa só por vir primeiro).
+  return [...qualities].sort((a, b) =>
+    getScore(b) - getScore(a)
+    || (b.videoBitrateKbps || 0) - (a.videoBitrateKbps || 0)
+    || (b.audioBitrateKbps || 0) - (a.audioBitrateKbps || 0));
 }
 
 export interface ExtractedMedia {
@@ -869,7 +875,8 @@ export async function tryTikTokTikWM(url: string): Promise<ExtractedMedia | null
         ...rotulos[c.nome],
         quality: c.sonda?.height ? `${c.sonda.height}p` : rotulos[c.nome].quality,
         url: c.url,
-        audioBitrateKbps: c.sonda?.audioBitrateKbps
+        audioBitrateKbps: c.sonda?.audioBitrateKbps,
+        videoBitrateKbps: c.sonda?.videoBitrateKbps
       }));
 
       return {
