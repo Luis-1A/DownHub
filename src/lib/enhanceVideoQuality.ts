@@ -44,6 +44,8 @@ export interface EnhanceVideoOptions {
   sharpenStrength?: number;
   /** Recuperação sutil de micro-contraste/vibrância (0..0.35). Padrão adaptativo. */
   microContrast?: number;
+  /** Contraste local largo com teto baixo (0..0.25). Padrão adaptativo. */
+  clarityStrength?: number;
   /** Bitrate alvo de saída em bps. Se omitido, calcula automaticamente para preservar qualidade. */
   targetBitrate?: number;
   /** Preferência de aceleração de hardware no WebCodecs. Padrão: 'prefer-hardware' */
@@ -996,6 +998,7 @@ export async function enhanceVideoQuality(
       deblock: number;
       sharpen: number;
       microContrast: number;
+      clarity: number;
     },
   ): FrameEnhancer | null => {
     const outCanvas = createCanvas(dstW, dstH);
@@ -1238,6 +1241,7 @@ export async function enhanceVideoQuality(
         uniform vec2 uDstTexelSize;
         uniform float uSharpen;
         uniform float uMicroContrast;
+        uniform float uClarity;
         in vec2 vUv;
         out vec4 fragColor;
 
@@ -1284,7 +1288,14 @@ export async function enhanceVideoQuality(
           // Protege áreas muito escuras/planas de amplificar ruído residual
           float contrastSpan = luma(maxRGB - minRGB);
           float detailMask = smoothstep(0.008, 0.045, contrastSpan);
-          vec3 col = mix(c, sharpened, detailMask * clamp(uSharpen * 1.15, 0.0, 1.0));
+          vec3 col = mix(c, sharpened, detailMask * clamp(uSharpen * 1.6, 0.0, 1.0));
+
+          // Clarity: contraste local largo só na luma (centro vs média
+          // 3x3), teto baixo via tanh — borda média aparece sem halo.
+          if (uClarity > 0.001) {
+            float mediaLocal = (luma(n) + luma(s) + luma(e) + luma(w)) * 0.25;
+            col += uClarity * 0.16 * tanh((luma(c) - mediaLocal) * 6.0) * detailMask;
+          }
 
           // Micro-contraste sutil (S-curve suave + leve restauração de saturação perdida no 1Mbps)
           if (uMicroContrast > 0.001) {
@@ -1367,6 +1378,7 @@ export async function enhanceVideoQuality(
         const u3DstTexel = gl.getUniformLocation(prog3, 'uDstTexelSize');
         const u3Sharpen = gl.getUniformLocation(prog3, 'uSharpen');
         const u3Micro = gl.getUniformLocation(prog3, 'uMicroContrast');
+        const u3Clarity = gl.getUniformLocation(prog3, 'uClarity');
 
         const enableLanczos = dstW !== srcW || dstH !== srcH ? 1.0 : 0.0;
 
@@ -1410,6 +1422,7 @@ export async function enhanceVideoQuality(
             gl.uniform2f(u3DstTexel, 1 / dstW, 1 / dstH);
             gl.uniform1f(u3Sharpen, params.sharpen);
             gl.uniform1f(u3Micro, params.microContrast);
+            gl.uniform1f(u3Clarity, params.clarity);
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
           },
           dispose(): void {
@@ -1617,6 +1630,8 @@ export async function enhanceVideoQuality(
     options.sharpenStrength ?? (isLowBitrate ? 0.5 : isMediumBitrate ? 0.36 : 0.24);
   const microContrast =
     options.microContrast ?? (isLowBitrate ? 0.12 : isMediumBitrate ? 0.06 : 0.02);
+  const clarityStrength = Math.min(0.25, Math.max(0,
+    options.clarityStrength ?? (isLowBitrate ? 0.18 : isMediumBitrate ? 0.1 : 0.06)));
 
   // ============================================================================
   // 5. Probe do VideoEncoder (escolhe maior resolução Lanczos + perfil H.264 suportado)
@@ -1715,6 +1730,7 @@ export async function enhanceVideoQuality(
     deblock: deblockStrength,
     sharpen: sharpenStrength,
     microContrast,
+    clarity: clarityStrength,
   });
 
   if (!enhancer) {
