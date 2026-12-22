@@ -1521,12 +1521,36 @@ export function App() {
       if (!resp.ok) throw new Error('download falhou');
       const original = await resp.blob();
 
+      // Garantia de qualidade: melhorado só sai se o bitrate REAL do
+      // arquivo (tamanho/duração) passar do piso. Encoder que capou
+      // (ex.: 1,5 Mbps num 1080p) é rejeitado e tentamos o próximo
+      // caminho; se nenhum passar, baixa o original rotulado honesto.
+      const alturaSaida = Math.round((media.height || 720) * plano.escala);
+      const pisoKbps = Math.max(
+        (media.videoBitrateKbps || 0) * 2,
+        alturaSaida >= 1080 ? 4000 : alturaSaida >= 720 ? 2500 : 1500);
+      const validarBitrate = async (blob: Blob): Promise<boolean> => {
+        let dur = media.duration || 0;
+        if (!dur || !isFinite(dur)) {
+          dur = await new Promise<number>((resolve) => {
+            const v = document.createElement('video');
+            const u = URL.createObjectURL(blob);
+            v.onloadedmetadata = () => { URL.revokeObjectURL(u); resolve(v.duration || 0); };
+            v.onerror = () => { URL.revokeObjectURL(u); resolve(0); };
+            v.src = u;
+          });
+        }
+        if (!dur || !isFinite(dur) || dur <= 0) return false;
+        const kbpsReal = (blob.size * 8) / dur / 1000;
+        return kbpsReal >= pisoKbps;
+      };
+
       let blobFinal: Blob | null = null;
       let extFinal = 'mp4';
 
       // 1) WebCodecs frame a frame (rápido, sem tempo real).
       const r1 = await enhanceVideoQuality(original, opcoes).catch(() => null);
-      if (r1?.enhanced) blobFinal = r1.blob;
+      if (r1?.enhanced && await validarBitrate(r1.blob)) blobFinal = r1.blob;
 
       // 2) HEVC sem decoder WebCodecs: player do aparelho decodifica
       //    por hardware e gravamos melhorado em tempo real.
@@ -1540,7 +1564,7 @@ export function App() {
             temAudio: Boolean(media.audioUrl || media.proxyAudioUrl || media.precisaMuxAudio),
             onProgress: (pct) => setMelhorando(Math.max(1, pct)),
           });
-          blobFinal = r2.blob; extFinal = r2.ext;
+          if (await validarBitrate(r2.blob)) { blobFinal = r2.blob; extFinal = r2.ext; }
         } catch { /* próximo caminho */ }
       }
 
@@ -1555,7 +1579,7 @@ export function App() {
             const fator = media.height && alturaMenor
               ? Math.min(2, Math.max(1, media.height / alturaMenor)) : 1.5;
             const r3 = await enhanceVideoQuality(await respMenor.blob(), { ...opcoes, upscaleFactor: fator });
-            if (r3.enhanced) blobFinal = r3.blob;
+            if (r3.enhanced && await validarBitrate(r3.blob)) blobFinal = r3.blob;
           }
         } catch { /* original abaixo */ }
       }
@@ -2794,7 +2818,7 @@ export function App() {
                         {remontandoAudio ? 'Preparando…' : 'Baixar Vídeo MP4'}
                       </div>
                       <div className="text-xs opacity-75 font-medium">
-                        {`${selectedQuality === 'auto' ? 'Automática (Melhor)' : selectedQuality.toUpperCase()} • ${downloadSpecs?.resLabel || topQualityLabel} • Vol: ${selectedVolume}%`}
+                        {`${selectedQuality === 'auto' ? 'Automática (Melhor)' : selectedQuality.toUpperCase()} • ${downloadSpecs?.resLabel || topQualityLabel} • Original sem perda ✓`}
                       </div>
                     </div>
                   </div>
@@ -2812,7 +2836,7 @@ export function App() {
                     <div className="w-8 h-8 rounded-full bg-white/10 grid place-items-center text-[var(--peach)]"><Film className="w-4 h-4" /></div>
                     <div className="text-left">
                       <div className="leading-tight">{melhorando ? `Melhorando qualidade… ${melhorando}%` : 'Baixar melhorado ✨'}</div>
-                      <div className="text-xs text-[var(--muted)] font-normal">Limpa blocos/ruído e realça nitidez no seu aparelho{media.videoBitrateKbps ? ` • vídeo original ${media.videoBitrateKbps} kbps` : ''}</div>
+                      <div className="text-xs text-[var(--muted)] font-normal">Melhorado validado ✓ • limpa blocos/ruído e realça nitidez{media.videoBitrateKbps ? ` • vídeo original ${media.videoBitrateKbps} kbps` : ''}</div>
                     </div>
                   </div>
                   <span className="text-xs uppercase tracking-wider bg-white/10 px-2.5 py-1 rounded-full text-[var(--muted)]">HD+</span>
