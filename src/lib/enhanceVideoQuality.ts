@@ -1278,7 +1278,7 @@ export async function enhanceVideoQuality(
           // Peso adaptativo: mais forte onde há espaço antes do clipping, mais fraco em bordas já saturadas
           vec3 amp = clamp(min(minRGB, 1.0 - maxRGB) / max(maxRGB, vec3(1e-4)), 0.0, 1.0);
           amp = sqrt(amp);
-          float peak = -1.0 / mix(8.0, 4.2, clamp(uSharpen, 0.0, 1.0));
+          float peak = -1.0 / mix(7.0, 3.4, clamp(uSharpen, 0.0, 1.0)); // CAS reforçado, clamp anti-halo segura
           vec3 weight = amp * peak;
 
           // Convolução em cruz + clamp anti-halo
@@ -1311,9 +1311,15 @@ export async function enhanceVideoQuality(
             col = mix(vec3(luma(col)), col, 1.0 + vibBoost);
           }
 
-          // Triangular dither (+/- 0.5 / 255) anti-banding
-          float dither = (ign(gl_FragCoord.xy) - 0.5) / 255.0;
-          col = clamp(col + dither, 0.0, 1.0);
+          // Deband + grão fino: área plana mistura a média local
+          // (some a faixa) e recebe grão triangular fino que mascara
+          // o degrau; onde há detalhe, quase nada entra.
+          float plana = 1.0 - detailMask;
+          vec3 mediaViz = (n + s + e + w) * 0.25;
+          col = mix(col, mediaViz, plana * 0.22);
+          float grao = (ign(gl_FragCoord.xy) + ign(gl_FragCoord.xy + 31.0) - 1.0)
+            / 255.0 * mix(1.2, 2.8, plana);
+          col = clamp(col + grao, 0.0, 1.0);
           fragColor = vec4(col, 1.0);
         }
       `;
