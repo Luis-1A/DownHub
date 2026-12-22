@@ -287,6 +287,7 @@ export interface SondaMp4 {
   height?: number;
   videoCodec?: string;
   videoBitrateKbps?: number;
+  fps?: number;
   audioCodec?: string;
   duration?: number;
 }
@@ -419,6 +420,12 @@ export function analisarMoovMp4(buf: Buffer): SondaMp4 | null {
       sonda.temVideo = true;
       sonda.videoCodec = codec;
       sonda.videoBitrateKbps = bitrateStszKbps(buf, stbl, duracao);
+      // fps real: amostras de vídeo (stsz) / duração da trilha.
+      const stszV = stbl ? acharCaixa(buf, stbl.dados, stbl.fim, 'stsz') : undefined;
+      if (stszV && duracao > 0 && stszV.dados + 12 <= buf.length) {
+        const qtd = buf.readUInt32BE(stszV.dados + 8);
+        if (qtd > 0) sonda.fps = Math.round(qtd / duracao);
+      }
       const tkhd = acharCaixa(buf, trak.dados, trak.fim, 'tkhd');
       if (tkhd && tkhd.fim - 8 >= tkhd.dados && tkhd.fim <= buf.length) {
         sonda.width = Math.round(buf.readUInt32BE(tkhd.fim - 8) / 65536) || undefined;
@@ -606,6 +613,7 @@ export interface ExtractedMedia {
   acodec?: string;
   hasAudio?: boolean;
   audioBitrateKbps?: number;
+  videoBitrateKbps?: number;
   audioMelhorBitrateKbps?: number;
   precisaMuxAudio?: boolean;
   availableResolutions?: string[];
@@ -881,6 +889,8 @@ export async function tryTikTokTikWM(url: string): Promise<ExtractedMedia | null
         vcodec: escolhido.sonda?.videoCodec,
         hasAudio: escolhido.sonda ? escolhido.sonda.temAudio : true,
         audioBitrateKbps: audioEmbutidoKbps,
+        videoBitrateKbps: escolhido.sonda?.videoBitrateKbps,
+        fps: escolhido.sonda?.fps,
         audioMelhorBitrateKbps,
         precisaMuxAudio,
         sourceUrl: url
