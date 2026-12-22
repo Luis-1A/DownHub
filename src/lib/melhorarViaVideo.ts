@@ -423,7 +423,7 @@ async function tentarAcelerado(
   const blob = new Blob([(muxer.target as any).buffer], { type: 'video/mp4' });
   if (blob.size < 100_000) return null;
   await validarSaida(blob, outW, outH, duracao);
-  op.onProgress?.(100);
+  op.onProgress?.(99);
   return { blob, ext: 'mp4' };
 }
 
@@ -557,7 +557,7 @@ export async function melhorarViaElementoVideo(
     // MediaRecorder pode vir com duration=Infinity — isso não é
     // corrupção; só rejeita duração finita muito fora do esperado.
     await validarSaida(blob, outW, outH, video.duration);
-    op.onProgress?.(100);
+    op.onProgress?.(99);
     return { blob, ext: ext as 'mp4' | 'webm' };
   } finally {
     video.removeAttribute('src');
