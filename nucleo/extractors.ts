@@ -633,6 +633,7 @@ export interface ExtractedMedia {
   // Reel/vídeo em que só a capa veio (sem login): UI mostra só capa JPG,
   // sem botão de vídeo/melhorado nem criar-vídeo-da-foto.
   somenteCapa?: boolean;
+  musica?: string;
 }
 
 
@@ -1395,10 +1396,10 @@ export async function tryInstagramEmbed(
       },
       signal: AbortSignal.timeout(12000)
     });
-    if (!res.ok) return null;
+    if (!res.ok) { logRotaIg('embed', shortcode, false, `http ${res.status}`); registrarFalhaRota('embed', res.status); return null; }
     const html = (await res.text()).slice(0, 4_000_000);
     const media = extrairShortcodeMediaEmbed(html);
-    if (!media) return null;
+    if (!media) { logRotaIg('embed', shortcode, false, 'sem shortcode_media'); return null; }
     // Nunca entregar mídia de outro post: se o objeto nomeia o
     // shortcode, ele tem que ser o pedido.
     if (typeof media.shortcode === 'string' && media.shortcode && media.shortcode !== shortcode) {
@@ -1477,7 +1478,7 @@ export async function tryInstagramEmbed(
     // Vídeo sem arquivo no embed (copyright/restrito): devolve null
     // pras probes tentarem — devolver a capa aqui bloquearia quem
     // ainda pode entregar o vídeo, e a capa segue garantida no fim.
-    if (media.is_video) return null;
+    if (media.is_video) { logRotaIg('embed', shortcode, false, media.__copyrightBlocked ? 'copyright_blocked sem video_url' : 'is_video sem video_url'); return null; }
     if (capa) {
       registrarEntrega('foto');
       return {
@@ -1492,6 +1493,161 @@ export async function tryInstagramEmbed(
   } catch { return null; }
 }
 
+
+// --- Rotas quarteto Instagram (22/12/2026): vídeo real sem conta, sem
+// API paga, sem perda (original passthrough). Ordem: a) HTML/JSON
+// Polaris da página pública (video_versions progressivo; dash_manifest
+// só como sinal, faixas separadas não viram download), b) embed
+// captioned (tryInstagramEmbed), c) API Polaris com x-ig-app-id +
+// tokens da página pública, d) oEmbed só metadados/capa. Cada rota
+// loga o motivo; cache curto por shortcode; backoff exponencial por
+// rota após 429/401/403 pra não martelar nem piorar bloqueio de IP.
+type RotaIg = 'polaris-html' | 'embed' | 'polaris-api' | 'oembed';
+const cacheIg = new Map<string, { exp: number; valor: ExtractedMedia }>();
+const backoffIg = new Map<RotaIg, { ate: number; falhas: number }>();
+function logRotaIg(rota: RotaIg, shortcode: string, ok: boolean, motivo: string) {
+  console.log(`[downhub] ig rota=${rota} shortcode=${shortcode} ok=${ok} motivo=${motivo}`);
+}
+function rotaEmBackoff(rota: RotaIg): boolean {
+  const b = backoffIg.get(rota);
+  return Boolean(b && Date.now() < b.ate);
+}
+function registrarFalhaRota(rota: RotaIg, status: number) {
+  if (![401, 403, 429].includes(status)) return;
+  const falhas = (backoffIg.get(rota)?.falhas || 0) + 1;
+  const espera = Math.min(15 * 60_000, 30_000 * 2 ** (falhas - 1));
+  backoffIg.set(rota, { ate: Date.now() + espera, falhas });
+}
+function desescaparIg(s: string): string {
+  return s.replace(/\\\//g, '/').replace(/\\u0026/gi, '&').replace(/&amp;/g, '&')
+    .replace(/\\u0025/gi, '%').replace(/\\u003c/gi, '<').replace(/\\u003e/gi, '>');
+}
+function campoTextoIg(html: string, re: RegExp): string {
+  const m = html.match(re);
+  if (!m) return '';
+  try { return limparTextoInstagram(JSON.parse(`"${m[1]}"`)); }
+  catch { return limparTextoInstagram(desescaparIg(m[1])); }
+}
+type MetaIg = { titulo?: string; autor?: string; capa?: string; musica?: string; mediaPk?: string };
+function metaDaPaginaIg(html: string): MetaIg {
+  const tituloOg = metaInstagram(html, 'og:title');
+  const autorOg = tituloOg.match(/^(.+?) on Instagram:/)?.[1]?.trim();
+  const musicaTitulo = campoTextoIg(html, /"music_asset_info":\{[^}]*"title":"((?:[^"\\]|\\.)*)"/);
+  const musicaArtista = campoTextoIg(html, /"music_asset_info":\{[^}]*"display_artist":"((?:[^"\\]|\\.)*)"/);
+  const username = campoTextoIg(html, /"owner":\{[^}]*"username":"((?:[^"\\]|\\.)*)"/)
+    || campoTextoIg(html, /"user":\{[^}]*"username":"((?:[^"\\]|\\.)*)"/);
+  return {
+    titulo: campoTextoIg(html, /"caption":\{"text":"((?:[^"\\]|\\.)*)"/).split('\n')[0].slice(0, 120) || undefined,
+    autor: username ? `@${username}` : (autorOg || undefined),
+    capa: urlCdnInstagram(metaInstagram(html, 'og:image')) || undefined,
+    musica: musicaTitulo ? (musicaArtista ? `${musicaTitulo} — ${musicaArtista}` : musicaTitulo) : undefined,
+    mediaPk: html.match(/"media_id":"(\d+)"/)?.[1] || html.match(/"pk":"(\d{10,})"/)?.[1],
+  };
+}
+async function montarVideoIg(url: string, shortcode: string, versoes: any[], meta: MetaIg, rota: RotaIg): Promise<ExtractedMedia | null> {
+  const candidatas = versoes
+    .map((v: any) => ({ url: urlCdnInstagram(desescaparIg(String(v?.url || ''))), w: Number(v?.width || 0), h: Number(v?.height || 0) }))
+    .filter((v: any) => v.url && urlVideoPossivel(v.url))
+    .sort((a: any, b: any) => (b.w * b.h) - (a.w * a.h));
+  if (!candidatas.length) { logRotaIg(rota, shortcode, false, 'sem video_versions utilizavel'); return null; }
+  for (const c of candidatas) {
+    if (!(await videoRealConfirmado(c.url))) continue;
+    const sonda = await sondarMp4(c.url).catch(() => null);
+    if (sonda && !sonda.temVideo) continue;
+    logRotaIg(rota, shortcode, true, `video ${sonda?.width || c.w}x${sonda?.height || c.h} audio=${sonda?.temAudio ? 'sim' : 'nao-confirmado'}`);
+    return {
+      id: shortcode, title: meta.titulo || 'Instagram Reel', author: meta.autor || 'Instagram Creator',
+      duration: Math.round(sonda?.duration || 0), thumbnail: meta.capa || '',
+      platform: 'instagram', platformLabel: 'Instagram',
+      directVideoUrl: c.url, mediaType: 'video',
+      qualities: candidatas.map((v: any) => ({ quality: v.h ? `${v.h}p` : 'original', label: 'Original', url: v.url, format: 'MP4' })),
+      width: sonda?.width || c.w || undefined, height: sonda?.height || c.h || undefined,
+      hasAudio: sonda ? sonda.temAudio : undefined,
+      audioBitrateKbps: sonda?.audioBitrateKbps, audioMelhorBitrateKbps: sonda?.audioBitrateKbps,
+      videoBitrateKbps: sonda?.videoBitrateKbps, musica: meta.musica, sourceUrl: url,
+    };
+  }
+  logRotaIg(rota, shortcode, false, 'candidatos nao confirmaram video real');
+  return null;
+}
+// Página pública cacheada 60s: rotas a/c/d compartilham tokens/meta.
+const cachePaginaIg = new Map<string, { exp: number; html: string; status: number }>();
+async function paginaPublicaIg(shortcode: string, tipo: string): Promise<{ html: string; status: number }> {
+  const hit = cachePaginaIg.get(shortcode);
+  if (hit && hit.exp > Date.now()) return hit;
+  const res = await fetch(`https://www.instagram.com/${tipo}/${encodeURIComponent(shortcode)}/`, {
+    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', Accept: 'text/html', 'Accept-Language': 'pt-BR,pt;q=0.9' },
+    signal: AbortSignal.timeout(12000),
+  });
+  const html = (await res.text()).slice(0, 4_000_000);
+  const valor = { exp: Date.now() + 60_000, html, status: res.status };
+  cachePaginaIg.set(shortcode, valor);
+  return valor;
+}
+export async function tryInstagramPolarisHtml(url: string, shortcode: string): Promise<{ media: ExtractedMedia | null; meta: MetaIg }> {
+  const rota: RotaIg = 'polaris-html';
+  if (rotaEmBackoff(rota)) { logRotaIg(rota, shortcode, false, 'backoff'); return { media: null, meta: {} }; }
+  try {
+    const tipo = /\/reels?\//i.test(url) ? 'reel' : 'p';
+    const { html, status } = await paginaPublicaIg(shortcode, tipo);
+    if (status !== 200) { registrarFalhaRota(rota, status); logRotaIg(rota, shortcode, false, `http ${status}`); return { media: null, meta: {} }; }
+    const meta = metaDaPaginaIg(html);
+    const limpo = desescaparIg(html);
+    const bloco = limpo.match(/"video_versions":(\[[\s\S]*?\])\s*,\s*"/);
+    if (!bloco) {
+      logRotaIg(rota, shortcode, false, limpo.includes('dash_manifest') ? 'so dash_manifest, sem progressivo' : 'sem video_versions (login wall ou foto)');
+      return { media: null, meta };
+    }
+    let versoes: any[] = [];
+    try { versoes = JSON.parse(bloco[1]); } catch { logRotaIg(rota, shortcode, false, 'video_versions json invalido'); return { media: null, meta }; }
+    return { media: await montarVideoIg(url, shortcode, versoes, meta, rota), meta };
+  } catch (e: any) { logRotaIg(rota, shortcode, false, `erro ${e?.name || 'fetch'}`); return { media: null, meta: {} }; }
+}
+export async function tryInstagramPolarisApi(url: string, shortcode: string, meta: MetaIg): Promise<ExtractedMedia | null> {
+  const rota: RotaIg = 'polaris-api';
+  if (rotaEmBackoff(rota)) { logRotaIg(rota, shortcode, false, 'backoff'); return null; }
+  try {
+    const tipo = /\/reels?\//i.test(url) ? 'reel' : 'p';
+    const { html } = await paginaPublicaIg(shortcode, tipo).catch(() => ({ html: '', status: 0 }));
+    const appId = html.match(/"appId":(\d+)/)?.[1] || '936619743392459';
+    const lsd = html.match(/"lsd":"([^"]+)"/)?.[1] || '';
+    const pk = meta.mediaPk || metaDaPaginaIg(html).mediaPk;
+    if (!pk) { logRotaIg(rota, shortcode, false, 'sem media pk na pagina publica'); return null; }
+    const res = await fetch(`https://www.instagram.com/api/v1/media/${pk}/info/`, {
+      headers: { 'x-ig-app-id': appId, ...(lsd ? { 'x-fb-lsd': lsd } : {}), 'User-Agent': UA_SIMPLES_INSTAGRAM, Accept: 'application/json' },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) { registrarFalhaRota(rota, res.status); logRotaIg(rota, shortcode, false, `http ${res.status} (require_login provavel)`); return null; }
+    const dados: any = await res.json().catch(() => null);
+    const item = dados?.items?.[0];
+    if (!item?.video_versions?.length) { logRotaIg(rota, shortcode, false, 'resposta sem video_versions'); return null; }
+    return montarVideoIg(url, shortcode, item.video_versions, {
+      ...meta, autor: item.user?.username ? `@${item.user.username}` : meta.autor,
+      capa: meta.capa || urlCdnInstagram(item.image_versions2?.candidates?.[0]?.url) || undefined,
+    }, rota);
+  } catch (e: any) { logRotaIg(rota, shortcode, false, `erro ${e?.name || 'fetch'}`); return null; }
+}
+export async function metaOembedIg(url: string, shortcode: string): Promise<MetaIg> {
+  const rota: RotaIg = 'oembed';
+  if (rotaEmBackoff(rota)) { logRotaIg(rota, shortcode, false, 'backoff'); return {}; }
+  try {
+    const canonica = `https://www.instagram.com/reel/${shortcode}/`;
+    const res = await fetch(`https://www.instagram.com/api/v1/oembed/?url=${encodeURIComponent(canonica)}`, {
+      headers: { 'User-Agent': UA_SIMPLES_INSTAGRAM, Accept: 'application/json' }, signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) { registrarFalhaRota(rota, res.status); logRotaIg(rota, shortcode, false, `http ${res.status}`); return {}; }
+    const d: any = await res.json().catch(() => null);
+    if (!d) { logRotaIg(rota, shortcode, false, 'json invalido'); return {}; }
+    logRotaIg(rota, shortcode, true, 'metadados titulo/autor/capa');
+    return {
+      titulo: limparTextoInstagram(String(d.title || '')).split('\n')[0].slice(0, 120) || undefined,
+      autor: d.author_name ? `@${d.author_name}` : undefined,
+      capa: urlCdnInstagram(d.thumbnail_url) || undefined,
+      mediaPk: String(d.media_id || '').split('_')[0] || undefined,
+    };
+  } catch (e: any) { logRotaIg(rota, shortcode, false, `erro ${e?.name || 'fetch'}`); return {}; }
+}
+
 export async function tryInstagram(url: string): Promise<ExtractedMedia | null> {
   const audio = await tryInstagramAudio(url);
   if (audio) return audio;
@@ -1500,10 +1656,19 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
   if (ehRotaAudioInstagram(url)) return null;
   const match = url.match(/instagram\.com\/(?:p|reel|reels|tv)\/([^/?#&]+)/i);
   const shortcode = match ? match[1] : '';
-  // Via própria primeiro: página de embed pública (shortcode_media),
-  // sem conta e sem terceiro. Se ela não entregar, as probes seguem.
+  const cacheHit = shortcode ? cacheIg.get(shortcode) : undefined;
+  if (cacheHit && cacheHit.exp > Date.now()) return cacheHit.valor;
+  const guardarCache = (m: ExtractedMedia) => { if (shortcode && m.directVideoUrl) cacheIg.set(shortcode, { exp: Date.now() + 5 * 60_000, valor: m }); return m; };
+  // Quarteto sem conta: a) Polaris HTML, b) embed, c) Polaris API,
+  // d) oEmbed (meta). Só depois as probes antigas.
+  const polaris = await tryInstagramPolarisHtml(url, shortcode);
+  if (polaris.media) return guardarCache(polaris.media);
   const embed = await tryInstagramEmbed(url, shortcode);
-  if (embed) return embed;
+  if (embed) return guardarCache(embed);
+  let metaIg: MetaIg = polaris.meta;
+  if (!metaIg.titulo || !metaIg.capa || !metaIg.mediaPk) metaIg = { ...await metaOembedIg(url, shortcode), ...Object.fromEntries(Object.entries(metaIg).filter(([, v]) => v)) };
+  const viaApi = await tryInstagramPolarisApi(url, shortcode, metaIg);
+  if (viaApi) return guardarCache(viaApi);
 
   // Post só de foto: as probes que enxergam a imagem guardam a candidata
   // aqui. Se nenhuma probe achar vídeo de verdade, devolvemos a foto como
@@ -1511,7 +1676,7 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
   // audioUrl só é preenchido se alguma probe entregar a música da
   // publicação — hoje nenhuma entrega (testado dez/2026), então a UI
   // avisa com honestidade quando vier vazio.
-  let photoCandidate: { imageUrl: string; title?: string; author?: string; audioUrl?: string } | null = null;
+  let photoCandidate: { imageUrl: string; title?: string; author?: string; audioUrl?: string } | null = metaIg.capa ? { imageUrl: metaIg.capa, title: metaIg.titulo, author: metaIg.autor } : null;
   const pickAudio = (list: any[]): string | undefined =>
     list.find((m: any) => m?.url && (m.type === 'audio' || m.type === 'music' || /\.(mp3|m4a|aac|ogg)(\?|$)/i.test(m.url)))?.url;
   const ehReel = /instagram\.com\/(?:reel|reels|tv)\//i.test(url);
@@ -1530,6 +1695,7 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
     qualities: [],
     sourceUrl: url,
     somenteCapa: ehReel || undefined,
+    musica: metaIg.musica,
     somenteCapaDefinitiva: ehReel || undefined,
     format: 'JPG',
     hasAudio: false,

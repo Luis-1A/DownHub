@@ -183,6 +183,7 @@ interface ExtractedMedia {
   precisaMuxAudio?: boolean;
   availableResolutions?: string[];
   somenteCapa?: boolean;
+  musica?: string;
 }
 
 interface HistoryItem {
@@ -2465,6 +2466,8 @@ export function App() {
                   {media.somenteCapa ? 'Só a capa disponível' : `Foto${musicaPublicacao ? ' com música' : ''} do ${media.platformLabel}`}
                   {media.author ? <span className="text-[var(--muted)] font-normal"> • {media.author}</span> : null}
                 </p>
+                {media.somenteCapa && media.title && !/só capa/i.test(media.title) && <p className="text-xs text-[var(--muted)] mt-0.5 truncate">{media.title}</p>}
+                {media.musica && <p className="text-xs text-[var(--muted)] mt-0.5 truncate">🎵 {media.musica}</p>}
                 {media.somenteCapa && media.note && <p className="text-xs text-[var(--muted)] mt-1 leading-relaxed">{media.note}</p>}
               </div>
             ) : (
@@ -2521,6 +2524,7 @@ export function App() {
               <p className="text-sm text-[var(--muted)] mt-1">
                 {[media.platformLabel, media.author].filter(Boolean).join(' • ')}
               </p>
+              {media.musica && <p className="text-xs text-[var(--muted)] mt-0.5 truncate">🎵 {media.musica}</p>}
 
               {media.note && (
                 <div className="mt-3 p-3 rounded-xl bg-white/5 border border-white/10 text-xs text-[var(--muted)] leading-relaxed flex items-start gap-2">
@@ -2643,7 +2647,7 @@ export function App() {
               {/* FOTO: baixar só a foto ou construir vídeo com a música */}
               {ehFoto && fotoAtual && (
                 <div className="flex flex-col gap-2.5">
-                  <details className="order-3 rounded-2xl border border-[var(--line)] bg-white/5 px-4 py-3">
+                  {!media.somenteCapa && (<details className="order-3 rounded-2xl border border-[var(--line)] bg-white/5 px-4 py-3">
                     <summary className="text-sm font-semibold cursor-pointer text-[var(--muted)]">Mais opções</summary>
                     <div className="grid gap-2.5 pt-3">
                   {musicaPublicacao ? (
@@ -2754,7 +2758,8 @@ export function App() {
                   )}
 
                     </div>
-                  </details>
+                  </details>)}
+
 
                   <a
                     href={fotoAtual}
@@ -2767,7 +2772,7 @@ export function App() {
                       <div>
                         <div className="leading-tight">{media.somenteCapa ? 'Baixar capa JPG' : 'Baixar só a foto'}</div>
                         <div className="text-xs text-[var(--muted)] font-normal">
-                          {fotosPublicacao.length > 1 ? `Foto ${Math.min(fotoIndice, fotosPublicacao.length - 1) + 1} de ${fotosPublicacao.length} • JPG` : 'Imagem original • JPG'}
+                          {media.somenteCapa ? 'Capa do reel • JPG' : fotosPublicacao.length > 1 ? `Foto ${Math.min(fotoIndice, fotosPublicacao.length - 1) + 1} de ${fotosPublicacao.length} • JPG` : 'Imagem original • JPG'}
                         </div>
                       </div>
                     </div>
