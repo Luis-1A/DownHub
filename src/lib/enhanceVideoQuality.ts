@@ -1983,6 +1983,12 @@ export async function enhanceVideoQuality(
     if (fatalError !== null) {
       throw fatalError;
     }
+    // Duração real: decoder que entrega menos quadros gera vídeo
+    // truncado (19s -> 12s). Sem ~todos os quadros, rejeita e quem
+    // chama cai pro próximo caminho/original completo.
+    if (processedFrames < totalFrames * 0.98) {
+      throw new Error(`melhoria truncada: ${processedFrames}/${totalFrames} quadros`);
+    }
 
     emitProgress({
       stage: 'finalizing',

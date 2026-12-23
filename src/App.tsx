@@ -1581,23 +1581,28 @@ export function App() {
       const pisoKbps = Math.max(
         (media.videoBitrateKbps || 0) * 2,
         alturaSaida >= 1080 ? 4000 : alturaSaida >= 720 ? 2500 : 1500);
+      // Valor real medido do arquivo: sonda o blob de saída
+      // (duração + dimensões) e compara com a fonte. Truncado
+      // (ex.: 19s -> 12s) ou bitrate abaixo do piso = rejeitado,
+      // nunca entregue como melhorado. Bitrate = tamanho real /
+      // duração real sondada, nunca duração declarada.
+      const sondarBlob = (blob: Blob) => new Promise<{dur:number;w:number;h:number}>((resolve) => {
+        const v = document.createElement('video');
+        const u = URL.createObjectURL(blob);
+        let feito = false;
+        const fim = (r:{dur:number;w:number;h:number}) => { if (!feito) { feito = true; URL.revokeObjectURL(u); resolve(r); } };
+        setTimeout(() => fim({dur:0,w:0,h:0}), 5000);
+        v.onloadedmetadata = () => fim({dur:v.duration||0, w:v.videoWidth||0, h:v.videoHeight||0});
+        v.onerror = () => fim({dur:0,w:0,h:0});
+        v.src = u;
+      });
+      const sondaFonte = await sondarBlob(original);
+      const durFonteReal = sondaFonte.dur > 0 && isFinite(sondaFonte.dur) ? sondaFonte.dur : (media.duration || 0);
       const validarBitrate = async (blob: Blob): Promise<boolean> => {
-        let dur = media.duration || 0;
-        if (!dur || !isFinite(dur)) {
-          dur = await new Promise<number>((resolve) => {
-            const v = document.createElement('video');
-            const u = URL.createObjectURL(blob);
-            let feito = false;
-            const fim = (d: number) => { if (!feito) { feito = true; URL.revokeObjectURL(u); resolve(d); } };
-            // Timeout: metadado que nunca chega não pode travar em 99/100%.
-            setTimeout(() => fim(0), 5000);
-            v.onloadedmetadata = () => fim(v.duration || 0);
-            v.onerror = () => fim(0);
-            v.src = u;
-          });
-        }
-        if (!dur || !isFinite(dur) || dur <= 0) return false;
-        const kbpsReal = (blob.size * 8) / dur / 1000;
+        const sonda = await sondarBlob(blob);
+        if (!sonda.dur || !isFinite(sonda.dur) || sonda.dur <= 0) return false;
+        if (durFonteReal > 0 && Math.abs(sonda.dur - durFonteReal) > Math.max(1, durFonteReal * 0.05)) return false;
+        const kbpsReal = (blob.size * 8) / sonda.dur / 1000;
         return kbpsReal >= pisoKbps;
       };
 
@@ -1663,10 +1668,16 @@ export function App() {
             const { remuxarComAudioMelhor } = await import('./lib/remuxAudio');
             const urlTmp = URL.createObjectURL(blobFinal);
             try {
-              blobFinal = await Promise.race([
+              const remontado = await Promise.race([
                 remuxarComAudioMelhor(urlTmp, audioFonte),
                 new Promise<never>((_, reject) => setTimeout(() => reject(new Error('remux timeout')), 20000)),
               ]);
+              // Remontado só entra se duração real continuar completa.
+              const sondaRemux = await sondarBlob(remontado);
+              if (sondaRemux.dur > 0 && durFonteReal > 0
+                  && Math.abs(sondaRemux.dur - durFonteReal) <= Math.max(1, durFonteReal * 0.05)) {
+                blobFinal = remontado;
+              }
             }
             finally { URL.revokeObjectURL(urlTmp); }
           }
@@ -1816,11 +1827,7 @@ export function App() {
       ? 'Vídeo Mudo (Sem Áudio)'
       : `Áudio Original (${selectedVolume}% de volume${selectedVolume !== '100' ? ' + Limiter Anti-Clipping' : ''})`;
 
-    const sizeEstimate = media.filesizeText
-      ? (selectedQuality === 'auto' || selectedQuality === 'max'
-          ? media.filesizeText
-          : `~${(parseInt(media.filesizeText, 10) * (height / maxAvailableHeight)).toFixed(1)} MB (Otimizado)`)
-      : (height >= 1080 ? '~25 - 60 MB' : (height >= 720 ? '~15 - 35 MB' : height ? '~6 - 15 MB' : 'tamanho do arquivo original'));
+    const sizeEstimate = media.filesizeText || 'tamanho medido no download';
 
     const modeLabel = (selectedQuality === 'auto' || selectedQuality === 'max') && selectedVolume === '100'
       ? 'Preservação Direta (Zero perda / Sem recodificação)'

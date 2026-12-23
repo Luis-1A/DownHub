@@ -2642,18 +2642,11 @@ export async function enrichMedia(media: ExtractedMedia): Promise<ExtractedMedia
   }
   // Sem altura medida, nada de inventar 1080p (defeito capa-como-MP4).
 
-  const candidateList = [
-    { res: '360p', h: 360 },
-    { res: '480p', h: 480 },
-    { res: '720p', h: 720 },
-    { res: '1080p', h: 1080 },
-    { res: '1440p', h: 1440 },
-    { res: '2160p', h: 2160 }
-  ];
-
-  const available = candidateList
-    .filter((c) => c.h <= baseHeight)
-    .map((c) => c.res);
+  // Valor real: só resoluções que existem nas qualities medidas.
+  // Nada de lista inventada (360p..1440p) a partir da altura máxima.
+  const available = [...new Set((media.qualities || [])
+    .map((q) => String(q.quality).match(/(\d{3,4})p/)?.[0])
+    .filter((r): r is string => Boolean(r)))];
 
   if (!media.availableResolutions?.length) {
     media.availableResolutions = available;

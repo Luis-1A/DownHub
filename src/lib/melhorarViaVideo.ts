@@ -244,7 +244,7 @@ async function validarSaida(blob: Blob, largura: number, altura: number, duracao
       throw new Error('saída da melhoria com dimensões erradas');
     }
     if (isFinite(sonda.duration) && sonda.duration > 0
-      && Math.abs(sonda.duration - duracaoFonte) > Math.max(2, duracaoFonte * 0.08)) {
+      && Math.abs(sonda.duration - duracaoFonte) > Math.max(1, duracaoFonte * 0.05)) {
       throw new Error('saída da melhoria com duração errada');
     }
   } finally {
