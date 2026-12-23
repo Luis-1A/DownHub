@@ -2215,7 +2215,8 @@ export async function tryYouTube(url: string, mode: 'auto' | 'audio' = 'auto'): 
 
   // 1. Primary: Run modern yt-dlp engine
   try {
-    const ytdl = await tryYtDlp(url);
+    let ytdl = await tryYtDlp(url);
+    if (!ytdl) ytdl = await tryYtDlp(url); // antibot intermitente: 1 retry
     if (ytdl) {
       return {
         ...ytdl,
@@ -2396,7 +2397,7 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
         if (seenUrls.has(f.url)) continue; // Instagram repete o mesmo MP4
         seenUrls.add(f.url);
         const height = f.height || (f.resolution ? parseInt(f.resolution.split('x')[1], 10) : 0);
-        if (height && height < 240) continue; // Skip ultra-low quality artifacts
+        if (height && height < 144) continue; // Skip ultra-low quality artifacts
 
         const resLabel = height ? `${height}p` : f.format_note || 'HD';
         const sizeMb = f.filesize
@@ -2679,7 +2680,8 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
     if (proprio) return proprio;
     const cobalt = await tryCobalt(url);
     if (cobalt) return cobalt;
-    const ytdl = await tryYtDlp(url);
+    let ytdl = await tryYtDlp(url);
+    if (!ytdl) ytdl = await tryYtDlp(url); // antibot intermitente: 1 retry
     if (ytdl) return ytdl;
   }
 
@@ -2714,7 +2716,8 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
   if (platform.key === 'twitter') {
     const fx = await tryTwitterFX(url);
     if (fx) return fx;
-    const ytdl = await tryYtDlp(url);
+    let ytdl = await tryYtDlp(url);
+    if (!ytdl) ytdl = await tryYtDlp(url); // antibot intermitente: 1 retry
     if (ytdl) return ytdl;
   }
 
@@ -2728,7 +2731,8 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
   if (platform.key === 'reddit') {
     const red = await tryReddit(url);
     if (red) return red;
-    const ytdl = await tryYtDlp(url);
+    let ytdl = await tryYtDlp(url);
+    if (!ytdl) ytdl = await tryYtDlp(url); // antibot intermitente: 1 retry
     if (ytdl) return ytdl;
   }
 
@@ -2736,7 +2740,8 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
   if (platform.key === 'vimeo') {
     const vim = await tryVimeo(url);
     if (vim) return vim;
-    const ytdl = await tryYtDlp(url);
+    let ytdl = await tryYtDlp(url);
+    if (!ytdl) ytdl = await tryYtDlp(url); // antibot intermitente: 1 retry
     if (ytdl) return ytdl;
   }
 
@@ -2744,7 +2749,8 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
   if (['xvideos', 'redtube', 'spankbang', 'youporn'].includes(platform.key)) {
     const htmlScrape = await tryDirectHtmlScrape(url);
     if (htmlScrape) return htmlScrape;
-    const ytdl = await tryYtDlp(url);
+    let ytdl = await tryYtDlp(url);
+    if (!ytdl) ytdl = await tryYtDlp(url); // antibot intermitente: 1 retry
     if (ytdl) return ytdl;
   }
 
