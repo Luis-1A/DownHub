@@ -1135,7 +1135,7 @@ export async function enhanceVideoQuality(
           // Em áreas planas (gradiente pequeno), suaviza degraus de quantização HEVC (deblock).
           // Em bordas nítidas (gradiente alto), mantém sigmaR bem apertado para preservar nitidez.
           float flatFactor = smoothstep(0.09, 0.012, localGrad);
-          float sigmaR = mix(0.025, 0.075, uDenoise) * (1.0 + uDeblock * 1.15 * flatFactor);
+          float sigmaR = mix(0.025, 0.085, uDenoise) * (1.0 + uDeblock * 1.3 * flatFactor);
           float invTwoSigmaR2 = 1.0 / max(1e-5, 2.0 * sigmaR * sigmaR);
           float invTwoSigmaS2 = 1.0 / (2.0 * 1.35 * 1.35);
 
@@ -1162,8 +1162,10 @@ export async function enhanceVideoQuality(
           }
 
           vec3 denoised = accum / max(wSum, 1e-5);
-          // Mistura conservadora para nunca deixar imagem "plástica"
-          float mixAmt = clamp(uDenoise * 0.65 + uDeblock * 0.35 * flatFactor, 0.0, 0.92);
+          // Mistura forte só em área plana (bloco some); em detalhe,
+          // teto baixo pra nunca plastificar pele/texto.
+          float mixAmt = clamp(uDenoise * 0.55 + uDeblock * 0.55 * flatFactor, 0.0, 0.85)
+            * mix(0.45, 1.0, flatFactor);
           fragColor = vec4(mix(center, denoised, mixAmt), 1.0);
         }
       `;
@@ -1283,7 +1285,10 @@ export async function enhanceVideoQuality(
 
           // Convolução em cruz + clamp anti-halo
           vec3 sharpened = (c + (n + s + e + w) * weight) / (1.0 + 4.0 * weight);
-          sharpened = clamp(sharpened, minRGB * 0.985, maxRGB * 1.015 + 0.002);
+          // Coring: detalhe miúdo é ruído de compressão, não ganha força.
+          vec3 ganho = sharpened - c;
+          ganho = sign(ganho) * max(abs(ganho) - 0.008, 0.0);
+          sharpened = clamp(c + ganho, minRGB * 0.995, maxRGB * 1.005 + 0.001);
 
           // Protege áreas muito escuras/planas de amplificar ruído residual
           float contrastSpan = luma(maxRGB - minRGB);
@@ -1293,8 +1298,14 @@ export async function enhanceVideoQuality(
           // Clarity: contraste local largo só na luma (centro vs média
           // 3x3), teto baixo via tanh — borda média aparece sem halo.
           if (uClarity > 0.001) {
-            float mediaLocal = (luma(n) + luma(s) + luma(e) + luma(w)) * 0.25;
-            col += uClarity * 0.10 * tanh((luma(c) - mediaLocal) * 6.0) * detailMask;
+            // Multi-escala: média larga (raio 2) dá presença à borda
+            // média; tanh põe teto, sem halo largo.
+            vec3 n2 = texture(uTex, vUv + vec2(0.0, -2.0 * uDstTexelSize.y)).rgb;
+            vec3 s2 = texture(uTex, vUv + vec2(0.0,  2.0 * uDstTexelSize.y)).rgb;
+            vec3 e2 = texture(uTex, vUv + vec2( 2.0 * uDstTexelSize.x, 0.0)).rgb;
+            vec3 w2 = texture(uTex, vUv + vec2(-2.0 * uDstTexelSize.x, 0.0)).rgb;
+            float mediaLarga = (luma(n2) + luma(s2) + luma(e2) + luma(w2)) * 0.25;
+            col += uClarity * 0.16 * tanh((luma(c) - mediaLarga) * 5.0) * detailMask;
           }
 
           // Micro-contraste sutil (S-curve suave + leve restauração de saturação perdida no 1Mbps)
@@ -1307,7 +1318,10 @@ export async function enhanceVideoQuality(
             float mxC = max(col.r, max(col.g, col.b));
             float mnC = min(col.r, min(col.g, col.b));
             float sat = mxC - mnC;
-            float vibBoost = uMicroContrast * 0.45 * (1.0 - sat);
+            // Vibrância protegida: cor já forte não recebe quase nada
+            // (era o laranja estourado da versão que ficou pior).
+            float apagada = 1.0 - clamp(sat * 2.4, 0.0, 1.0);
+            float vibBoost = uMicroContrast * 0.9 * apagada * apagada;
             col = mix(vec3(luma(col)), col, 1.0 + vibBoost);
           }
 
@@ -1316,7 +1330,10 @@ export async function enhanceVideoQuality(
           // o degrau; onde há detalhe, quase nada entra.
           float plana = 1.0 - detailMask;
           vec3 mediaViz = (n + s + e + w) * 0.25;
-          col = mix(col, mediaViz, plana * 0.10);
+          col = mix(col, mediaViz, plana * 0.18);
+          // Lift de sombra leve: preto blocado abre sem lavar a imagem.
+          float yFinal = luma(col);
+          col += 0.012 * (1.0 - yFinal) * (1.0 - yFinal);
           float grao = (ign(gl_FragCoord.xy) + ign(gl_FragCoord.xy + 31.0) - 1.0)
             / 255.0 * mix(0.5, 1.2, plana);
           col = clamp(col + grao, 0.0, 1.0);
@@ -1619,25 +1636,22 @@ export async function enhanceVideoQuality(
   const isLowBitrate = effectiveBpp < 0.055;
   const isMediumBitrate = effectiveBpp >= 0.055 && effectiveBpp < 0.12;
 
-  const autoUpscale = isLowBitrate
-    ? 1.0
-    : isMediumBitrate && Math.max(videoTrack.width, videoTrack.height) <= 1280
-      ? 1.25
-      : 1.0;
+  const maiorLado = Math.max(videoTrack.width, videoTrack.height);
+  const autoUpscale = maiorLado <= 1024 ? 1.25 : maiorLado <= 1280 ? 1.5 : 1.0;
 
   const desiredScale = options.upscaleFactor ?? autoUpscale;
   const maxDim = Math.max(videoTrack.width, videoTrack.height, options.maxOutputDimension ?? 2560);
 
   const denoiseStrength =
-    options.denoiseStrength ?? (isLowBitrate ? 0.18 : isMediumBitrate ? 0.18 : 0.08);
+    options.denoiseStrength ?? (isLowBitrate ? 0.34 : isMediumBitrate ? 0.3 : 0.16);
   const deblockStrength =
-    options.deblockStrength ?? (isLowBitrate ? 0.25 : isMediumBitrate ? 0.2 : 0.06);
+    options.deblockStrength ?? (isLowBitrate ? 0.48 : isMediumBitrate ? 0.4 : 0.18);
   const sharpenStrength =
-    options.sharpenStrength ?? (isLowBitrate ? 0.22 : isMediumBitrate ? 0.32 : 0.24);
+    options.sharpenStrength ?? (isLowBitrate ? 0.44 : isMediumBitrate ? 0.48 : 0.38);
   const microContrast =
-    options.microContrast ?? (isLowBitrate ? 0.03 : isMediumBitrate ? 0.03 : 0.02);
+    options.microContrast ?? (isLowBitrate ? 0.11 : isMediumBitrate ? 0.1 : 0.06);
   const clarityStrength = Math.min(0.25, Math.max(0,
-    options.clarityStrength ?? (isLowBitrate ? 0.03 : isMediumBitrate ? 0.03 : 0.04)));
+    options.clarityStrength ?? (isLowBitrate ? 0.11 : isMediumBitrate ? 0.1 : 0.06)));
 
   // ============================================================================
   // 5. Probe do VideoEncoder (escolhe maior resolução Lanczos + perfil H.264 suportado)

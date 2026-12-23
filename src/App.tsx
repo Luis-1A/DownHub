@@ -1592,7 +1592,12 @@ export function App() {
       // Ninguém quer 2 minutos baixando: vídeo longo sai na altura da
       // fonte (720p limpo > 1080p lento), curto pode ampliar.
       const durVideo = media.duration || 0;
-      const tetoEscala = durVideo > 45 ? 1 : durVideo > 25 ? 1.25 : 1.5;
+      // Fonte baixa sobe mesmo em vídeo longo (576p->720p é barato e
+      // é onde o bonito aparece); fonte já grande em vídeo longo fica.
+      const maiorLadoFonte = Math.max(media.width || 0, media.height || 0);
+      const tetoEscala = durVideo > 45
+        ? (maiorLadoFonte <= 1024 ? 1.25 : 1)
+        : durVideo > 25 ? 1.25 : 1.5;
       const plano = { ...planoBase, escala: Math.min(planoBase.escala, tetoEscala) };
       const opcoes = {
         denoiseStrength: plano.denoise, deblockStrength: plano.deblock,

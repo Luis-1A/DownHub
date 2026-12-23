@@ -74,7 +74,7 @@ void main(){
   vec3 somaSuave = vec3(0.0); float pesoSuave = 0.0;
   vec3 somaBlur = vec3(0.0); float pesoBlur = 0.0;
   vec3 minimo = center; vec3 maximo = center;
-  float sigma = mix(0.015, 0.055, uDenoise);
+  float sigma = mix(0.015, 0.075, uDenoise);
   for(int dy=-1; dy<=1; dy++){
     for(int dx=-1; dx<=1; dx++){
       vec2 off = vec2(float(dx), float(dy)) * uTexel * 1.6;
@@ -96,13 +96,13 @@ void main(){
   // borda forte recebe pouca (não apagar detalhe real).
   float faixa = luma(maximo - minimo);
   float plana = 1.0 - smoothstep(0.02, 0.16, faixa);
-  vec3 base = mix(center, suave, clamp(uDenoise,0.0,1.0) * mix(0.35, 0.9, plana));
+  vec3 base = mix(center, suave, clamp(uDenoise,0.0,1.0) * mix(0.3, 1.0, plana));
   // Deblock na grade de 8px do codec: suaviza mais só na fronteira do
   // bloco e só em área plana (borda real que cruza a grade fica).
   vec2 celula = mod(uv * uSrcSize, 8.0);
   float distGrade = min(min(celula.x, 8.0 - celula.x), min(celula.y, 8.0 - celula.y));
   float fronteira = 1.0 - smoothstep(0.0, 1.2, distGrade);
-  base = mix(base, suave, clamp(uDeblock,0.0,1.0) * 0.35 * fronteira * plana);
+  base = mix(base, suave, clamp(uDeblock,0.0,1.0) * 0.55 * fronteira * plana);
   // Denoise temporal conservador: mistura o quadro anterior só onde
   // quase não houve movimento; movimento de verdade zera a mistura
   // (sem fantasma). Mata a cintilação de bloco entre quadros.
@@ -122,9 +122,9 @@ void main(){
   vec3 nitido = base + k * detalheCoring;
   // Clarity: contraste local largo só na luma, com teto baixo via tanh
   // (ajuda a melhora a aparecer sem virar halo largo nem franja de cor).
-  float clarityDelta = uClarity * 0.10 * tanh((luma(base) - luma(blur)) * 6.0);
+  float clarityDelta = uClarity * 0.16 * tanh((luma(base) - luma(blur)) * 5.0);
   nitido += clarityDelta;
-  vec3 margem = (maximo - minimo) * 0.18 + 0.006;
+  vec3 margem = (maximo - minimo) * 0.10 + 0.003;
   nitido = clamp(nitido, minimo - margem, maximo + margem);
   // Só realça onde há detalhe; área plana fica limpa, sem ruído novo.
   float detalhe = smoothstep(0.006, 0.05, faixa);
@@ -135,12 +135,14 @@ void main(){
   // Vibrância: cor apagada ganha mais que cor já forte.
   float l = luma(col);
   float satAtual = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));
-  float vib = 1.0 + uMicro * 0.7 * (1.0 - clamp(satAtual*2.2, 0.0, 1.0));
+  float apagada = 1.0 - clamp(satAtual*2.4, 0.0, 1.0);
+  float vib = 1.0 + uMicro * 0.9 * apagada * apagada;
   col = l + (col - l) * vib;
   // Deband + grão fino: em área plana, mistura um pouco do borrado
   // (some a faixa de cor) e soma grão triangular bem fino, que
   // mascara o degrau sem virar chuvisco. Borda não recebe nada.
-  col = mix(col, blur, plana * 0.10);
+  col = mix(col, blur, plana * 0.18);
+  col += 0.012 * (1.0 - l) * (1.0 - l);
   float r1 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898,78.233))) * 43758.5453);
   float r2 = fract(sin(dot(gl_FragCoord.xy + 17.0, vec2(26.651,41.313))) * 28001.8384);
   float grao = (r1 + r2 - 1.0) / 255.0 * mix(0.5, 1.2, plana);
