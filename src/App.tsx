@@ -121,7 +121,7 @@ function isYouTubeUrl(raw: string): boolean {
 }
 
 const YOUTUBE_AVISO_URSO =
-  'Oi, sou eu, o urso do DownHub! 🐻 O YouTube não tá funcionando no momento — ele tá bloqueando os downloads por aqui. Cola um link do TikTok ou do Instagram que eu baixo pra você! 💚';
+  'Oi, sou eu, o urso do DownHub! 🐻 O YouTube tá indisponível no momento — o antibot dele barra nossos downloads de forma intermitente. Se tentar, pode cair só no player e na capa. TikTok e Instagram eu baixo pra você! 💚';
 
 interface MediaQuality {
   quality: string;
@@ -761,12 +761,10 @@ export function App() {
       return;
     }
     // O urso avisa na hora: YouTube fora do ar, sem nem tentar baixar.
-    if (YOUTUBE_DESATIVADO && isYouTubeUrl(clean)) {
+    if (isYouTubeUrl(clean)) {
       setMostrarAvisoYouTube(true);
       dispararHumor('triste', YOUTUBE_AVISO_URSO, 12000);
-      return;
-    }
-    setMostrarAvisoYouTube(false);
+    } else setMostrarAvisoYouTube(false);
     const rede = detectarRede(clean);
     if (rede) {
       falarContexto(`plataformaDetectada:${plataformaUrso(rede)}` as ContextoFala, 8000);
@@ -789,12 +787,10 @@ export function App() {
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
 
-        if (YOUTUBE_DESATIVADO && isYouTubeUrl(clean)) {
+        if (isYouTubeUrl(clean)) {
           setMostrarAvisoYouTube(true);
           dispararHumor('triste', YOUTUBE_AVISO_URSO, 12000);
-          return;
-        }
-        setMostrarAvisoYouTube(false);
+        } else setMostrarAvisoYouTube(false);
         const rede = detectarRede(clean);
         if (rede) {
           falarContexto(`plataformaDetectada:${plataformaUrso(rede)}` as ContextoFala, 8000);
@@ -2038,9 +2034,9 @@ export function App() {
                         setMenuAberto(false);
                       }}
                       className="text-xs font-semibold px-3 py-1.5 rounded-full bg-white/5 border border-[var(--line)] text-[var(--muted)] cursor-pointer"
-                      title="O YouTube não está funcionando no momento — toque para ver o aviso do urso"
+                      title="YouTube indisponível no momento — toque para ver o aviso do urso"
                     >
-                      YouTube — pausado 🐻
+                      YouTube — indisponível 🐻
                     </button>
                   </div>
                 </div>
@@ -2231,10 +2227,10 @@ export function App() {
                 Oi, sou eu, o urso do DownHub! 🐻
               </p>
               <p className="text-sm text-[var(--muted)] leading-relaxed mt-1">
-                O <b className="text-[var(--ink)]">YouTube (e o YouTube Music) não tá funcionando no momento</b> —
-                o YouTube tá bloqueando os downloads por aqui. Não é culpa do seu link!
-                Cola um link do <b className="text-[var(--ink)]">TikTok</b> ou do <b className="text-[var(--ink)]">Instagram</b> que
-                eu baixo pra você. 💚
+                O <b className="text-[var(--ink)]">YouTube tá indisponível no momento</b> —
+                o antibot dele barra nossos downloads de forma intermitente, sem culpa do seu link.
+                Se tentar mesmo assim, pode cair só no <b className="text-[var(--ink)]">player e na capa</b>.
+                <b className="text-[var(--ink)]"> TikTok</b> e <b className="text-[var(--ink)]">Instagram</b> eu baixo pra você. 💚
               </p>
               <div className="flex gap-2 mt-3 flex-wrap">
                 <button
@@ -2245,7 +2241,7 @@ export function App() {
                   }}
                   className="text-xs font-bold px-3 py-2 rounded-xl bg-[var(--lilac)] text-[#14301f] cursor-pointer"
                 >
-                  Entendi, vou colar outro link
+                  Entendi 🐻
                 </button>
                 <button
                   type="button"
