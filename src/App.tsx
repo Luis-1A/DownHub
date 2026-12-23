@@ -184,6 +184,7 @@ interface ExtractedMedia {
   availableResolutions?: string[];
   somenteCapa?: boolean;
   musica?: string;
+  musicaTrechoPublico?: boolean;
 }
 
 interface HistoryItem {
@@ -1179,6 +1180,24 @@ export function App() {
   const rotuloSomVideoFoto = !somVideoFoto ? 'sem som'
     : somVideoFoto === audioEnviado?.url ? `seu áudio (${audioEnviado.nome})`
     : 'música da publicação';
+  // Sistema pra todos: tier pelo aparelho (memoria/nucleos/WebCodecs),
+  // nao por um modelo especifico. Fraco monta menor e com menos fps;
+  // sem WebCodecs/AAC cai pro MediaRecorder; foto sempre baixavel.
+  const tierAparelho = (() => {
+    const nav = typeof navigator !== 'undefined' ? navigator as any : {};
+    const mem = Number(nav.deviceMemory || 0);
+    const nucleos = Number(nav.hardwareConcurrency || 0);
+    const temWebCodecs = typeof window !== 'undefined' && Boolean((window as any).VideoEncoder);
+    if (!temWebCodecs || (mem && mem <= 2) || (nucleos && nucleos <= 4)) return 'fraco' as const;
+    if ((mem && mem <= 4) || (nucleos && nucleos <= 6)) return 'medio' as const;
+    return 'forte' as const;
+  })();
+  const estimativaVideoFoto = (() => {
+    const dur = Math.max(1, Math.min(60, duracaoVideoFoto));
+    if (tierAparelho === 'fraco' && !(window as any).VideoEncoder) return `monta no aparelho em tempo real (~${dur}s)`;
+    const fator = tierAparelho === 'fraco' ? 0.8 : tierAparelho === 'medio' ? 0.45 : 0.25;
+    return `monta no aparelho • leva ~${Math.max(2, Math.round(dur * fator))}s`;
+  })();
 
   // Último recurso: canvas + MediaRecorder em tempo real (Safari é
   // inconsistente e pode sair WebM). Caminho principal é WebCodecs abaixo.
@@ -1293,7 +1312,7 @@ export function App() {
     }
   };
 
-  // Caminho principal: WebCodecs + mp4-muxer,
+  // Caminho principal: WebCodecs + Mediabunny (sucessora do mp4-muxer),
   // MP4 H.264+AAC nativo e rápido (não é tempo real). mp4-muxer entra por
   // import dinâmico só no clique (~156 KB), não incha a home. Formato
   // 9:16 com fundo desfocado da própria foto, dimensões pares, teto 60s,
@@ -1344,12 +1363,14 @@ export function App() {
         return canvas;
       };
 
-      let largura = 720;
-      let altura = 1280;
+      const fpsTier = tierAparelho === 'fraco' ? 15 : tierAparelho === 'medio' ? 24 : 30;
+      const tamanhos = tierAparelho === 'fraco' ? [[540, 960], [360, 640]] as const : [[720, 1280], [540, 960]] as const;
+      let largura = tamanhos[0][0];
+      let altura = tamanhos[0][1];
       let configVideo: any = null;
-      for (const [w, h] of [[720, 1280], [540, 960]] as const) {
+      for (const [w, h] of tamanhos) {
         for (const codec of ['avc1.640028', 'avc1.4D4028', 'avc1.42001f']) {
-          const cfg = { codec, width: w, height: h, bitrate: 4_000_000, framerate: 30 };
+          const cfg = { codec, width: w, height: h, bitrate: w >= 720 ? 4_000_000 : 2_000_000, framerate: fpsTier };
           try {
             const suporte = await W.VideoEncoder.isConfigSupported(cfg);
             if (suporte?.supported) { largura = w; altura = h; configVideo = cfg; break; }
@@ -1366,31 +1387,36 @@ export function App() {
         }).catch(() => null);
         if (!suporteAudio?.supported) audioBuf = null;
       }
+      // Som escolhido mas nao decodificou/AAC indisponivel: nunca
+      // entregar mudo fingindo que tem musica. MediaRecorder tenta;
+      // se ele tambem nao conseguir, avisa na tela.
+      if (somVideoFoto && !audioBuf) throw new Error('audio-sem-suporte');
 
-      const { Muxer, ArrayBufferTarget } = await import('mp4-muxer');
-      const muxer = new Muxer({
-        target: new ArrayBufferTarget(),
-        video: { codec: 'avc', width: largura, height: altura },
-        ...(audioBuf ? { audio: { codec: 'aac', sampleRate: audioBuf.sampleRate, numberOfChannels: Math.min(2, audioBuf.numberOfChannels) } } : {}),
-        fastStart: 'in-memory'
+      const { Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource } = await import('mediabunny');
+      const output = new Output({
+        format: new Mp4OutputFormat({ fastStart: 'in-memory' }),
+        target: new BufferTarget(),
       });
-
-      let erroEncode: Error | null = null;
-      const videoEncoder = new W.VideoEncoder({
-        output: (chunk: any, meta: any) => muxer.addVideoChunk(chunk, meta),
-        error: (e: Error) => { erroEncode = e; }
-      });
-      videoEncoder.configure(configVideo);
-
-      const quadros = bitmaps.map((b) => desenharQuadro(largura, altura, b));
       const canvas = document.createElement('canvas');
       canvas.width = largura;
       canvas.height = altura;
       const ctxQuadro = canvas.getContext('2d')!;
-      const fps = 30;
+      const videoSource = new CanvasSource(canvas, {
+        codec: 'avc',
+        bitrate: largura >= 720 ? 4_000_000 : 2_000_000,
+        keyFrameInterval: 2,
+      });
+      output.addVideoTrack(videoSource, { frameRate: fpsTier });
+      let audioSource: any = null;
+      if (audioBuf) {
+        audioSource = new AudioBufferSource({ codec: 'aac', bitrate: 128_000 });
+        output.addAudioTrack(audioSource);
+      }
+      await output.start();
+      const quadros = bitmaps.map((b) => desenharQuadro(largura, altura, b));
+      const fps = fpsTier;
       const totalFrames = Math.round(duracaoSeg * fps);
       for (let i = 0; i < totalFrames; i++) {
-        if (erroEncode) throw erroEncode;
         const { idx, alpha } = quadroSequencia(i / fps, duracaoSeg, quadros.length);
         ctxQuadro.globalAlpha = 1;
         ctxQuadro.drawImage(quadros[idx], 0, 0);
@@ -1399,56 +1425,29 @@ export function App() {
           ctxQuadro.drawImage(quadros[idx + 1], 0, 0);
           ctxQuadro.globalAlpha = 1;
         }
-        const frame = new W.VideoFrame(canvas, { timestamp: Math.round((i / fps) * 1_000_000), duration: Math.round(1_000_000 / fps) });
-        videoEncoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
-        frame.close();
-        if (i % 15 === 0) {
-          setProgressoVideoFoto(Math.round((i / totalFrames) * (audioBuf ? 80 : 95)));
-          if (videoEncoder.encodeQueueSize > 10) await new Promise((r) => setTimeout(r, 10));
-        }
+        await videoSource.add(i / fps, 1 / fps);
+        if (i % 15 === 0) setProgressoVideoFoto(Math.round((i / totalFrames) * (audioBuf ? 80 : 95)));
       }
-      await videoEncoder.flush();
-      videoEncoder.close();
-
-      if (audioBuf) {
+      if (audioBuf && audioSource) {
+        // Audio cortado/loop/fade na duracao exata do video
         const canais = Math.min(2, audioBuf.numberOfChannels);
-        const audioEncoder = new W.AudioEncoder({
-          output: (chunk: any, meta: any) => muxer.addAudioChunk(chunk, meta),
-          error: (e: Error) => { erroEncode = e; }
-        });
-        audioEncoder.configure({ codec: 'mp4a.40.2', sampleRate: audioBuf.sampleRate, numberOfChannels: canais, bitrate: 128_000 });
-        const totalAmostras = Math.floor(duracaoSeg * audioBuf.sampleRate); // loop se o som for curto
-        const fadeAmostras = Math.min(audioBuf.sampleRate, totalAmostras); // fade-out de 1s
-        const bloco = 1024;
-        for (let inicio = 0; inicio < totalAmostras; inicio += bloco) {
-          if (erroEncode) throw erroEncode;
-          const qtd = Math.min(bloco, totalAmostras - inicio);
-          const dados = new Float32Array(qtd * canais);
-          for (let c = 0; c < canais; c++) {
-            const canal = audioBuf.getChannelData(c);
-            for (let i = 0; i < qtd; i++) {
-              const pos = inicio + i;
-              const ganho = pos > totalAmostras - fadeAmostras ? (totalAmostras - pos) / fadeAmostras : 1;
-              dados[c * qtd + i] = canal[pos % audioBuf.length] * ganho;
-            }
+        const totalAmostras = Math.floor(duracaoSeg * audioBuf.sampleRate);
+        const fadeAmostras = Math.min(audioBuf.sampleRate, totalAmostras);
+        const actx = new (window.AudioContext || (window as any).webkitAudioContext)();
+        const cortado = actx.createBuffer(canais, totalAmostras, audioBuf.sampleRate);
+        for (let c = 0; c < canais; c++) {
+          const origem = audioBuf.getChannelData(c);
+          const destino = cortado.getChannelData(c);
+          for (let i = 0; i < totalAmostras; i++) {
+            const ganho = i > totalAmostras - fadeAmostras ? (totalAmostras - i) / fadeAmostras : 1;
+            destino[i] = origem[i % audioBuf.length] * ganho;
           }
-          const audioData = new W.AudioData({
-            format: 'f32-planar',
-            sampleRate: audioBuf.sampleRate,
-            numberOfFrames: qtd,
-            numberOfChannels: canais,
-            timestamp: Math.round((inicio / audioBuf.sampleRate) * 1_000_000),
-            data: dados
-          });
-          audioEncoder.encode(audioData);
-          audioData.close();
         }
-        await audioEncoder.flush();
-        audioEncoder.close();
+        actx.close().catch(() => {});
+        await audioSource.add(cortado);
       }
-
-      muxer.finalize();
-      const blob = new Blob([(muxer.target as any).buffer], { type: 'video/mp4' });
+      await output.finalize();
+      const blob = new Blob([(output.target as any).buffer], { type: 'video/mp4' });
       setVideoFotoExt('mp4');
       baixarVideoFotoPronto(blob, 'mp4');
       setProgressoVideoFoto(100);
@@ -2656,7 +2655,7 @@ export function App() {
                   {musicaPublicacao ? (
                     <div className="grid gap-1.5">
                       <span className="text-xs font-bold text-[var(--peach)] flex items-center gap-1.5">
-                        <Music className="w-3.5 h-3.5" /> Música da publicação{media.audioBitrateKbps ? ` • ${media.audioBitrateKbps} kbps` : ''}
+                        <Music className="w-3.5 h-3.5" /> {media.musicaTrechoPublico ? 'Música achada pelo nome — trecho pode não ser o exato do post' : 'Música da publicação'}{media.audioBitrateKbps && !media.musicaTrechoPublico ? ` • ${media.audioBitrateKbps} kbps` : ''}
                       </span>
                       <audio src={musicaPublicacao} controls loop className="w-full h-9" />
                       {/* A música baixa separada também (Photo Mode é
@@ -2845,7 +2844,7 @@ export function App() {
                       <div className="text-left">
                         <div className="leading-tight">{construindoVideo ? `Montando vídeo das fotos… ${progressoVideoFoto}%` : rotuloVideoFoto}</div>
                         <div className="text-xs opacity-75 font-medium">
-                          {duracaoVideoFoto}s{fotosPublicacao.length > 1 ? ` • ${fotosPublicacao.length} fotos em sequência` : ''}{musicaPublicacao ? ' com a música da publicação' : ' • sem som'}
+                          {duracaoVideoFoto}s{fotosPublicacao.length > 1 ? ` • ${fotosPublicacao.length} fotos em sequência` : ''}{musicaPublicacao ? (media.musicaTrechoPublico ? ' com a música achada pelo nome (trecho pode não ser o exato)' : ' com a música da publicação') : ' • sem som'} • {estimativaVideoFoto}
                         </div>
                       </div>
                     </div>

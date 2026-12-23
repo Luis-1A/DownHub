@@ -634,6 +634,10 @@ export interface ExtractedMedia {
   // sem botão de vídeo/melhorado nem criar-vídeo-da-foto.
   somenteCapa?: boolean;
   musica?: string;
+  // Audio achado pelo nome/artista numa fonte publica (trecho de
+  // previa): pode nao ser o trecho exato do post. UI avisa.
+  musicaTrechoPublico?: boolean;
+  musicaAudioId?: string;
   rotasIg?: string[];
 }
 
@@ -1551,12 +1555,17 @@ function campoTextoIg(html: string, re: RegExp): string {
   try { return limparTextoInstagram(JSON.parse(`"${m[1]}"`)); }
   catch { return limparTextoInstagram(desescaparIg(m[1])); }
 }
-type MetaIg = { titulo?: string; autor?: string; capa?: string; musica?: string; mediaPk?: string };
+type MetaIg = { titulo?: string; autor?: string; capa?: string; musica?: string; musicaAudioId?: string; mediaPk?: string };
 function metaDaPaginaIg(html: string): MetaIg {
   const tituloOg = metaInstagram(html, 'og:title');
   const autorOg = tituloOg.match(/^(.+?) on Instagram:/)?.[1]?.trim();
-  const musicaTitulo = campoTextoIg(html, /"music_asset_info":\{[^}]*"title":"((?:[^"\\]|\\.)*)"/);
-  const musicaArtista = campoTextoIg(html, /"music_asset_info":\{[^}]*"display_artist":"((?:[^"\\]|\\.)*)"/);
+  const musicaTitulo = campoTextoIg(html, /"music_asset_info":\{[^}]*"title":"((?:[^"\\]|\\.)*)"/)
+    || campoTextoIg(html, /"clips_music_attribution_info":\{[^}]*"song_name":"((?:[^"\\]|\\.)*)"/)
+    || campoTextoIg(html, /"music_info":\{[^}]*"title":"((?:[^"\\]|\\.)*)"/);
+  const musicaArtista = campoTextoIg(html, /"music_asset_info":\{[^}]*"display_artist":"((?:[^"\\]|\\.)*)"/)
+    || campoTextoIg(html, /"clips_music_attribution_info":\{[^}]*"artist_name":"((?:[^"\\]|\\.)*)"/)
+    || campoTextoIg(html, /"music_info":\{[^}]*"display_artist":"((?:[^"\\]|\\.)*)"/);
+  const musicaAudioId = html.match(/"(?:audio_asset_id|audio_cluster_id|music_canonical_id)":"(\d{5,25})"/)?.[1];
   const username = campoTextoIg(html, /"owner":\{[^}]*"username":"((?:[^"\\]|\\.)*)"/)
     || campoTextoIg(html, /"user":\{[^}]*"username":"((?:[^"\\]|\\.)*)"/);
   return {
@@ -1564,6 +1573,7 @@ function metaDaPaginaIg(html: string): MetaIg {
     autor: username ? `@${username}` : (autorOg || undefined),
     capa: urlCdnInstagram(metaInstagram(html, 'og:image')) || undefined,
     musica: musicaTitulo ? (musicaArtista ? `${musicaTitulo} — ${musicaArtista}` : musicaTitulo) : undefined,
+    musicaAudioId,
     mediaPk: html.match(/"media_id":"(\d+)"/)?.[1] || html.match(/"pk":"(\d{10,})"/)?.[1],
   };
 }
@@ -1587,7 +1597,7 @@ async function montarVideoIg(url: string, shortcode: string, versoes: any[], met
       width: sonda?.width || c.w || undefined, height: sonda?.height || c.h || undefined,
       hasAudio: sonda ? sonda.temAudio : undefined,
       audioBitrateKbps: sonda?.audioBitrateKbps, audioMelhorBitrateKbps: sonda?.audioBitrateKbps,
-      videoBitrateKbps: sonda?.videoBitrateKbps, musica: meta.musica, sourceUrl: url,
+      videoBitrateKbps: sonda?.videoBitrateKbps, musica: meta.musica, musicaAudioId: meta.musicaAudioId, sourceUrl: url,
     };
   }
   logRotaIg(rota, shortcode, false, 'candidatos nao confirmaram video real');
@@ -1719,6 +1729,7 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
     sourceUrl: url,
     somenteCapa: ehReel || undefined,
     musica: metaIg.musica,
+    musicaAudioId: metaIg.musicaAudioId,
     rotasIg: statusRotasIg.get(shortcode),
     somenteCapaDefinitiva: ehReel || undefined,
     format: 'JPG',
@@ -2894,6 +2905,66 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
   return null;
 }
 
+
+// Foto com musica sem arquivo de audio (Instagram nao entrega sem
+// login): 1) pagina publica do audio pelo id, quando a pagina do post
+// expoe o id (trecho original); 2) previa publica buscada pelo
+// titulo/artista no catalogo iTunes (sem chave, sem conta), com
+// conferencia de titulo/artista e aviso de trecho nao garantido.
+// Falha aqui nunca bloqueia: a foto continua baixavel.
+const cacheMusicaPublica = new Map<string, { exp: number; url: string }>();
+function normalizarMusica(t: string): string {
+  return t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/\((feat|ft|with)[^)]*\)/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+async function buscarPreviaPublica(musica: string): Promise<string> {
+  const hit = cacheMusicaPublica.get(musica);
+  if (hit && hit.exp > Date.now()) return hit.url;
+  const [tituloBruto, artistaBruto] = musica.split(/\s+—\s+/);
+  const titulo = normalizarMusica(tituloBruto || '');
+  const artista = normalizarMusica(artistaBruto || '');
+  if (!titulo) return '';
+  for (const pais of ['BR', 'US']) {
+    try {
+      const q = encodeURIComponent(musica.replace(/\s+—\s+/, ' '));
+      const r = await fetch(`https://itunes.apple.com/search?term=${q}&media=music&entity=song&limit=10&country=${pais}`,
+        { signal: AbortSignal.timeout(6000), headers: { 'User-Agent': 'Mozilla/5.0' } });
+      if (!r.ok) continue;
+      const dados: any = await r.json().catch(() => null);
+      for (const item of dados?.results || []) {
+        const url = typeof item?.previewUrl === 'string' ? item.previewUrl.replace(/^http:/, 'https:') : '';
+        if (!url.startsWith('https://')) continue;
+        const tOk = normalizarMusica(String(item.trackName || '')).includes(titulo) || titulo.includes(normalizarMusica(String(item.trackName || '')));
+        const aOk = !artista || normalizarMusica(String(item.artistName || '')).includes(artista.split(' ')[0]);
+        if (tOk && aOk && await urlEntregaViva(url)) {
+          cacheMusicaPublica.set(musica, { exp: Date.now() + 30 * 60 * 1000, url });
+          return url;
+        }
+      }
+    } catch {}
+  }
+  cacheMusicaPublica.set(musica, { exp: Date.now() + 5 * 60 * 1000, url: '' });
+  return '';
+}
+async function completarMusicaFoto(media: ExtractedMedia): Promise<ExtractedMedia> {
+  if (media.mediaType !== 'image' || media.audioUrl || !media.musica || media.somenteCapa) return media;
+  try {
+    if (media.musicaAudioId) {
+      const audio = await tryInstagramAudio(`https://www.instagram.com/reels/audio/${media.musicaAudioId}/`).catch(() => null);
+      if (audio?.audioUrl) {
+        return { ...media, audioUrl: audio.audioUrl, hasAudio: true,
+          audioBitrateKbps: audio.audioBitrateKbps || media.audioBitrateKbps };
+      }
+    }
+    const previa = await buscarPreviaPublica(media.musica);
+    if (previa) {
+      return { ...media, audioUrl: previa, hasAudio: true, musicaTrechoPublico: true,
+        note: 'Musica achada pelo nome numa fonte publica: o trecho pode nao ser o exato do post. As fotos baixam normalmente.' };
+    }
+  } catch {}
+  return media;
+}
+
 // Cache curto do resolve (3 min): repetir o mesmo link — ou várias
 // pessoas pedindo o mesmo vídeo viral — não refaz as probes lentas.
 // 3 min é bem abaixo da validade das URLs assinadas do CDN, então o
@@ -2934,7 +3005,7 @@ export async function resolveMediaUrl(rawUrl: string, requestedMode: 'auto' | 'a
   const promessa = (async () => {
     const raw = await resolveMediaRaw(rawUrl, requestedMode);
     if (!raw) return null;
-    const media = await enrichMedia(raw);
+    const media = await completarMusicaFoto(await enrichMedia(raw));
     const temTunel = [media.directVideoUrl, media.audioUrl, ...(media.qualities || []).map((q) => q.url)].some(ehUrlTunel);
     if ((media.directVideoUrl || media.imageUrl || media.audioUrl) && !temTunel) {
       if (resolveCache.size > 200) resolveCache.clear();

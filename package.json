@@ -17,6 +17,7 @@
     "express": "^4.21.2",
     "instagram-url-direct": "^2.0.7",
     "lucide-react": "^0.546.0",
+    "mediabunny": "^1.66.8",
     "motion": "^12.23.24",
     "mp4-muxer": "^5.2.2",
     "react": "^19.0.1",
