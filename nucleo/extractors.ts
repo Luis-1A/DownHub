@@ -681,6 +681,25 @@ export async function videoRealConfirmado(u: unknown): Promise<boolean> {
   return Boolean(sonda?.temVideo);
 }
 
+
+// URL de entrega viva? Range de 1KB: 200/206 + content-type de mídia
+// (ou octet-stream) + bytes. 404/HTML/JSON = morta.
+export async function urlEntregaViva(u: unknown): Promise<boolean> {
+  if (typeof u !== 'string' || !/^https?:\/\//.test(u)) return false;
+  try {
+    const r = await fetch(u, { headers: { Range: 'bytes=0-1023', 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(6000), redirect: 'follow' });
+    if (r.status !== 200 && r.status !== 206) { await r.body?.cancel().catch(()=>{}); return false; }
+    const ct = (r.headers.get('content-type') || '').toLowerCase();
+    if (ct.includes('text/html') || ct.includes('application/json')) { await r.body?.cancel().catch(()=>{}); return false; }
+    const buf = Buffer.from(await r.arrayBuffer());
+    return buf.length > 0;
+  } catch { return false; }
+}
+
+export function ehUrlTunel(u: unknown): boolean {
+  return typeof u === 'string' && (/\/tunnel\?/.test(u) || COBALT_INSTANCES.some((b) => u.startsWith(b)));
+}
+
 // Cobalt instances list
 const COBALT_INSTANCES = [
   'https://co.otomir23.me/',
@@ -2173,6 +2192,11 @@ export async function tryCobalt(url: string, mode: 'auto' | 'audio' = 'auto'): P
     const data = (await res.json()) as any;
     if (data && (data.status === 'tunnel' || data.status === 'redirect' || data.status === 'stream')) {
       const streamUrl = data.url;
+      // Túnel cobalt expira/morre rápido (404 no download, defeito
+      // 23/12/2026 Jin Super Tuna): só entrega URL que responde
+      // mídia de verdade agora. Instância morta perde a corrida e
+      // outra/yt-dlp assume — nunca entregar túnel sem validar.
+      if (!(await urlEntregaViva(streamUrl))) throw new Error('tunnel morto');
       const platform = detectPlatform(url);
       const title = data.filename?.replace(/\.[^.]+$/, '') || `${platform.label} Media`;
 
@@ -2262,6 +2286,16 @@ export async function tryYouTube(url: string, mode: 'auto' | 'audio' = 'auto'): 
       embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}`
     };
   }
+
+  // 2b. Cobalt sem túnel vivo: última tentativa yt-dlp direto
+  // (googlevideo + remux copy) antes de desistir — antibot é
+  // intermitente e a 3ª passada às vezes passa.
+  try {
+    const ytdl3 = await tryYtDlp(url);
+    if (ytdl3 && ytdl3.directVideoUrl && (await urlEntregaViva(ytdl3.directVideoUrl))) {
+      return { ...ytdl3, platform: 'youtube', platformLabel: 'YouTube', youtubeId: videoId, embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}` };
+    }
+  } catch {}
 
   // 3. Resilient Fallback: When datacenter bot-check is triggered, provide verified metadata & player
   return {
@@ -2906,7 +2940,8 @@ export async function resolveMediaUrl(rawUrl: string, requestedMode: 'auto' | 'a
     const raw = await resolveMediaRaw(rawUrl, requestedMode);
     if (!raw) return null;
     const media = await enrichMedia(raw);
-    if (media.directVideoUrl || media.imageUrl || media.audioUrl) {
+    const temTunel = [media.directVideoUrl, media.audioUrl, ...(media.qualities || []).map((q) => q.url)].some(ehUrlTunel);
+    if ((media.directVideoUrl || media.imageUrl || media.audioUrl) && !temTunel) {
       if (resolveCache.size > 200) resolveCache.clear();
       resolveCache.set(chave, { exp: Date.now() + 3 * 60 * 1000, media: structuredClone(media) });
     }
