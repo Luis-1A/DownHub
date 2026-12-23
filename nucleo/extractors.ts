@@ -2308,7 +2308,7 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
     args.push(...extraArgs);
     args.push(url);
 
-    const { stdout } = await execFileAsync(ytDlpBin, args, { timeout: 25000 });
+    const { stdout } = await execFileAsync(ytDlpBin, args, { timeout: 45000 });
     return stdout || '';
   };
 
@@ -2367,8 +2367,8 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
     if (Array.isArray(info.formats)) {
       // Find audio streams
       for (const f of info.formats) {
-        if (f.acodec && f.acodec !== 'none' && f.url && (f.protocol === 'https' || f.protocol === 'http')) {
-          const abr = f.abr || f.tbr || 0;
+        if (f.acodec && f.acodec !== 'none' && (!f.vcodec || f.vcodec === 'none') && f.url && (f.protocol === 'https' || f.protocol === 'http')) {
+          const abr = (f.abr || f.tbr || 0) * (String(f.acodec).startsWith('mp4a') ? 1.2 : 1);
           if (abr > bestAudioBitrate) {
             bestAudioBitrate = abr;
             bestAudioUrl = f.url;
@@ -2405,16 +2405,21 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
           ? `~${(f.filesize_approx / (1024 * 1024)).toFixed(1)} MB`
           : undefined;
 
-        // Prefer mp4 extension when multiple streams exist for same resolution
         const key = height || Math.random();
-        if (!seenHeights.has(key) || f.ext === 'mp4') {
+        const existingIdx = rawQualities.findIndex((q: any) => q.heightNum === height && height > 0);
+        const score = (f.ext === 'mp4' ? 100000 : 0) + (f.tbr || 0);
+        if (existingIdx >= 0 && ((rawQualities[existingIdx] as any).score || 0) >= score) continue;
+        if (existingIdx >= 0) rawQualities.splice(existingIdx, 1);
+        {
           seenHeights.add(key);
           rawQualities.push({
             quality: height ? `${height}p` : (f.format_id || 'hd'),
             label: `${resLabel} (${f.ext || 'mp4'})${f.acodec && f.acodec !== 'none' ? ' + Áudio' : ''}`,
             url: f.url,
             format: f.ext,
-            size: sizeMb
+            size: sizeMb,
+            // @ts-ignore campos extras p/ mux
+            acodec: f.acodec, vcodec: f.vcodec, heightNum: height, tbr: f.tbr || 0, score
           });
         }
       }
@@ -2423,8 +2428,11 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
     // Sort descending so highest resolution (1080p / 720p) is always FIRST
     const sortedQualities = sortQualitiesDescending(rawQualities);
 
-    // Pick top resolution for direct video URL
+    // Pick top resolution; YouTube top is video-only: mux best audio (copy)
+    const topQ: any = sortedQualities[0] || {};
     const topVideoUrl = sortedQualities.length > 0 ? sortedQualities[0].url : (info.url || '');
+    const topMudo = !topQ.acodec || topQ.acodec === 'none';
+    const precisaMuxAudio = Boolean(topMudo && bestAudioUrl);
     if (!topVideoUrl && sortedQualities.length === 0) return null;
 
     return {
@@ -2437,6 +2445,8 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
       platformLabel: platform.label,
       directVideoUrl: topVideoUrl,
       audioUrl: bestAudioUrl || undefined,
+      precisaMuxAudio,
+      audioBitrateKbps: bestAudioBitrate ? Math.round(bestAudioBitrate) : undefined,
       qualities: sortedQualities.length > 0 ? sortedQualities : [
         { quality: '1080p', label: 'Full HD 1080p (MP4)', url: topVideoUrl }
       ],
@@ -2448,7 +2458,7 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
       fps: info.fps ? Math.round(info.fps) : undefined,
       filesize: info.filesize || info.filesize_approx || undefined,
       filesizeText: info.filesize ? `${(info.filesize / (1024 * 1024)).toFixed(1)} MB` : (info.filesize_approx ? `~${(info.filesize_approx / (1024 * 1024)).toFixed(1)} MB` : undefined),
-      format: info.ext ? info.ext.toUpperCase() : 'MP4',
+      format: (topQ.format || info.ext || 'mp4').toUpperCase(),
       vcodec: info.vcodec || undefined,
       acodec: info.acodec || undefined,
       hasAudio: Boolean(bestAudioUrl || (info.acodec && info.acodec !== 'none'))
@@ -2865,6 +2875,8 @@ function chaveResolve(rawUrl: string, mode: string): string {
     if (igAudioId) return `ig-audio:${igAudioId}:${mode}`;
     const ig = u.pathname.match(/\/(?:p|reel|reels|tv)\/([^/?#]+)/);
     if (u.hostname.includes('instagram.com') && ig) return `ig:${ig[1]}:${mode}`;
+    const ytId = parseYouTubeId(rawUrl);
+    if (ytId) return `yt:${ytId}:${mode}`;
     const tt = u.pathname.match(/\/video\/(\d+)/);
     if (u.hostname.includes('tiktok.com') && tt) return `tt:${tt[1]}:${mode}`;
     u.search = ''; u.hash = '';
