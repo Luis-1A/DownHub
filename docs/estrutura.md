@@ -70,14 +70,12 @@ DownHub/
 - **Teste novo** entra em `testes/` com fixture em `testes/fixtures/<plataforma>/`.
 - **Segredo nunca:** só `.env.example` com nome da variável, sem valor.
 
-## Pendente de decisão do dono
+## Resíduos apagados (23/dez/2026, decisão do Luis)
 
-Itens sem referência no código, mantidos até o Luis decidir apagar (conteúdo único não some sem ele):
-
-- `public/assets/aistudio/` — HTML, print e zip antigos servidos publicamente (~1,7 MB).
-- `public/assets/urso-novo.webp` — sem referência encontrada.
-- `metadata.json` — resíduo de gerador antigo, sem referência.
-- Dependências sem uso aparente no `package.json` (`btch-downloader`,
-  `instagram-url-direct`, `snapsave-media-downloader`, `ultra-igdl`,
-  `motion`, `autoprefixer`): remover exige regenerar o lockfile e testar o
-  build, então fica pra uma rodada própria.
+- `public/assets/aistudio/` (~1,7 MB), `public/assets/urso-novo.webp` e
+  `metadata.json`: sem referência, apagados.
+- `motion` e `autoprefixer`: sem uso, removidas do `package.json`
+  (lockfile npm regenerado).
+- `btch-downloader`, `instagram-url-direct`, `snapsave-media-downloader` e
+  `ultra-igdl` **ficam**: são importadas dinamicamente em
+  `nucleo/extractors.ts` como probes do Instagram — não estavam mortas.
