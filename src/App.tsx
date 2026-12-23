@@ -182,6 +182,7 @@ interface ExtractedMedia {
   audioMelhorBitrateKbps?: number;
   precisaMuxAudio?: boolean;
   availableResolutions?: string[];
+  somenteCapa?: boolean;
 }
 
 interface HistoryItem {
@@ -1775,7 +1776,7 @@ export function App() {
 
   // Max original available resolution
   const maxAvailableHeight = useMemo(() => {
-    if (!media) return 1080;
+    if (!media) return 0;
     if (media.height && media.height > 0) return media.height;
     if (videoDims?.height && videoDims.height > 0) return videoDims.height;
     if (media.qualities && media.qualities.length > 0) {
@@ -1784,7 +1785,7 @@ export function App() {
         if (m) return parseInt(m[1], 10);
       }
     }
-    return 1080;
+    return 0; // desconhecida: nunca inventar 1080p
   }, [media, videoDims]);
 
   // Pre-download Info Card computed specs
@@ -1795,9 +1796,9 @@ export function App() {
     let height = maxAvailableHeight;
 
     if (selectedQuality === 'auto') {
-      resLabel = `${height}p (Melhor Automática)`;
+      resLabel = height ? `${height}p (Melhor Automática)` : 'Original (resolução do arquivo)';
     } else if (selectedQuality === 'max') {
-      resLabel = `${height}p (Resolução Máxima Original)`;
+      resLabel = height ? `${height}p (Resolução Máxima Original)` : 'Original (resolução do arquivo)';
     } else if (selectedQuality === '1080p') {
       resLabel = '1080p Full HD';
       height = Math.min(height, 1080);
@@ -1822,7 +1823,7 @@ export function App() {
       ? (selectedQuality === 'auto' || selectedQuality === 'max'
           ? media.filesizeText
           : `~${(parseInt(media.filesizeText, 10) * (height / maxAvailableHeight)).toFixed(1)} MB (Otimizado)`)
-      : (height >= 1080 ? '~25 - 60 MB' : (height >= 720 ? '~15 - 35 MB' : '~6 - 15 MB'));
+      : (height >= 1080 ? '~25 - 60 MB' : (height >= 720 ? '~15 - 35 MB' : height ? '~6 - 15 MB' : 'tamanho do arquivo original'));
 
     const modeLabel = (selectedQuality === 'auto' || selectedQuality === 'max') && selectedVolume === '100'
       ? 'Preservação Direta (Zero perda / Sem recodificação)'
@@ -2461,9 +2462,10 @@ export function App() {
             {ehFoto ? (
               <div className="px-5 pt-4 pb-1">
                 <p className="text-sm font-semibold truncate">
-                  Foto{musicaPublicacao ? ' com música' : ''} do {media.platformLabel}
+                  {media.somenteCapa ? 'Só a capa disponível' : `Foto${musicaPublicacao ? ' com música' : ''} do ${media.platformLabel}`}
                   {media.author ? <span className="text-[var(--muted)] font-normal"> • {media.author}</span> : null}
                 </p>
+                {media.somenteCapa && media.note && <p className="text-xs text-[var(--muted)] mt-1 leading-relaxed">{media.note}</p>}
               </div>
             ) : (
             <div className="p-5 pb-3">
@@ -2541,15 +2543,16 @@ export function App() {
                       <Sparkles className="w-3.5 h-3.5 text-[var(--lilac)]" />
                       <span>Qualidade do Vídeo</span>
                     </label>
+                    {maxAvailableHeight > 0 && (
                     <span className="text-[11px] text-[var(--muted)]">
                       Original: <b className="text-[var(--ink)]">{maxAvailableHeight}p</b>
-                    </span>
+                    </span>)}
                   </div>
 
                   <div className="flex flex-wrap gap-1.5">
                     {[
                       { key: 'auto', label: 'Automática', desc: 'Melhor real', minH: 0 },
-                      { key: 'max', label: 'Máxima', desc: `${maxAvailableHeight}p Nativa`, minH: 0 },
+                      { key: 'max', label: 'Máxima', desc: maxAvailableHeight ? `${maxAvailableHeight}p Nativa` : 'Original', minH: 0 },
                       { key: '1080p', label: '1080p', desc: 'Full HD', minH: 1080 },
                       { key: '720p', label: '720p', desc: 'Boa HD', minH: 720 },
                       { key: '480p', label: '480p', desc: 'Média SD', minH: 480 },
@@ -2756,13 +2759,13 @@ export function App() {
                   <a
                     href={fotoAtual}
                     download={`${(media.title || 'foto').replace(/["\r\n/\\]/g, '_')}.jpg`}
-                    onClick={() => dispararHumor('festa', 'Baixando só a foto! 🖼️', 3500)}
+                    onClick={() => dispararHumor('festa', media.somenteCapa ? 'Baixando a capa JPG! 🖼️' : 'Baixando só a foto! 🖼️', 3500)}
                     className="order-2 flex items-center justify-between gap-3 bg-[#29243D] hover:bg-[#332C4D] border border-[var(--line)] text-[var(--ink)] p-4 rounded-2xl font-bold transition-all active:scale-[0.99]"
                   >
                     <div className="flex items-center gap-3">
                       <div className="w-8 h-8 rounded-full bg-white/10 grid place-items-center">🖼️</div>
                       <div>
-                        <div className="leading-tight">Baixar só a foto</div>
+                        <div className="leading-tight">{media.somenteCapa ? 'Baixar capa JPG' : 'Baixar só a foto'}</div>
                         <div className="text-xs text-[var(--muted)] font-normal">
                           {fotosPublicacao.length > 1 ? `Foto ${Math.min(fotoIndice, fotosPublicacao.length - 1) + 1} de ${fotosPublicacao.length} • JPG` : 'Imagem original • JPG'}
                         </div>
@@ -2772,7 +2775,7 @@ export function App() {
                   </a>
 
 
-                  <button
+                  {!media.somenteCapa && (<button
                     type="button"
                     onClick={fotoMaximaPct ? () => cancelarFotoRef.current?.abort() : baixarFotoMaxima}
                     className="order-2 flex items-center justify-between gap-3 bg-white/10 hover:bg-white/15 border border-[var(--line)] text-[var(--ink)] p-4 rounded-2xl font-bold transition-all active:scale-[0.99]"
@@ -2785,9 +2788,9 @@ export function App() {
                       </div>
                     </div>
                     <Download className="w-4 h-4" />
-                  </button>
+                  </button>)}
 
-                  {MOSTRAR_CRIAR_VIDEO && (<div className="order-1 grid gap-2.5">
+                  {MOSTRAR_CRIAR_VIDEO && !media.somenteCapa && (<div className="order-1 grid gap-2.5">
                   <div>
                     <label className="text-xs font-bold uppercase tracking-wider text-[var(--muted)] flex items-center gap-1.5 mb-2">
                       <Clock className="w-3.5 h-3.5 text-[var(--peach)]" />
@@ -2953,7 +2956,7 @@ export function App() {
                     <div className="w-8 h-8 rounded-full bg-white/10 grid place-items-center text-[var(--peach)]"><Film className="w-4 h-4" /></div>
                     <div className="text-left">
                       <div className="leading-tight">{melhorando ? `Melhorando qualidade… ${melhorando}% (tocar pra cancelar)` : 'Baixar melhorado ✨'}</div>
-                      <div className="text-xs text-[var(--muted)] font-normal">Melhorado validado ✓ • limpa blocos/ruído e realça nitidez{media.videoBitrateKbps ? ` • vídeo original ${media.videoBitrateKbps} kbps` : ''}{planoAparelho ? ` • ${planoAparelho.rotulo}${planoAparelho.estimativa ? ` • leva ${planoAparelho.estimativa}` : ''}` : ''}{(media.duration || 0) > 120 ? ' • vídeo longo: original é instantâneo' : ''}</div>
+                      <div className="text-xs text-[var(--muted)] font-normal">Valida resolução/bitrate antes de entregar — se não passar, baixa o original sem perda{media.videoBitrateKbps ? ` • vídeo original ${media.videoBitrateKbps} kbps` : ''}{planoAparelho ? ` • ${planoAparelho.rotulo}${planoAparelho.estimativa ? ` • leva ${planoAparelho.estimativa}` : ''}` : ''}{(media.duration || 0) > 120 ? ' • vídeo longo: original é instantâneo' : ''}</div>
                     </div>
                   </div>
                   <span className="text-xs uppercase tracking-wider bg-white/10 px-2.5 py-1 rounded-full text-[var(--muted)]">HD+</span>

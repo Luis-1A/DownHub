@@ -112,8 +112,24 @@ export default async function handler(req: any, res: any) {
       return res.redirect(302, targetUrl);
     }
 
+    // Tipo real pelos magic bytes do 1º pedaço: JPEG nunca sai como
+    // .mp4 (defeito capa-como-MP4, 22/12/2026). Sem reencode: os bytes
+    // passam intactos, só nome/content-type são corrigidos.
+    let primeiro: Uint8Array | null = null;
+    let leitor: any = null;
+    if (upstream.body && req.method !== 'HEAD') {
+      leitor = upstream.body.getReader();
+      const lido = await leitor.read();
+      if (!lido.done) primeiro = lido.value;
+    }
+    const ehJpeg = primeiro && primeiro.length >= 3 && primeiro[0] === 0xff && primeiro[1] === 0xd8;
+    const ehPng = primeiro && primeiro.length >= 4 && primeiro[1] === 0x50 && primeiro[2] === 0x4e && primeiro[3] === 0x47;
+    const ehWebp = primeiro && primeiro.length >= 12 && String.fromCharCode(...primeiro.slice(0,4)) === 'RIFF' && String.fromCharCode(...primeiro.slice(8,12)) === 'WEBP';
+    if ((ehJpeg || ehPng || ehWebp) && /\.(mp4|m4v|mov|webm)$/i.test(filename)) {
+      filename = filename.replace(/\.(mp4|m4v|mov|webm)$/i, ehJpeg ? '.jpg' : ehPng ? '.png' : '.webp');
+    }
     res.status(upstream.status);
-    const upstreamContentType = upstream.headers.get('content-type');
+    const upstreamContentType = ehJpeg ? 'image/jpeg' : ehPng ? 'image/png' : ehWebp ? 'image/webp' : upstream.headers.get('content-type');
     const defaultContentType = isAudio ? 'audio/mpeg' : 'video/mp4';
     const contentType = upstreamContentType && !upstreamContentType.includes('application/octet-stream')
       ? upstreamContentType
@@ -140,14 +156,17 @@ export default async function handler(req: any, res: any) {
       return res.end();
     }
 
-    if (upstream.body) {
-      // @ts-ignore
-      const reader = upstream.body.getReader();
+    if (leitor) {
+      if (primeiro) res.write(primeiro);
       while (true) {
-        const { done, value } = await reader.read();
+        const { done, value } = await leitor.read();
         if (done) break;
         res.write(value);
       }
+      res.end();
+    } else if (upstream.body && req.method !== 'HEAD') {
+      const reader = upstream.body.getReader();
+      while (true) { const { done, value } = await reader.read(); if (done) break; res.write(value); }
       res.end();
     } else {
       res.end();

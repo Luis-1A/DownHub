@@ -630,6 +630,53 @@ export interface ExtractedMedia {
   // em terceiro. Sem a marca, a capa fica de reserva enquanto o Cobalt
   // tenta o arquivo atrás — nunca sair de mãos vazias.
   somenteCapaDefinitiva?: boolean;
+  // Reel/vídeo em que só a capa veio (sem login): UI mostra só capa JPG,
+  // sem botão de vídeo/melhorado nem criar-vídeo-da-foto.
+  somenteCapa?: boolean;
+}
+
+
+// --- Validação de tipo real (defeito 22/12/2026: capa JPEG saiu como MP4) ---
+// URL de candidato a vídeo precisa ser absoluta http(s), não ser imagem
+// pela extensão/caminho e, quando o host é de CDN conhecido, os magic
+// bytes/content-type precisam dizer vídeo. JPEG nunca vira vídeo.
+export function urlVideoPossivel(u: unknown): u is string {
+  if (typeof u !== 'string') return false;
+  try {
+    const url = new URL(u);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
+    if (/\.(jpe?g|png|webp|gif|avif|svg)(\?|$)/i.test(url.pathname)) return false;
+    if (/\/thumb/i.test(url.pathname)) return false;
+    if (/instagram\.com$/i.test(url.hostname) && /\/media\/?$/i.test(url.pathname)) return false;
+    return true;
+  } catch { return false; }
+}
+export async function tipoRealMidia(u: string): Promise<'video'|'imagem'|'desconhecido'> {
+  if (!urlVideoPossivel(u)) return 'imagem';
+  try {
+    const host = new URL(u).hostname.toLowerCase();
+    const conhecidos = ['.cdninstagram.com','.fbcdn.net','.rapidcdn.app','.tiktokcdn-us.com','.tiktokcdn.com','.tiktokv.com','.muscdn.com'];
+    if (!conhecidos.some((suf)=>host===suf.slice(1)||host.endsWith(suf))) return 'desconhecido';
+    const r = await fetch(u,{headers:{Range:'bytes=0-63','Accept-Encoding':'identity','User-Agent':'Mozilla/5.0','Referer':'https://www.instagram.com/'},signal:AbortSignal.timeout(4000)});
+    const ct=(r.headers.get('content-type')||'').toLowerCase();
+    const buf=Buffer.from(await r.arrayBuffer());
+    if (buf.length>=3 && buf[0]===0xff && buf[1]===0xd8 && buf[2]===0xff) return 'imagem';
+    if (buf.length>=8 && buf.toString('latin1',1,4)==='PNG') return 'imagem';
+    if (buf.length>=12 && buf.toString('latin1',0,4)==='RIFF' && buf.toString('latin1',8,12)==='WEBP') return 'imagem';
+    if (buf.length>=8 && buf.toString('latin1',4,8)==='ftyp') return 'video';
+    if (buf.length>=4 && buf[0]===0x1a && buf[1]===0x45 && buf[2]===0xdf && buf[3]===0xa3) return 'video';
+    if (ct.startsWith('image/')) return 'imagem';
+    if (ct.startsWith('video/')) return 'video';
+    return 'desconhecido';
+  } catch { return 'desconhecido'; }
+}
+export async function videoRealConfirmado(u: unknown): Promise<boolean> {
+  if (!urlVideoPossivel(u)) return false;
+  const tipo = await tipoRealMidia(u);
+  if (tipo==='imagem') return false;
+  if (tipo==='video') return true;
+  const sonda = await sondarMp4(u).catch(()=>null);
+  return Boolean(sonda?.temVideo);
 }
 
 // Cobalt instances list
@@ -1403,7 +1450,7 @@ export async function tryInstagramEmbed(
       }
     }
     const videoUrl = urlCdnInstagram(media.video_url);
-    if (media.is_video && videoUrl) {
+    if (media.is_video && videoUrl && urlVideoPossivel(videoUrl) && (await tipoRealMidia(videoUrl)) !== 'imagem') {
       registrarEntrega('video');
       // Bitrate real medido na estrutura do arquivo (sonda MP4), igual
       // às probes: sem sonda, nenhum número inventado.
@@ -1414,7 +1461,7 @@ export async function tryInstagramEmbed(
         platform: 'instagram', platformLabel: 'Instagram',
         directVideoUrl: videoUrl, mediaType: 'video',
         qualities: [{
-          quality: 'original', label: 'Original', url: videoUrl, format: 'MP4',
+          quality: sonda?.height ? `${sonda.height}p` : 'original', label: 'Original', url: videoUrl, format: 'MP4',
           audioBitrateKbps: sonda?.audioBitrateKbps
         }],
         width: sonda?.width || media.dimensions?.width,
@@ -1422,6 +1469,7 @@ export async function tryInstagramEmbed(
         hasAudio: sonda ? sonda.temAudio : undefined,
         audioBitrateKbps: sonda?.audioBitrateKbps,
         audioMelhorBitrateKbps: sonda?.audioBitrateKbps,
+        videoBitrateKbps: sonda?.videoBitrateKbps,
         description: descricao,
         sourceUrl: url
       };
@@ -1466,9 +1514,10 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
   let photoCandidate: { imageUrl: string; title?: string; author?: string; audioUrl?: string } | null = null;
   const pickAudio = (list: any[]): string | undefined =>
     list.find((m: any) => m?.url && (m.type === 'audio' || m.type === 'music' || /\.(mp3|m4a|aac|ogg)(\?|$)/i.test(m.url)))?.url;
+  const ehReel = /instagram\.com\/(?:reel|reels|tv)\//i.test(url);
   const photoResult = (): ExtractedMedia => ({
     id: shortcode || Date.now().toString(),
-    title: photoCandidate?.title || 'Instagram Foto',
+    title: photoCandidate?.title || (ehReel ? 'Instagram Reel — só capa' : 'Instagram Foto'),
     author: photoCandidate?.author || 'Instagram Creator',
     duration: 0,
     thumbnail: photoCandidate?.imageUrl || '',
@@ -1480,7 +1529,13 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
     audioUrl: photoCandidate?.audioUrl,
     qualities: [],
     sourceUrl: url,
-    note: photoCandidate?.audioUrl
+    somenteCapa: ehReel || undefined,
+    somenteCapaDefinitiva: ehReel || undefined,
+    format: 'JPG',
+    hasAudio: false,
+    note: ehReel
+      ? 'Só a capa disponível: o Instagram não entregou o vídeo deste reel sem login. Baixe a capa em JPG — sem fingir que é vídeo.'
+      : photoCandidate?.audioUrl
       ? 'Publicação de foto com música: baixe só a foto ou construa um vídeo dela com a música da publicação, no tempo que você escolher.'
       : 'Publicação de foto: baixe só a foto ou construa um vídeo dela no tempo que você escolher. A música da publicação não veio junto (o Instagram não entrega o áudio da foto sem login), então o vídeo é montado sem som.'
   });
@@ -1501,7 +1556,9 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
     ])) as any;
     if (result && Array.isArray(result.media) && result.media.length > 0) {
       const audioUrl = pickAudio(result.media) || result.audio?.url || result.music?.url || undefined;
-      const topMedia = result.media.find((m: any) => m.type === 'video' && m.url && !m.url.includes('/thumb'));
+      const topMedia = result.media.find((m: any) => m.type === 'video' && urlVideoPossivel(m.url));
+      const capaUltra = result.thumbnail || result.media.find((m: any) => m.thumbnail)?.thumbnail;
+      if (!topMedia && capaUltra && !photoCandidate) photoCandidate = { imageUrl: capaUltra, title: result.caption || undefined, author: result.owner?.username ? `@${result.owner.username}` : undefined, audioUrl };
       if (topMedia && topMedia.url) {
         return {
           id: shortcode || Date.now().toString(),
@@ -1514,7 +1571,7 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
           directVideoUrl: topMedia.url,
           mediaType: 'video',
           audioUrl,
-          qualities: [{ quality: '1080p', label: 'Instagram HD (MP4)', url: topMedia.url }],
+          qualities: [{ quality: 'original', label: 'Instagram (MP4)', url: topMedia.url }],
           sourceUrl: url
         };
       }
@@ -1543,7 +1600,9 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
       ])) as any;
       if (snapRes && snapRes.success && snapRes.data?.media && Array.isArray(snapRes.data.media)) {
         const audioUrl = pickAudio(snapRes.data.media) || snapRes.data.audio?.url || snapRes.data.music?.url || undefined;
-        const video = snapRes.data.media.find((m: any) => m.type === 'video' && m.url && !m.url.includes('/thumb'));
+        const video = snapRes.data.media.find((m: any) => m.type === 'video' && urlVideoPossivel(m.url));
+        const capaSnap = snapRes.data.preview || snapRes.data.media.find((m: any) => m.thumbnail)?.thumbnail || snapRes.data.media.find((m: any) => m.type === 'image' && m.url)?.url;
+        if (!video && capaSnap && !photoCandidate) photoCandidate = { imageUrl: capaSnap, title: snapRes.data.description || undefined, audioUrl };
         if (video && video.url) {
           return {
             id: shortcode || Date.now().toString(),
@@ -1556,7 +1615,7 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
             directVideoUrl: video.url,
             mediaType: 'video',
             audioUrl,
-            qualities: [{ quality: '1080p', label: 'Instagram HD (MP4)', url: video.url }],
+            qualities: [{ quality: 'original', label: 'Instagram (MP4)', url: video.url }],
             sourceUrl: url
           };
         }
@@ -1599,11 +1658,17 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
       const { self, r } = await Promise.race(pendentes);
       pendentes.delete(self);
       if (r && r.directVideoUrl) {
+        if (!(await videoRealConfirmado(r.directVideoUrl))) {
+          if (r.thumbnail && !photoCandidate) photoCandidate = { imageUrl: r.thumbnail, title: r.title, author: r.author };
+          continue;
+        }
         const sonda = await sondarMp4(r.directVideoUrl).catch(() => null);
         if (sonda) {
           r.width = sonda.width; r.height = sonda.height;
           r.audioBitrateKbps = sonda.audioBitrateKbps;
           r.hasAudio = sonda.temAudio;
+          if (sonda.height && r.qualities[0]) r.qualities[0].quality = `${sonda.height}p`;
+          if (sonda.videoBitrateKbps) r.videoBitrateKbps = sonda.videoBitrateKbps;
         }
         if ((r.audioBitrateKbps || 0) >= 96) return r;
         const pontos = pontuarCandidato(sonda, r.filesize || 0);
@@ -1630,6 +1695,7 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
       const validMedia = res.result.filter((r: any) => {
         if (!r.url || !(r.url.startsWith('http://') || r.url.startsWith('https://'))) return false;
         if (/\.mp3(\?|$)/i.test(r.url)) return false;
+        if (!urlVideoPossivel(r.url)) { if (!photoCandidate) photoCandidate = { imageUrl: r.url }; return false; }
         if (seenUrls.has(r.url)) return false;
         seenUrls.add(r.url);
         return true;
@@ -1652,6 +1718,10 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
           }));
           sized.push(...lote);
         }
+        const reais = [] as typeof sized;
+        for (const x of sized) { if (await videoRealConfirmado(x.m.url)) reais.push(x); else if (!photoCandidate && x.m.thumbnail) photoCandidate = { imageUrl: x.m.thumbnail }; }
+        sized.length = 0; sized.push(...reais);
+        if (sized.length === 0) throw new Error('sem video real');
         const semVeto = sized.some((x) => (x.sonda?.audioBitrateKbps || 0) >= 64)
           ? sized.filter((x) => (x.sonda?.audioBitrateKbps || 0) >= 64 || !x.sonda?.audioBitrateKbps)
           : sized;
@@ -1697,21 +1767,23 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
         new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 8000))
       ]) as any;
       const list = res?.url_list || res?.media_details?.map((m: any) => m.url).filter(Boolean) || [];
-      const videoUrl = list.find((u: string) => /\.mp4(\?|$)/i.test(u));
+      const videoUrl = list.find((u: string) => /\.mp4(\?|$)/i.test(u) && urlVideoPossivel(u));
       const audioUrl = list.find((u: string) => /\.(mp3|m4a|aac|ogg)(\?|$)/i.test(u));
-      if (videoUrl) {
+      if (videoUrl && await videoRealConfirmado(videoUrl)) {
+        const sonda = await sondarMp4(videoUrl).catch(() => null);
         return {
           id: shortcode || Date.now().toString(),
           title: 'Instagram Vídeo',
           author: 'Instagram Creator',
-          duration: 0,
+          duration: sonda?.duration ? Math.round(sonda.duration) : 0,
           thumbnail: `https://instagram.com/p/${shortcode}/media/?size=l`,
           platform: 'instagram',
           platformLabel: 'Instagram',
           directVideoUrl: videoUrl,
           mediaType: 'video',
           audioUrl,
-          qualities: [{ quality: '1080p', label: 'Instagram HD (MP4)', url: videoUrl }],
+          width: sonda?.width, height: sonda?.height, videoBitrateKbps: sonda?.videoBitrateKbps,
+          qualities: [{ quality: sonda?.height ? `${sonda.height}p` : 'original', label: 'Instagram (MP4)', url: videoUrl }],
           sourceUrl: url
         };
       }
@@ -1744,18 +1816,19 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
         if (raw) {
           const videoUrl = urlCdnInstagram(raw)
             || raw.replace(/\\u0026/g, '&').replace(/\\\//g, '/').replace(/&amp;/g, '&');
-          return {
-            id: shortcode,
-            title: 'Instagram Vídeo / Reel',
-            author: 'Instagram Creator',
-            duration: 0,
-            thumbnail: `https://instagram.com/p/${shortcode}/media/?size=l`,
-            platform: 'instagram',
-            platformLabel: 'Instagram',
-            directVideoUrl: videoUrl,
-            qualities: [{ quality: '1080p', label: 'Instagram HD (MP4)', url: videoUrl }],
-            sourceUrl: url
-          };
+          if (await videoRealConfirmado(videoUrl)) {
+            const sonda = await sondarMp4(videoUrl).catch(() => null);
+            return {
+              id: shortcode, title: 'Instagram Vídeo / Reel', author: 'Instagram Creator',
+              duration: sonda?.duration ? Math.round(sonda.duration) : 0,
+              thumbnail: `https://instagram.com/p/${shortcode}/media/?size=l`,
+              platform: 'instagram', platformLabel: 'Instagram', directVideoUrl: videoUrl, mediaType: 'video',
+              width: sonda?.width, height: sonda?.height, videoBitrateKbps: sonda?.videoBitrateKbps,
+              qualities: [{ quality: sonda?.height ? `${sonda.height}p` : 'original', label: 'Instagram (MP4)', url: videoUrl }],
+              sourceUrl: url
+            };
+          }
+          if (!photoCandidate) photoCandidate = { imageUrl: `https://instagram.com/p/${shortcode}/media/?size=l` };
         }
       }
     } catch {}
@@ -1769,7 +1842,7 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
     if (bin) {
       const { stdout } = await execFileAsync(bin, ['--no-warnings', '-g', '-f', 'best[ext=mp4]/best', url], { timeout: 15000 });
       const videoUrl = stdout.split('\n').map((l) => l.trim()).find((l) => l.startsWith('http'));
-      if (videoUrl) {
+      if (videoUrl && await videoRealConfirmado(videoUrl)) {
         return {
           id: shortcode || Date.now().toString(),
           title: 'Instagram Vídeo',
@@ -1779,7 +1852,7 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
           platform: 'instagram',
           platformLabel: 'Instagram',
           directVideoUrl: videoUrl,
-          qualities: [{ quality: '1080p', label: 'Instagram HD (MP4)', url: videoUrl }],
+          qualities: [{ quality: 'original', label: 'Instagram (MP4)', url: videoUrl }],
           sourceUrl: url
         };
       }
@@ -1789,8 +1862,13 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
   // Foto encontrada em alguma probe e nenhum vídeo: devolve a foto.
   if (photoCandidate) return photoResult();
 
+  if (photoCandidate) return photoResult();
   // 8. Embed player with resilient playback and direct app link
   if (shortcode) {
+    // Sem vídeo real e sem capa de probe: a capa pública do post ainda
+    // baixa como JPG honesto (nunca como MP4).
+    photoCandidate = { imageUrl: `https://instagram.com/p/${shortcode}/media/?size=l` };
+    return photoResult();
     const embedUrl = `https://www.instagram.com/reel/${shortcode}/embed/captioned/`;
     return {
       id: shortcode,
@@ -2342,7 +2420,7 @@ export async function enrichMedia(media: ExtractedMedia): Promise<ExtractedMedia
       }
     }
   }
-  if (!baseHeight) baseHeight = 1080;
+  // Sem altura medida, nada de inventar 1080p (defeito capa-como-MP4).
 
   const candidateList = [
     { res: '360p', h: 360 },
@@ -2358,7 +2436,7 @@ export async function enrichMedia(media: ExtractedMedia): Promise<ExtractedMedia
     .map((c) => c.res);
 
   if (!media.availableResolutions?.length) {
-    media.availableResolutions = available.length > 0 ? available : ['360p'];
+    media.availableResolutions = available;
   }
   if (!media.format) media.format = media.mediaType === 'image' ? 'JPG' : media.mediaType === 'audio' ? (media.audioUrl ? 'M4A' : 'JPG') : 'MP4';
   if (media.hasAudio === undefined) media.hasAudio = media.mediaType === 'image' || media.mediaType === 'audio' ? Boolean(media.audioUrl) : true;
@@ -2426,7 +2504,7 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
   // 2. Instagram: try dedicated Instagram engine (instagram-url-direct, APIs, Cobalt, yt-dlp)
   if (platform.key === 'instagram') {
     const insta = await tryInstagram(url);
-    if (insta && (insta.directVideoUrl || insta.mediaType === 'image' || insta.mediaType === 'audio')) return insta;
+    if (insta && ((insta.directVideoUrl && urlVideoPossivel(insta.directVideoUrl)) || insta.mediaType === 'image' || insta.mediaType === 'audio')) return insta;
     const ytdl = await tryYtDlp(url);
     if (ytdl && ytdl.directVideoUrl) return ytdl;
     if (insta) return insta; // embed fallback (post privado/sem acesso)
