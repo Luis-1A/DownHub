@@ -2363,12 +2363,14 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
     // Bot-check on the first attempt: retry once with a different player
     // client (keeping cookies, dropping the web-bound PO token). This is
     // the combination that actually downloads from flagged IPs.
-    if (isYouTube && /sign in to confirm|not a bot/i.test(errText) && authArgs.length > 0) {
-      console.warn('[downhub] YouTube bot-check on web client, retrying with android_vr client + cookies');
-      try {
-        stdoutData = await runYtDlp(binaryPath, await buildYouTubeAuthArgsWithClient(url, 'android_vr'));
-      } catch {
-        // fall through to the standalone-binary retry below
+    if (isYouTube && /sign in to confirm|not a bot/i.test(errText)) {
+      // Sem cookies também: clientes alternativos às vezes passam
+      // no IP datacenter onde o web leva bot-check.
+      for (const cliente of ['android_vr', 'tv', 'ios']) {
+        try {
+          stdoutData = await runYtDlp(binaryPath, await buildYouTubeAuthArgsWithClient(url, cliente));
+          if (stdoutData) break;
+        } catch {}
       }
     }
     if (!stdoutData) {
