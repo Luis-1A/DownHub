@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# motor ffmpeg.wasm copiado no build (vem do npm, nao do git)
+public/ffmpeg/

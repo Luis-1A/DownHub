@@ -92,6 +92,18 @@ O código é público e ajuda é bem-vinda!
 - Quer melhorar? Faz um **fork**, mexe e manda um **pull request**.
 - Ideias boas: novos extratores, melhorar o ranking de qualidade, animações do urso, acessibilidade.
 
+## Licenças de terceiros
+
+A montagem de vídeo de foto com música usa, conforme o aparelho:
+[Mediabunny](https://github.com/Vanilagy/mediabunny) e
+[@mediabunny/aac-encoder](https://github.com/Vanilagy/mediabunny)
+(MPL-2.0; encoder AAC do FFmpeg, LGPL-2.1-or-later) e, como reserva,
+[ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm) com o core
+`@ffmpeg/core` 0.12.10 (**GPL-2.0-or-later**, inclui libx264). O core é
+servido em `/ffmpeg/0.12.10/` e baixado só quando essa montagem é usada.
+Código-fonte correspondente: https://github.com/ffmpegwasm/ffmpeg.wasm
+e https://ffmpeg.org/download.html — este repositório é público.
+
 ## Aviso
 
 Use só pra baixar conteúdo que você tem direito de baixar. Respeite os direitos autorais e os termos das plataformas.

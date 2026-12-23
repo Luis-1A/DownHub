@@ -1318,11 +1318,58 @@ export function App() {
   // 9:16 com fundo desfocado da própria foto, dimensões pares, teto 60s,
   // áudio cortado na duração com fade-out de 1s e limitado à música.
   // Sem WebCodecs/suporte, cai pro MediaRecorder acima.
+  // Camada 2: ffmpeg.wasm single-thread, motor so baixa neste clique
+  // (depois fica em cache). MP4 H.264+AAC garantido pra aparelho sem
+  // WebCodecs/AAC. Retorna false se falhar, pra cair no MediaRecorder.
+  const construirVideoFotoFfmpeg = async (): Promise<boolean> => {
+    if (!media || !fotoAtual) return false;
+    setConstruindoVideo(true);
+    setErroVideoFoto(null);
+    setVideoFotoUrl(null);
+    setProgressoVideoFoto(0);
+    dispararHumor('pensando', 'Montando seu vídeo das fotos… 🎬');
+    try {
+      const fotos = await Promise.all(fotosPublicacao.map(async (src) => {
+        const r = await fetch(src);
+        if (!r.ok) throw new Error('foto');
+        return r.blob();
+      }));
+      let audio: Blob | null = null;
+      if (somVideoFoto) {
+        const r = await fetch(somVideoFoto);
+        if (!r.ok) throw new Error('audio'); // nunca mudo fingindo musica
+        audio = await r.blob();
+      }
+      const { montarFotoFfmpeg } = await import('./lib/montarFotoFfmpeg');
+      const blob = await montarFotoFfmpeg({
+        fotos,
+        audio,
+        duracaoSeg: Math.max(1, Math.min(60, duracaoVideoFoto)),
+        largura: tierAparelho === 'fraco' ? 540 : 720,
+        altura: tierAparelho === 'fraco' ? 960 : 1280,
+        fps: tierAparelho === 'fraco' ? 15 : tierAparelho === 'medio' ? 24 : 30,
+        aoProgresso: (pct, etapa) => {
+          if (etapa === 'baixando-motor') dispararHumor('pensando', 'Baixando o motor de montagem (só na primeira vez)… 🎬');
+          else setProgressoVideoFoto(pct);
+        },
+      });
+      setVideoFotoExt('mp4');
+      baixarVideoFotoPronto(blob, 'mp4');
+      setProgressoVideoFoto(100);
+      dispararHumor('festa', audio ? 'Vídeo montado com som! 🎬🎵' : 'Vídeo montado! 🎬', 4000);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      setConstruindoVideo(false);
+    }
+  };
+
   const construirVideoFoto = async () => {
     if (!media || !fotoAtual || construindoVideo) return;
     const W = window as any;
     if (!W.VideoEncoder || !W.VideoFrame) {
-      await construirVideoFotoMediaRecorder();
+      if (!(await construirVideoFotoFfmpeg())) await construirVideoFotoMediaRecorder();
       return;
     }
     setConstruindoVideo(true);
@@ -1365,8 +1412,8 @@ export function App() {
 
       const fpsTier = tierAparelho === 'fraco' ? 15 : tierAparelho === 'medio' ? 24 : 30;
       const tamanhos = tierAparelho === 'fraco' ? [[540, 960], [360, 640]] as const : [[720, 1280], [540, 960]] as const;
-      let largura = tamanhos[0][0];
-      let altura = tamanhos[0][1];
+      let largura: number = tamanhos[0][0];
+      let altura: number = tamanhos[0][1];
       let configVideo: any = null;
       for (const [w, h] of tamanhos) {
         for (const codec of ['avc1.640028', 'avc1.4D4028', 'avc1.42001f']) {
@@ -1380,19 +1427,17 @@ export function App() {
       }
       if (!configVideo) throw new Error('sem-webcodecs');
 
-      const temAudio = Boolean(audioBuf && W.AudioEncoder);
-      if (temAudio) {
-        const suporteAudio = await W.AudioEncoder.isConfigSupported({
-          codec: 'mp4a.40.2', sampleRate: audioBuf!.sampleRate, numberOfChannels: Math.min(2, audioBuf!.numberOfChannels), bitrate: 128_000
-        }).catch(() => null);
-        if (!suporteAudio?.supported) audioBuf = null;
+      // AAC nativo falta em alguns navegadores (Firefox): registra o
+      // encoder AAC extra (WASM pequeno, so no clique) antes de desistir.
+      const { Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource, canEncodeAudio } = await import('mediabunny');
+      if (audioBuf && !(await canEncodeAudio('aac').catch(() => false))) {
+        const { registerAacEncoder } = await import('@mediabunny/aac-encoder');
+        registerAacEncoder();
+        if (!(await canEncodeAudio('aac').catch(() => false))) audioBuf = null;
       }
       // Som escolhido mas nao decodificou/AAC indisponivel: nunca
-      // entregar mudo fingindo que tem musica. MediaRecorder tenta;
-      // se ele tambem nao conseguir, avisa na tela.
+      // entregar mudo fingindo que tem musica. Proxima camada tenta.
       if (somVideoFoto && !audioBuf) throw new Error('audio-sem-suporte');
-
-      const { Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource } = await import('mediabunny');
       const output = new Output({
         format: new Mp4OutputFormat({ fastStart: 'in-memory' }),
         target: new BufferTarget(),
@@ -1453,9 +1498,9 @@ export function App() {
       setProgressoVideoFoto(100);
       dispararHumor('festa', audioBuf ? 'Vídeo montado com som! 🎬🎵' : 'Vídeo montado! 🎬', 4000);
     } catch (err: any) {
-      // Fallback honesto: tenta MediaRecorder antes de desistir
+      // Fallback honesto em camadas: ffmpeg.wasm, depois MediaRecorder
       setConstruindoVideo(false);
-      await construirVideoFotoMediaRecorder();
+      if (!(await construirVideoFotoFfmpeg())) await construirVideoFotoMediaRecorder();
       return;
     } finally {
       setConstruindoVideo(false);
