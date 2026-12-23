@@ -2430,8 +2430,9 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
     const sortedQualities = sortQualitiesDescending(rawQualities);
 
     // Pick top resolution; YouTube top is video-only: mux best audio (copy)
-    const topQ: any = sortedQualities[0] || {};
-    const topVideoUrl = sortedQualities.length > 0 ? sortedQualities[0].url : (info.url || '');
+    // Principal: maior MP4 que o mux aguenta (<=1080p); 4K mudo nunca é o padrão
+    const topQ: any = sortedQualities.find((q: any) => q.format === 'mp4' && (q.heightNum || 0) <= 1080) || sortedQualities[0] || {};
+    const topVideoUrl = topQ.url || info.url || '';
     const topMudo = !topQ.acodec || topQ.acodec === 'none';
     const precisaMuxAudio = Boolean(topMudo && bestAudioUrl);
     if (!topVideoUrl && sortedQualities.length === 0) return null;
