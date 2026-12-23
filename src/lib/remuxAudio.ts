@@ -18,12 +18,13 @@ function caixas(view: DataView, buf: Uint8Array, inicio: number, fim: number): C
     const tipo = String.fromCharCode(buf[pos + 4], buf[pos + 5], buf[pos + 6], buf[pos + 7]);
     let cabecalho = 8;
     if (tamanho === 1) {
+      if (pos + 16 > fim) break;
       tamanho = Number(view.getBigUint64(pos + 8));
       cabecalho = 16;
     } else if (tamanho === 0) {
       tamanho = fim - pos;
     }
-    if (tamanho < cabecalho) break;
+    if (tamanho < cabecalho || pos + tamanho > fim) break;
     out.push({ tipo, inicio: pos, fim: Math.min(pos + tamanho, fim), dados: pos + cabecalho });
     pos += tamanho;
   }
@@ -34,6 +35,7 @@ const achar = (view: DataView, buf: Uint8Array, i: number, f: number, t: string)
 
 export interface VideoExtraido {
   codec: 'avc' | 'hevc';
+  codecString: string;
   width: number;
   height: number;
   description: Uint8Array;
@@ -77,28 +79,46 @@ export function extrairVideoMp4(buffer: ArrayBuffer): VideoExtraido {
       .find((c) => c.tipo === 'avcC' || c.tipo === 'hvcC');
     if (!config) throw new Error('configuração do codec não encontrada');
     const description = buf.slice(config.dados, config.fim);
+    const hex2 = (n: number) => n.toString(16).padStart(2, '0');
+    const codecString = codec === 'avc' && description.length >= 4
+      ? `avc1.${hex2(description[1])}${hex2(description[2])}${hex2(description[3])}`
+      : codec === 'avc' ? 'avc1.640028' : 'hvc1.1.6.L120.90';
 
     const stsz = achar(view, buf, stbl.dados, stbl.fim, 'stsz')!;
     const tamanhoFixo = view.getUint32(stsz.dados + 4);
     const qtd = view.getUint32(stsz.dados + 8);
     const tamanhos: number[] = [];
-    for (let i = 0; i < qtd; i++) tamanhos.push(tamanhoFixo || view.getUint32(stsz.dados + 12 + i * 4));
+    for (let i = 0; i < qtd; i++) {
+      if (tamanhoFixo) {
+        tamanhos.push(tamanhoFixo);
+      } else {
+        const p = stsz.dados + 12 + i * 4;
+        if (p + 4 > stsz.fim) break;
+        tamanhos.push(view.getUint32(p));
+      }
+    }
+    const totalAmostras = tamanhos.length;
 
     const stco = achar(view, buf, stbl.dados, stbl.fim, 'stco');
     const co64 = achar(view, buf, stbl.dados, stbl.fim, 'co64');
+    if (!stco && !co64) throw new Error('tabela de offsets (stco/co64) não encontrada');
     const offsetsChunk: number[] = [];
     if (stco) {
       const n = view.getUint32(stco.dados + 4);
-      for (let i = 0; i < n; i++) offsetsChunk.push(view.getUint32(stco.dados + 8 + i * 4));
+      for (let i = 0; i < n && stco.dados + 8 + (i + 1) * 4 <= stco.fim; i++) {
+        offsetsChunk.push(view.getUint32(stco.dados + 8 + i * 4));
+      }
     } else if (co64) {
       const n = view.getUint32(co64.dados + 4);
-      for (let i = 0; i < n; i++) offsetsChunk.push(Number(view.getBigUint64(co64.dados + 8 + i * 8)));
+      for (let i = 0; i < n && co64.dados + 8 + (i + 1) * 8 <= co64.fim; i++) {
+        offsetsChunk.push(Number(view.getBigUint64(co64.dados + 8 + i * 8)));
+      }
     }
 
     const stsc = achar(view, buf, stbl.dados, stbl.fim, 'stsc')!;
     const regras: { primeiroChunk: number; amostrasPorChunk: number }[] = [];
     const nRegras = view.getUint32(stsc.dados + 4);
-    for (let i = 0; i < nRegras; i++) {
+    for (let i = 0; i < nRegras && stsc.dados + 8 + (i + 1) * 12 <= stsc.fim; i++) {
       regras.push({
         primeiroChunk: view.getUint32(stsc.dados + 8 + i * 12),
         amostrasPorChunk: view.getUint32(stsc.dados + 12 + i * 12)
@@ -111,54 +131,63 @@ export function extrairVideoMp4(buffer: ArrayBuffer): VideoExtraido {
       let porChunk = regras[0]?.amostrasPorChunk || 1;
       for (const r of regras) if (chunk >= r.primeiroChunk) porChunk = r.amostrasPorChunk;
       let pos = offsetChunk;
-      for (let i = 0; i < porChunk && amostra < qtd; i++, amostra++) {
+      for (let i = 0; i < porChunk && amostra < totalAmostras; i++, amostra++) {
         offsets.push(pos);
         pos += tamanhos[amostra];
       }
     });
+    const validas = Math.min(totalAmostras, offsets.length);
 
-    const duracoes: number[] = new Array(qtd).fill(0);
+    const duracoes: number[] = new Array(validas).fill(0);
     const stts = achar(view, buf, stbl.dados, stbl.fim, 'stts');
     if (stts) {
       let i = 0;
       const n = view.getUint32(stts.dados + 4);
-      for (let e = 0; e < n; e++) {
+      for (let e = 0; e < n && stts.dados + 8 + (e + 1) * 8 <= stts.fim; e++) {
         const count = view.getUint32(stts.dados + 8 + e * 8);
         const delta = view.getUint32(stts.dados + 12 + e * 8);
-        for (let k = 0; k < count && i < qtd; k++, i++) duracoes[i] = delta;
+        for (let k = 0; k < count && i < validas; k++, i++) duracoes[i] = delta;
       }
     }
-    const ctos: number[] = new Array(qtd).fill(0);
+    const ctos: number[] = new Array(validas).fill(0);
     const ctts = achar(view, buf, stbl.dados, stbl.fim, 'ctts');
     if (ctts) {
+      const cttsVersao = buf[ctts.dados];
       let i = 0;
       const n = view.getUint32(ctts.dados + 4);
-      for (let e = 0; e < n; e++) {
+      for (let e = 0; e < n && ctts.dados + 8 + (e + 1) * 8 <= ctts.fim; e++) {
         const count = view.getUint32(ctts.dados + 8 + e * 8);
-        const offset = view.getInt32(ctts.dados + 12 + e * 8);
-        for (let k = 0; k < count && i < qtd; k++, i++) ctos[i] = offset;
+        const offset = cttsVersao === 1
+          ? view.getInt32(ctts.dados + 12 + e * 8)
+          : view.getUint32(ctts.dados + 12 + e * 8);
+        for (let k = 0; k < count && i < validas; k++, i++) ctos[i] = offset;
       }
     }
     const chaves = new Set<number>();
     const stss = achar(view, buf, stbl.dados, stbl.fim, 'stss');
     if (stss) {
       const n = view.getUint32(stss.dados + 4);
-      for (let i = 0; i < n; i++) chaves.add(view.getUint32(stss.dados + 8 + i * 4) - 1);
+      for (let i = 0; i < n && stss.dados + 8 + (i + 1) * 4 <= stss.fim; i++) {
+        chaves.add(view.getUint32(stss.dados + 8 + i * 4) - 1);
+      }
     }
 
     const amostras: VideoExtraido['amostras'] = [];
     let tick = 0;
-    for (let i = 0; i < qtd; i++) {
+    for (let i = 0; i < validas; i++) {
+      if (offsets[i] < 0 || offsets[i] + tamanhos[i] > buf.length) break;
+      const dur = duracoes[i] || timescale / 30;
       amostras.push({
         dados: buf.subarray(offsets[i], offsets[i] + tamanhos[i]),
         key: chaves.size === 0 ? i === 0 : chaves.has(i),
         timestampUs: Math.round((tick / timescale) * 1_000_000),
-        durationUs: Math.round(((duracoes[i] || timescale / 30) / timescale) * 1_000_000),
+        durationUs: Math.max(1, Math.round((dur / timescale) * 1_000_000)),
         ctoUs: Math.round((ctos[i] / timescale) * 1_000_000)
       });
-      tick += duracoes[i] || timescale / 30;
+      tick += dur;
     }
-    return { codec, width, height, description, amostras, durationSec: duracaoTicks / timescale };
+    if (amostras.length === 0) throw new Error('nenhuma amostra de vídeo válida encontrada');
+    return { codec, codecString, width, height, description, amostras, durationSec: duracaoTicks > 0 ? duracaoTicks / timescale : tick / timescale };
   }
   throw new Error('trilha de vídeo não encontrada');
 }
@@ -202,7 +231,7 @@ export async function remuxarComAudioMelhor(
   });
   const metaVideo = {
     decoderConfig: {
-      codec: video.codec === 'avc' ? 'avc1.640028' : 'hvc1.1.6.L120.90',
+      codec: video.codecString,
       codedWidth: video.width,
       codedHeight: video.height,
       description: video.description
@@ -221,34 +250,47 @@ export async function remuxarComAudioMelhor(
   }
   const duracaoAlvo = Math.min(audioBuf.duration, video.durationSec || audioBuf.duration);
   const totalFrames = Math.floor(duracaoAlvo * sampleRate);
+  let encoderErro: unknown = null;
   const encoder = new W.AudioEncoder({
-    output: (chunk: any, meta: any) => muxer.addAudioChunk(chunk, meta),
-    error: (e: any) => { throw e; }
+    output: (chunk: any, meta: any) => {
+      try {
+        muxer.addAudioChunk(chunk, meta);
+      } catch (e) {
+        encoderErro = e;
+      }
+    },
+    error: (e: any) => { encoderErro = e; }
   });
-  encoder.configure({ codec: 'mp4a.40.2', sampleRate, numberOfChannels: canais, bitrate: 128_000 });
-  const canaisDados = Array.from({ length: canais }, (_, c) => audioBuf.getChannelData(c));
-  const passo = 1024;
-  for (let inicio = 0; inicio < totalFrames; inicio += passo) {
-    const qtd = Math.min(passo, totalFrames - inicio);
-    const dados = new Float32Array(qtd * canais);
-    for (let c = 0; c < canais; c++) dados.set(canaisDados[c].subarray(inicio, inicio + qtd), c * qtd);
-    const audioData = new W.AudioData({
-      format: 'f32-planar',
-      sampleRate,
-      numberOfFrames: qtd,
-      numberOfChannels: canais,
-      timestamp: Math.round((inicio / sampleRate) * 1_000_000),
-      data: dados
-    });
-    encoder.encode(audioData);
-    audioData.close();
-    if (inicio % (passo * 200) === 0) {
-      onProgresso?.(55 + Math.round((inicio / totalFrames) * 40));
-      await new Promise((r) => setTimeout(r, 0));
+  try {
+    encoder.configure({ codec: 'mp4a.40.2', sampleRate, numberOfChannels: canais, bitrate: 128_000 });
+    const canaisDados = Array.from({ length: canais }, (_, c) => audioBuf.getChannelData(c));
+    const passo = 1024;
+    for (let inicio = 0; inicio < totalFrames; inicio += passo) {
+      if (encoderErro) throw encoderErro;
+      const qtd = Math.min(passo, totalFrames - inicio);
+      const dados = new Float32Array(qtd * canais);
+      for (let c = 0; c < canais; c++) dados.set(canaisDados[c].subarray(inicio, inicio + qtd), c * qtd);
+      const audioData = new W.AudioData({
+        format: 'f32-planar',
+        sampleRate,
+        numberOfFrames: qtd,
+        numberOfChannels: canais,
+        timestamp: Math.round((inicio / sampleRate) * 1_000_000),
+        data: dados
+      });
+      encoder.encode(audioData);
+      audioData.close();
+      if (inicio % (passo * 200) === 0) {
+        onProgresso?.(55 + Math.round((inicio / totalFrames) * 40));
+        await new Promise((r) => setTimeout(r, 0));
+      }
     }
+    if (encoderErro) throw encoderErro;
+    await encoder.flush();
+    if (encoderErro) throw encoderErro;
+  } finally {
+    try { if (encoder.state !== 'closed') encoder.close(); } catch { /* ignore */ }
   }
-  await encoder.flush();
-  encoder.close();
   muxer.finalize();
   onProgresso?.(100);
   return new Blob([(muxer.target as any).buffer], { type: 'video/mp4' });

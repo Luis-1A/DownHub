@@ -1,4 +1,5 @@
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
+import { EFICIENCIA } from './melhorarQualidade';
 
 export type EnhanceStage =
   | 'checking'
@@ -42,6 +43,10 @@ export interface EnhanceVideoOptions {
   deblockStrength?: number;
   /** Força do sharpen adaptativo (0..1). Se omitido, adapta ao bitrate. */
   sharpenStrength?: number;
+  /** Força do desborrado multi-escala (0..1). Recupera vídeos borrados/fora de foco. */
+  deblurStrength?: number;
+  /** Força do deband em áreas planas (0..1). Mantido baixo em vídeos borrados. */
+  debandStrength?: number;
   /** Recuperação sutil de micro-contraste/vibrância (0..0.35). Padrão adaptativo. */
   microContrast?: number;
   /** Contraste local largo com teto baixo (0..0.25). Padrão adaptativo. */
@@ -711,7 +716,8 @@ export async function enhanceVideoQuality(
             deltas[sIdx++] = entry.delta;
           }
         }
-        while (sIdx < totalSamples) deltas[sIdx++] = deltas[sIdx - 1] ?? 1;
+        const prevDelta = sIdx > 0 ? deltas[sIdx - 1] : 1;
+        while (sIdx < totalSamples) deltas[sIdx++] = prevDelta || 1;
 
         const ctos: number[] = new Array(totalSamples).fill(0);
         if (track.ctts.length > 0) {
@@ -997,6 +1003,8 @@ export async function enhanceVideoQuality(
       denoise: number;
       deblock: number;
       sharpen: number;
+      deblur: number;
+      deband: number;
       microContrast: number;
       clarity: number;
     },
@@ -1236,12 +1244,14 @@ export async function enhanceVideoQuality(
         }
       `;
 
-      // Pass 3: Contrast-Adaptive Sharpen (CAS-like) + Micro-Contraste + IGN Dither
+      // Pass 3: Contrast-Adaptive Sharpen (CAS) + Deblur Multi-Escala + Micro-Contraste + IGN Dither
       const fsPass3Src = `#version 300 es
         precision highp float;
         uniform sampler2D uTex;
         uniform vec2 uDstTexelSize;
         uniform float uSharpen;
+        uniform float uDeblur;
+        uniform float uDeband;
         uniform float uMicroContrast;
         uniform float uClarity;
         in vec2 vUv;
@@ -1277,29 +1287,53 @@ export async function enhanceVideoQuality(
           vec3 minRGB = (mn + mn2) * 0.5;
           vec3 maxRGB = (mx + mx2) * 0.5;
 
-          // Peso adaptativo: mais forte onde há espaço antes do clipping, mais fraco em bordas já saturadas
-          vec3 amp = clamp(min(minRGB, 1.0 - maxRGB) / max(maxRGB, vec3(1e-4)), 0.0, 1.0);
+          // Peso adaptativo: piso suave protege cenas escuras borradas sem clipar altas luzes
+          vec3 amp = clamp(min(minRGB + 0.03, 1.0 - maxRGB + 0.01) / max(maxRGB + 0.03, vec3(0.04)), 0.0, 1.0);
           amp = sqrt(amp);
-          float peak = -1.0 / mix(8.0, 5.0, clamp(uSharpen, 0.0, 1.0)); // CAS reforçado, clamp anti-halo segura
+          float peak = -1.0 / mix(8.0, 4.7, clamp(uSharpen, 0.0, 1.0));
           vec3 weight = amp * peak;
 
-          // Convolução em cruz + clamp anti-halo
-          vec3 sharpened = (c + (n + s + e + w) * weight) / (1.0 + 4.0 * weight);
-          // Coring: detalhe miúdo é ruído de compressão, não ganha força.
+          // Convolução em cruz + coring suave (não mata borda borrada)
+          vec3 sharpened = (c + (n + s + e + w) * weight) / max(vec3(0.1), 1.0 + 4.0 * weight);
+          float coring = mix(0.008, 0.003, clamp(uDeblur, 0.0, 1.0));
           vec3 ganho = sharpened - c;
-          ganho = sign(ganho) * max(abs(ganho) - 0.008, 0.0);
-          sharpened = clamp(c + ganho, minRGB * 0.995, maxRGB * 1.005 + 0.001);
+          ganho = sign(ganho) * max(abs(ganho) - coring, 0.0);
+          sharpened = clamp(c + ganho, minRGB * 0.985, maxRGB * 1.015 + 0.002);
 
-          // Protege áreas muito escuras/planas de amplificar ruído residual
+          // Em vídeos borrados, reduz o limiar da máscara para recuperar bordas suaves
           float contrastSpan = luma(maxRGB - minRGB);
-          float detailMask = smoothstep(0.008, 0.045, contrastSpan);
-          vec3 col = mix(c, sharpened, detailMask * clamp(uSharpen * 1.1, 0.0, 1.0));
+          float maskLo = mix(0.008, 0.003, clamp(uDeblur, 0.0, 1.0));
+          float maskHi = mix(0.045, 0.025, clamp(uDeblur, 0.0, 1.0));
+          float detailMask = smoothstep(maskLo, maskHi, contrastSpan);
+          vec3 col = mix(c, sharpened, detailMask * clamp(uSharpen * 1.12, 0.0, 1.0));
 
-          // Clarity: contraste local largo só na luma (centro vs média
-          // 3x3), teto baixo via tanh — borda média aparece sem halo.
+          // Deblur multi-escala (médio 2px + largo 4px) com anti-halo via tanh
+          if (uDeblur > 0.01) {
+            vec3 n2 = texture(uTex, vUv + vec2(0.0, -2.0 * uDstTexelSize.y)).rgb;
+            vec3 s2 = texture(uTex, vUv + vec2(0.0,  2.0 * uDstTexelSize.y)).rgb;
+            vec3 e2 = texture(uTex, vUv + vec2( 2.0 * uDstTexelSize.x, 0.0)).rgb;
+            vec3 w2 = texture(uTex, vUv + vec2(-2.0 * uDstTexelSize.x, 0.0)).rgb;
+            vec3 media2 = (n2 + s2 + e2 + w2) * 0.25;
+
+            vec3 n4 = texture(uTex, vUv + vec2(0.0, -4.0 * uDstTexelSize.y)).rgb;
+            vec3 s4 = texture(uTex, vUv + vec2(0.0,  4.0 * uDstTexelSize.y)).rgb;
+            vec3 e4 = texture(uTex, vUv + vec2( 4.0 * uDstTexelSize.x, 0.0)).rgb;
+            vec3 w4 = texture(uTex, vUv + vec2(-4.0 * uDstTexelSize.x, 0.0)).rgb;
+            vec3 media4 = (n4 + s4 + e4 + w4) * 0.25;
+
+            float dMid = luma(col - media2);
+            float dWide = luma(col - media4);
+            float boost = (0.20 * tanh(dMid * 6.5) + 0.14 * tanh(dWide * 5.0)) * uDeblur;
+            float antiHalo = mix(0.65, 1.0, detailMask);
+            vec3 deblurred = col + boost * antiHalo;
+            vec3 faixaLarga = max(max(max(n2, s2), max(e2, w2)), max(max(n4, s4), max(e4, w4)));
+            vec3 minLargo = min(min(min(n2, s2), min(e2, w2)), min(min(n4, s4), min(e4, w4)));
+            vec3 margem = (faixaLarga - minLargo) * 0.18 + 0.015;
+            col = clamp(deblurred, minLargo - margem, faixaLarga + margem);
+          }
+
+          // Clarity: contraste local largo só na luma, teto baixo via tanh
           if (uClarity > 0.001) {
-            // Multi-escala: média larga (raio 2) dá presença à borda
-            // média; tanh põe teto, sem halo largo.
             vec3 n2 = texture(uTex, vUv + vec2(0.0, -2.0 * uDstTexelSize.y)).rgb;
             vec3 s2 = texture(uTex, vUv + vec2(0.0,  2.0 * uDstTexelSize.y)).rgb;
             vec3 e2 = texture(uTex, vUv + vec2( 2.0 * uDstTexelSize.x, 0.0)).rgb;
@@ -1308,7 +1342,7 @@ export async function enhanceVideoQuality(
             col += uClarity * 0.16 * tanh((luma(c) - mediaLarga) * 5.0) * detailMask;
           }
 
-          // Micro-contraste sutil (S-curve suave + leve restauração de saturação perdida no 1Mbps)
+          // Micro-contraste sutil (S-curve suave + vibrância protegida)
           if (uMicroContrast > 0.001) {
             float y = luma(col);
             float sCurve = y * y * (3.0 - 2.0 * y);
@@ -1318,24 +1352,22 @@ export async function enhanceVideoQuality(
             float mxC = max(col.r, max(col.g, col.b));
             float mnC = min(col.r, min(col.g, col.b));
             float sat = mxC - mnC;
-            // Vibrância protegida: cor já forte não recebe quase nada
-            // (era o laranja estourado da versão que ficou pior).
             float apagada = 1.0 - clamp(sat * 2.4, 0.0, 1.0);
             float vibBoost = uMicroContrast * 0.9 * apagada * apagada;
             col = mix(vec3(luma(col)), col, 1.0 + vibBoost);
           }
 
-          // Deband + grão fino: área plana mistura a média local
-          // (some a faixa) e recebe grão triangular fino que mascara
-          // o degrau; onde há detalhe, quase nada entra.
+          // Deband só quando explicitamente ativo (evita borrar vídeo desfocado)
           float plana = 1.0 - detailMask;
-          vec3 mediaViz = (n + s + e + w) * 0.25;
-          col = mix(col, mediaViz, plana * 0.18);
-          // Lift de sombra leve: preto blocado abre sem lavar a imagem.
+          if (uDeband > 0.01) {
+            vec3 mediaViz = (n + s + e + w) * 0.25;
+            col = mix(col, mediaViz, plana * clamp(uDeband, 0.0, 1.0) * 0.18);
+          }
+          // Lift de sombra leve + grão triangular fino anti-banding
           float yFinal = luma(col);
-          col += 0.012 * (1.0 - yFinal) * (1.0 - yFinal);
+          col += 0.010 * (1.0 - yFinal) * (1.0 - yFinal);
           float grao = (ign(gl_FragCoord.xy) + ign(gl_FragCoord.xy + 31.0) - 1.0)
-            / 255.0 * mix(0.5, 1.2, plana);
+            / 255.0 * mix(0.4, 1.0, plana);
           col = clamp(col + grao, 0.0, 1.0);
           fragColor = vec4(col, 1.0);
         }
@@ -1400,6 +1432,8 @@ export async function enhanceVideoQuality(
         const u3Tex = gl.getUniformLocation(prog3, 'uTex');
         const u3DstTexel = gl.getUniformLocation(prog3, 'uDstTexelSize');
         const u3Sharpen = gl.getUniformLocation(prog3, 'uSharpen');
+        const u3Deblur = gl.getUniformLocation(prog3, 'uDeblur');
+        const u3Deband = gl.getUniformLocation(prog3, 'uDeband');
         const u3Micro = gl.getUniformLocation(prog3, 'uMicroContrast');
         const u3Clarity = gl.getUniformLocation(prog3, 'uClarity');
 
@@ -1436,7 +1470,7 @@ export async function enhanceVideoQuality(
             gl.uniform1f(u2Lanczos, enableLanczos);
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-            // Pass 3: CAS Sharpen + Micro-Contraste + Dither -> Canvas final
+            // Pass 3: CAS Sharpen + Deblur Multi-Escala + Micro-Contraste + Dither -> Canvas final
             gl.bindFramebuffer(gl.FRAMEBUFFER, null);
             gl.viewport(0, 0, dstW, dstH);
             gl.bindTexture(gl.TEXTURE_2D, texPass2);
@@ -1444,6 +1478,8 @@ export async function enhanceVideoQuality(
             gl.uniform1i(u3Tex, 0);
             gl.uniform2f(u3DstTexel, 1 / dstW, 1 / dstH);
             gl.uniform1f(u3Sharpen, params.sharpen);
+            gl.uniform1f(u3Deblur, params.deblur);
+            gl.uniform1f(u3Deband, params.deband);
             gl.uniform1f(u3Micro, params.microContrast);
             gl.uniform1f(u3Clarity, params.clarity);
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -1623,16 +1659,18 @@ export async function enhanceVideoQuality(
     });
   }
 
-  // Calcula bits por pixel efetivo (HEVC/AV1/VP9 ~1.5x eficiência sobre AVC)
+  // Calcula bits por pixel efetivo usando a mesma tabela do planejador
   const pixelsPerSecond = Math.max(1, videoTrack.width * videoTrack.height * videoTrack.fps);
   const rawBpp = videoTrack.bitrateBps / pixelsPerSecond;
-  const isHighEffCodec =
-    videoTrack.codecFamily === 'hevc' ||
-    videoTrack.codecFamily === 'av1' ||
-    videoTrack.codecFamily === 'vp9';
-  const effectiveBpp = isHighEffCodec ? rawBpp * 1.5 : rawBpp;
+  const codecKey = (videoTrack.codec || '').toLowerCase().split('.')[0];
+  const efCodec =
+    EFICIENCIA[codecKey] ??
+    (videoTrack.codecFamily === 'av1' ? 1.9
+      : videoTrack.codecFamily === 'hevc' ? 1.6
+      : videoTrack.codecFamily === 'vp9' ? 1.4
+      : 1.0);
+  const effectiveBpp = rawBpp * efCodec;
 
-  // Perfil adaptativo (para 1080x1100@60fps HEVC 1001kbps: rawBpp ~0.014, effectiveBpp ~0.021 -> Low Bitrate!)
   const isLowBitrate = effectiveBpp < 0.055;
   const isMediumBitrate = effectiveBpp >= 0.055 && effectiveBpp < 0.12;
 
@@ -1643,15 +1681,19 @@ export async function enhanceVideoQuality(
   const maxDim = Math.max(videoTrack.width, videoTrack.height, options.maxOutputDimension ?? 2560);
 
   const denoiseStrength =
-    options.denoiseStrength ?? (isLowBitrate ? 0.34 : isMediumBitrate ? 0.3 : 0.16);
+    options.denoiseStrength ?? (isLowBitrate ? 0.32 : isMediumBitrate ? 0.26 : 0.14);
   const deblockStrength =
-    options.deblockStrength ?? (isLowBitrate ? 0.48 : isMediumBitrate ? 0.4 : 0.18);
+    options.deblockStrength ?? (isLowBitrate ? 0.46 : isMediumBitrate ? 0.36 : 0.14);
   const sharpenStrength =
-    options.sharpenStrength ?? (isLowBitrate ? 0.44 : isMediumBitrate ? 0.48 : 0.38);
+    options.sharpenStrength ?? (isLowBitrate ? 0.52 : isMediumBitrate ? 0.50 : 0.40);
+  const deblurStrength = Math.min(1, Math.max(0,
+    options.deblurStrength ?? (isLowBitrate ? 0.55 : isMediumBitrate ? 0.38 : 0.20)));
+  const debandStrength = Math.min(1, Math.max(0,
+    options.debandStrength ?? (isLowBitrate ? 0.18 : isMediumBitrate ? 0.08 : 0)));
   const microContrast =
-    options.microContrast ?? (isLowBitrate ? 0.11 : isMediumBitrate ? 0.1 : 0.06);
+    options.microContrast ?? (isLowBitrate ? 0.11 : isMediumBitrate ? 0.10 : 0.06);
   const clarityStrength = Math.min(0.25, Math.max(0,
-    options.clarityStrength ?? (isLowBitrate ? 0.11 : isMediumBitrate ? 0.1 : 0.06)));
+    options.clarityStrength ?? (isLowBitrate ? 0.12 : isMediumBitrate ? 0.10 : 0.06)));
 
   // ============================================================================
   // 5. Probe do VideoEncoder (escolhe maior resolução Lanczos + perfil H.264 suportado)
@@ -1749,6 +1791,8 @@ export async function enhanceVideoQuality(
     denoise: denoiseStrength,
     deblock: deblockStrength,
     sharpen: sharpenStrength,
+    deblur: deblurStrength,
+    deband: debandStrength,
     microContrast,
     clarity: clarityStrength,
   });
@@ -1796,9 +1840,11 @@ export async function enhanceVideoQuality(
     if (!audioTrack || !audioTrack.muxerCodec) return;
     while (audioIdx < audioSamples.length && audioSamples[audioIdx].ptsUs <= timestampUs) {
       const s = audioSamples[audioIdx];
+      audioIdx++;
+      if (s.offset < 0 || s.size <= 0 || s.offset + s.size > u8Input.byteLength) continue;
       const chunkBytes = u8Input.subarray(s.offset, s.offset + s.size);
       const meta: EncodedAudioChunkMetadata | undefined =
-        audioIdx === 0
+        audioIdx === 1
           ? {
               decoderConfig: {
                 codec: audioTrack.codec,
@@ -1809,7 +1855,6 @@ export async function enhanceVideoQuality(
             }
           : undefined;
       muxer.addAudioChunkRaw(chunkBytes, 'key', s.ptsUs, s.durationUs, meta);
-      audioIdx++;
     }
   };
 
@@ -1973,6 +2018,7 @@ export async function enhanceVideoQuality(
       if (signal?.aborted || fatalError !== null) break;
 
       const s = videoTrack.samples[i];
+      if (s.offset < 0 || s.size <= 0 || s.offset + s.size > u8Input.byteLength) continue;
       const data = u8Input.subarray(s.offset, s.offset + s.size);
       decoder.decode(
         new EncodedVideoChunk({

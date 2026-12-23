@@ -10,6 +10,13 @@ import { renderTikTokSlideshowToMp4 } from './nucleo/slideshow.ts';
 import remuxHandler, { montarUrlRemux } from './nucleo/remux.ts';
 import { handlerStreamTikTok } from './nucleo/tiktok-proprio.ts';
 import { handlerStreamSoundCloud } from './nucleo/soundcloud.ts';
+import {
+  verificarFerramentasVideo,
+  melhorarVideoComFfmpeg,
+  baixarVideoParaTemp,
+  type ModoMelhoria,
+} from './nucleo/melhorar-video.ts';
+import os from 'os';
 
 const execFileAsync = promisify(execFile);
 
@@ -31,7 +38,7 @@ app.use((req, res, next) => {
   res.header('Access-Control-Allow-Origin', '*');
   res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, HEAD');
   res.header('Access-Control-Allow-Headers', 'Content-Type, Range, Authorization');
-  res.header('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges, Content-Disposition');
+  res.header('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges, Content-Disposition, X-DownHub-Enhance-Stats');
   if (req.method === 'OPTIONS') {
     return res.sendStatus(200);
   }
@@ -342,6 +349,161 @@ app.all('/api/stream', (req, res) => {
   if (fonte === 'tiktok') return handlerStreamTikTok(req, res);
   if (fonte === 'soundcloud') return handlerStreamSoundCloud(req, res);
   return res.status(400).send('Fonte não suportada.');
+});
+
+// Capacidades do núcleo de melhoria e desborramento de vídeo (servidor FFmpeg)
+app.get('/api/enhance/capabilities', async (_req, res) => {
+  try {
+    const info = await verificarFerramentasVideo();
+    res.json({
+      success: true,
+      disponivel: info.disponivel,
+      modos: info.modos,
+      filtrosSuportados: info.filtrosSuportados,
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, disponivel: false, error: err?.message || 'Erro ao verificar motor.' });
+  }
+});
+
+// Melhoria real de vídeo no servidor (inclui diagnóstico de desfoque e desborrado multi-escala).
+// Aceita JSON { url, mode, upscale, filename } OU corpo binário (video/* / application/octet-stream).
+app.post('/api/enhance', async (req, res) => {
+  const MAX_BYTES = 150 * 1024 * 1024;
+  let inputPath: string | null = null;
+  let outputPath: string | null = null;
+
+  const limpar = () => {
+    try { if (inputPath && fs.existsSync(inputPath)) fs.unlinkSync(inputPath); } catch {}
+    try { if (outputPath && fs.existsSync(outputPath)) fs.unlinkSync(outputPath); } catch {}
+  };
+
+  try {
+    const info = await verificarFerramentasVideo();
+    if (!info.disponivel) {
+      return res.status(503).json({
+        success: false,
+        error: 'Motor FFmpeg de melhoria não disponível neste servidor.',
+      });
+    }
+
+    const ct = String(req.headers['content-type'] || '').toLowerCase();
+    const isJson = ct.includes('application/json');
+
+    const rawMode = isJson
+      ? req.body?.mode
+      : (Array.isArray(req.query.mode) ? req.query.mode[0] : req.query.mode);
+    const modoValido: ModoMelhoria =
+      rawMode === 'desborrado' || rawMode === 'nitido' || rawMode === 'restaurar' || rawMode === 'auto'
+        ? rawMode
+        : 'auto';
+
+    const rawUpscale = isJson
+      ? req.body?.upscale
+      : (Array.isArray(req.query.upscale) ? req.query.upscale[0] : req.query.upscale);
+    let upscale: 'auto' | number = 'auto';
+    if (rawUpscale !== undefined && rawUpscale !== 'auto' && rawUpscale !== '') {
+      const n = Number(rawUpscale);
+      if (Number.isFinite(n) && n >= 1 && n <= 2.5) upscale = n;
+    }
+
+    const rawFilename = isJson
+      ? req.body?.filename
+      : (Array.isArray(req.query.filename) ? req.query.filename[0] : req.query.filename);
+    const safeFilename = String(rawFilename || 'video-melhorado.mp4')
+      .replace(/["\r\n/\\]/g, '_')
+      .trim() || 'video-melhorado.mp4';
+    const finalFilename = safeFilename.toLowerCase().endsWith('.mp4') ? safeFilename : `${safeFilename}.mp4`;
+
+    if (isJson) {
+      const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+      if (!rawUrl) {
+        return res.status(400).json({ success: false, error: 'Envie a URL do vídeo ou o arquivo binário.' });
+      }
+      inputPath = await baixarVideoParaTemp(rawUrl, MAX_BYTES);
+    } else {
+      const cl = Number(req.headers['content-length'] || 0);
+      if (cl > MAX_BYTES) {
+        return res.status(413).json({ success: false, error: 'Vídeo grande demais (máx. 150 MB).' });
+      }
+      inputPath = path.join(os.tmpdir(), `downhub_up_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.mp4`);
+      await new Promise<void>((resolve, reject) => {
+        let bytes = 0;
+        const ws = fs.createWriteStream(inputPath!);
+        const fail = (err: Error) => {
+          ws.destroy();
+          reject(err);
+        };
+        req.on('data', (chunk: Buffer) => {
+          bytes += chunk.length;
+          if (bytes > MAX_BYTES) {
+            req.destroy();
+            fail(new Error('Vídeo excedeu o limite máximo (150 MB).'));
+          }
+        });
+        req.on('error', fail);
+        ws.on('error', fail);
+        ws.on('finish', () => {
+          if (bytes < 1024) return reject(new Error('Arquivo de vídeo vazio ou inválido.'));
+          resolve();
+        });
+        req.pipe(ws);
+      });
+    }
+
+    const resultado = await melhorarVideoComFfmpeg(inputPath, {
+      modo: modoValido,
+      upscale,
+      maxDimensao: 1920,
+      timeoutMs: 180_000,
+    });
+    outputPath = resultado.outputPath;
+
+    const statsPayload = {
+      modo: resultado.plano.modo,
+      desfoqueAntes: resultado.diagnosticoAntes.desfoque,
+      compressaoAntes: resultado.diagnosticoAntes.compressao,
+      ruidoAntes: resultado.diagnosticoAntes.ruido,
+      resumoAntes: resultado.diagnosticoAntes.resumo,
+      nitidezAntes: resultado.diagnosticoAntes.metricas.nitidez,
+      nitidezDepois: resultado.metricasDepois.nitidez,
+      ganhoNitidezPct: resultado.ganhoNitidezPct,
+      ganhoBordaPct: resultado.ganhoBordaPct,
+      reducaoBlocagemPct: resultado.reducaoBlocagemPct,
+      blocagemAntes: resultado.diagnosticoAntes.metricas.blocagem,
+      blocagemDepois: resultado.metricasDepois.blocagem,
+      larguraAntes: resultado.diagnosticoAntes.largura,
+      alturaAntes: resultado.diagnosticoAntes.altura,
+      larguraSaida: resultado.larguraSaida,
+      alturaSaida: resultado.alturaSaida,
+      bitrateAntesKbps: resultado.diagnosticoAntes.bitrateVideoKbps,
+      bitrateDepoisKbps: resultado.bitrateDepoisKbps,
+      etapas: resultado.plano.etapas,
+      tempoMs: resultado.tempoMs,
+    };
+
+    res.setHeader('Content-Type', 'video/mp4');
+    res.setHeader('Content-Length', String(resultado.tamanhoBytes));
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(finalFilename)}"`);
+    res.setHeader('X-DownHub-Enhance-Stats', encodeURIComponent(JSON.stringify(statsPayload)));
+
+    const stream = fs.createReadStream(outputPath);
+    stream.on('error', () => {
+      limpar();
+      if (!res.headersSent) res.status(500).end();
+      else res.end();
+    });
+    res.on('close', limpar);
+    stream.pipe(res);
+  } catch (err: any) {
+    limpar();
+    const msg = String(err?.message || 'Falha ao melhorar vídeo.');
+    console.warn('[downhub] Enhance error:', msg);
+    if (!res.headersSent) {
+      const status = /inválida|vazio|URL|grande demais|limite/i.test(msg) ? 400 : 500;
+      res.status(status).json({ success: false, error: msg });
+    }
+  }
 });
 
 // Streaming & Direct File Download Proxy (Supports Range requests, Quality downscaling, and Volume control)

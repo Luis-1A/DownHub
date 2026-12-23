@@ -23,6 +23,8 @@ export interface MelhorarViaVideoOpcoes {
   denoise?: number;   // 0..1
   deblock?: number;   // 0..1
   sharpen?: number;   // 0..1
+  deblur?: number;    // 0..1 desborrado multi-escala (vídeos fora de foco)
+  deband?: number;    // 0..1 suavização de faixas em área plana (só baixa taxa)
   micro?: number;     // 0..0.35 contraste/cor
   escala?: number;    // upscale desejado (ex.: 1.5)
   temporal?: number;  // 0..0.2 denoise temporal leve (sem movimento)
@@ -61,6 +63,8 @@ uniform vec2 uSrcSize;
 uniform float uDenoise;   // 0..1
 uniform float uDeblock;   // 0..1
 uniform float uSharpen;   // 0..1
+uniform float uDeblur;    // 0..1 desborrado multi-escala
+uniform float uDeband;    // 0..1
 uniform float uMicro;     // 0..0.35
 uniform float uTemporal;  // 0..0.2 (0 = desligado/1º quadro)
 uniform float uClarity;   // 0..0.25
@@ -111,23 +115,29 @@ void main(){
     float movimento = smoothstep(0.01, 0.05, abs(luma(base) - luma(anterior)));
     base = mix(base, anterior, uTemporal * (1.0 - movimento));
   }
-  // Unsharp mask de verdade, forte, com trava anti-halo:
-  // nunca passa muito além da faixa de cor que já existia no entorno.
-  // Coring: detalhe miúdo (ruído de compressão) é descartado antes do
-  // ganho; só borda de verdade é realçada.
+  // Unsharp mask + desborrado multi-escala com trava anti-halo.
   vec3 detalheBruto = base - blur;
-  float limiar = 0.014;
+  float limiar = mix(0.014, 0.004, clamp(uDeblur, 0.0, 1.0));
   vec3 detalheCoring = sign(detalheBruto) * max(abs(detalheBruto) - limiar, 0.0);
-  float k = uSharpen * 1.5 * (1.0 - 0.45 * smoothstep(0.12, 0.45, faixa)); // CAS: forte no detalhe, contido na borda dura
+  float k = uSharpen * 1.55 * (1.0 - 0.40 * smoothstep(0.14, 0.48, faixa));
   vec3 nitido = base + k * detalheCoring;
+  if (uDeblur > 0.01) {
+    vec3 n3 = texture(uTex, uv + vec2(0.0, -3.0 * uTexel.y)).rgb;
+    vec3 s3 = texture(uTex, uv + vec2(0.0,  3.0 * uTexel.y)).rgb;
+    vec3 e3 = texture(uTex, uv + vec2( 3.0 * uTexel.x, 0.0)).rgb;
+    vec3 w3 = texture(uTex, uv + vec2(-3.0 * uTexel.x, 0.0)).rgb;
+    vec3 blurLargo = (n3 + s3 + e3 + w3) * 0.25;
+    float dLargo = luma(base - blurLargo);
+    nitido += uDeblur * 0.24 * tanh(dLargo * 5.8);
+  }
   // Clarity: contraste local largo só na luma, com teto baixo via tanh
-  // (ajuda a melhora a aparecer sem virar halo largo nem franja de cor).
   float clarityDelta = uClarity * 0.16 * tanh((luma(base) - luma(blur)) * 5.0);
   nitido += clarityDelta;
-  vec3 margem = (maximo - minimo) * 0.10 + 0.003;
+  vec3 margem = (maximo - minimo) * mix(0.10, 0.20, clamp(uDeblur, 0.0, 1.0)) + 0.006;
   nitido = clamp(nitido, minimo - margem, maximo + margem);
-  // Só realça onde há detalhe; área plana fica limpa, sem ruído novo.
-  float detalhe = smoothstep(0.006, 0.05, faixa);
+  float detLo = mix(0.006, 0.002, clamp(uDeblur, 0.0, 1.0));
+  float detHi = mix(0.05, 0.028, clamp(uDeblur, 0.0, 1.0));
+  float detalhe = smoothstep(detLo, detHi, faixa);
   vec3 col = mix(base, nitido, detalhe);
   // S-curve de contraste (sobe meio-tom, protege preto/branco).
   float forca = uMicro * 0.8;
@@ -138,14 +148,14 @@ void main(){
   float apagada = 1.0 - clamp(satAtual*2.4, 0.0, 1.0);
   float vib = 1.0 + uMicro * 0.9 * apagada * apagada;
   col = l + (col - l) * vib;
-  // Deband + grão fino: em área plana, mistura um pouco do borrado
-  // (some a faixa de cor) e soma grão triangular bem fino, que
-  // mascara o degrau sem virar chuvisco. Borda não recebe nada.
-  col = mix(col, blur, plana * 0.18);
-  col += 0.012 * (1.0 - l) * (1.0 - l);
+  // Deband só quando uDeband > 0 (não borrar vídeos desfocados).
+  if (uDeband > 0.01) {
+    col = mix(col, blur, plana * clamp(uDeband, 0.0, 1.0) * 0.18);
+  }
+  col += 0.010 * (1.0 - l) * (1.0 - l);
   float r1 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898,78.233))) * 43758.5453);
   float r2 = fract(sin(dot(gl_FragCoord.xy + 17.0, vec2(26.651,41.313))) * 28001.8384);
-  float grao = (r1 + r2 - 1.0) / 255.0 * mix(0.5, 1.2, plana);
+  float grao = (r1 + r2 - 1.0) / 255.0 * mix(0.4, 1.0, plana);
   col += grao;
   fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
@@ -161,19 +171,34 @@ function criarRenderizadorGL(
   try {
     const canvas = document.createElement('canvas');
     canvas.width = largura; canvas.height = altura;
-    const gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: false });
+    const gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true });
     if (!gl) return null;
+    try {
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      const nome = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
+      if (/swiftshader|llvmpipe|software/i.test(nome)) return null;
+    } catch { /* mantém WebGL */ }
     const compilar = (tipo: number, fonte: string) => {
       const sh = gl.createShader(tipo)!;
       gl.shaderSource(sh, fonte); gl.compileShader(sh);
-      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error('shader');
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        gl.deleteShader(sh);
+        throw new Error('shader');
+      }
       return sh;
     };
     const prog = gl.createProgram()!;
-    gl.attachShader(prog, compilar(gl.VERTEX_SHADER, VERT));
-    gl.attachShader(prog, compilar(gl.FRAGMENT_SHADER, FRAG));
+    const vs = compilar(gl.VERTEX_SHADER, VERT);
+    const fs = compilar(gl.FRAGMENT_SHADER, FRAG);
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
     gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      gl.deleteProgram(prog);
+      return null;
+    }
     gl.useProgram(prog);
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
@@ -205,6 +230,8 @@ function criarRenderizadorGL(
     gl.uniform1f(u('uDenoise'), Math.min(1, Math.max(0, op.denoise ?? 0.45)));
     gl.uniform1f(u('uDeblock'), Math.min(1, Math.max(0, op.deblock ?? 0.55)));
     gl.uniform1f(u('uSharpen'), Math.min(1, Math.max(0, op.sharpen ?? 0.6)));
+    gl.uniform1f(u('uDeblur'), Math.min(1, Math.max(0, op.deblur ?? 0.35)));
+    gl.uniform1f(u('uDeband'), Math.min(1, Math.max(0, op.deband ?? 0.1)));
     gl.uniform1f(u('uMicro'), Math.min(0.35, Math.max(0, op.micro ?? 0.16)));
     gl.uniform1f(u('uClarity'), Math.min(0.25, Math.max(0, op.clarity ?? 0.15)));
     gl.uniform1f(uTemporal, 0); // 1º quadro não tem anterior válido
@@ -363,12 +390,18 @@ async function tentarAcelerado(
           const rvfc = (video as any).requestVideoFrameCallback;
           if (rvfc) rvfc.call(video, tick); else requestAnimationFrame(() => tick());
         };
-        // Backpressure: encoder atrasado pausa a reprodução até drenar.
+        // Backpressure com verificação de abort/erro (evita loop infinito).
         if (videoEncoder.encodeQueueSize > 8) {
           video.pause();
           const esperar = () => {
-            if (videoEncoder.encodeQueueSize <= 2) { video.play().catch(() => {}); agendar(); }
-            else setTimeout(esperar, 20);
+            if (op.signal?.aborted) return reject(new Error('cancelado'));
+            if (erroEncode) return reject(erroEncode);
+            if (videoEncoder.state !== 'configured' || videoEncoder.encodeQueueSize <= 2) {
+              video.play().catch(() => {});
+              agendar();
+            } else {
+              setTimeout(esperar, 20);
+            }
           };
           esperar();
         } else agendar();
@@ -380,12 +413,12 @@ async function tentarAcelerado(
     video.pause();
     video.playbackRate = 1;
   }
-  if (abortar) { try { videoEncoder.close(); } catch {} return null; }
+  if (abortar || erroEncode) { try { if (videoEncoder.state !== 'closed') videoEncoder.close(); } catch {} return null; }
   // Garantia: quadro faltando demais = vídeo picotado, rejeita.
   const esperados = Math.round(duracao * fps);
-  if (codificados < esperados * 0.88) { try { videoEncoder.close(); } catch {} return null; }
-  await videoEncoder.flush();
-  videoEncoder.close();
+  if (codificados < esperados * 0.88) { try { if (videoEncoder.state !== 'closed') videoEncoder.close(); } catch {} return null; }
+  if (videoEncoder.state === 'configured') await videoEncoder.flush();
+  if (videoEncoder.state !== 'closed') videoEncoder.close();
   if (erroEncode) return null;
 
   if (audioBuf) {
@@ -399,25 +432,30 @@ async function tentarAcelerado(
     });
     const totalAmostras = Math.min(audioBuf.length, Math.floor(duracao * audioBuf.sampleRate));
     const bloco = 1024;
-    for (let inicio = 0; inicio < totalAmostras; inicio += bloco) {
-      if (erroEncode) return null;
-      const qtd = Math.min(bloco, totalAmostras - inicio);
-      const dados = new Float32Array(qtd * canais);
-      for (let c = 0; c < canais; c++) {
-        dados.set(audioBuf.getChannelData(c).subarray(inicio, inicio + qtd), c * qtd);
+    try {
+      for (let inicio = 0; inicio < totalAmostras; inicio += bloco) {
+        if (op.signal?.aborted) throw new Error('cancelado');
+        if (erroEncode) return null;
+        const qtd = Math.min(bloco, totalAmostras - inicio);
+        const dados = new Float32Array(qtd * canais);
+        for (let c = 0; c < canais; c++) {
+          dados.set(audioBuf.getChannelData(c).subarray(inicio, inicio + qtd), c * qtd);
+        }
+        const audioData = new W.AudioData({
+          format: 'f32-planar', sampleRate: audioBuf.sampleRate,
+          numberOfFrames: qtd, numberOfChannels: canais,
+          timestamp: Math.round((inicio / audioBuf.sampleRate) * 1_000_000),
+          data: dados,
+        });
+        audioEncoder.encode(audioData);
+        audioData.close();
+        if (audioEncoder.encodeQueueSize > 50) await new Promise((r) => setTimeout(r, 5));
       }
-      const audioData = new W.AudioData({
-        format: 'f32-planar', sampleRate: audioBuf.sampleRate,
-        numberOfFrames: qtd, numberOfChannels: canais,
-        timestamp: Math.round((inicio / audioBuf.sampleRate) * 1_000_000),
-        data: dados,
-      });
-      audioEncoder.encode(audioData);
-      audioData.close();
-      if (audioEncoder.encodeQueueSize > 50) await new Promise((r) => setTimeout(r, 5));
+      if (erroEncode) return null;
+      if (audioEncoder.state === 'configured') await audioEncoder.flush();
+    } finally {
+      try { if (audioEncoder.state !== 'closed') audioEncoder.close(); } catch {}
     }
-    await audioEncoder.flush();
-    audioEncoder.close();
     if (erroEncode) return null;
   }
 
@@ -498,7 +536,14 @@ export async function melhorarViaElementoVideo(
     const rapido = await tentarAcelerado(fonte, video, canvas, desenhar, outW, outH, op)
       .catch((e) => { if (op.signal?.aborted) throw e; return null; });
     if (rapido) return rapido;
-    video.currentTime = 0;
+    if (video.currentTime > 0.05) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 2000);
+        const done = () => { clearTimeout(timer); video.removeEventListener('seeked', done); resolve(); };
+        video.addEventListener('seeked', done, { once: true });
+        video.currentTime = 0;
+      });
+    }
 
     // Grava na taxa da fonte: forçar 60fps numa fonte de 30 só dobra o
     // trabalho do encoder com quadro repetido (era parte da demora).
@@ -506,61 +551,67 @@ export async function melhorarViaElementoVideo(
     const stream = (canvas as any).captureStream(fpsFonte) as MediaStream;
     let audioCtx: AudioContext | null = null;
     let audioRoteado = false;
+    let recorder: MediaRecorder | null = null;
     try {
-      const AC = window.AudioContext || (window as any).webkitAudioContext;
-      audioCtx = new AC();
-      await audioCtx.resume().catch(() => {});
-      video.muted = false; // fonte WebAudio não sai no alto-falante (sem destino)
-      const origem = audioCtx.createMediaElementSource(video);
-      const destino = audioCtx.createMediaStreamDestination();
-      origem.connect(destino);
-      destino.stream.getAudioTracks().forEach((t) => { stream.addTrack(t); audioRoteado = true; });
-    } catch { audioCtx = null; }
-    // Fonte com áudio e saída muda = melhoria inválida: rejeita pra quem
-    // chama cair no próximo caminho/original, nunca entregar mudo.
-    if (op.temAudio && !audioRoteado) throw new Error('áudio não capturável neste navegador');
+      try {
+        const AC = window.AudioContext || (window as any).webkitAudioContext;
+        audioCtx = new AC();
+        await audioCtx.resume().catch(() => {});
+        video.muted = false; // fonte WebAudio não sai no alto-falante (sem destino)
+        const origem = audioCtx.createMediaElementSource(video);
+        const destino = audioCtx.createMediaStreamDestination();
+        origem.connect(destino);
+        destino.stream.getAudioTracks().forEach((t) => { stream.addTrack(t); audioRoteado = true; });
+      } catch {
+        if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
+      }
+      // Fonte com áudio e saída muda = melhoria inválida: rejeita pra quem
+      // chama cair no próximo caminho/original, nunca entregar mudo.
+      if (op.temAudio && !audioRoteado) throw new Error('áudio não capturável neste navegador');
 
-    const mime = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm']
-      .find((m) => MediaRecorder.isTypeSupported(m)) || '';
-    const ext = mime.includes('mp4') ? 'mp4' : 'webm';
-    // Bitrate bem alto: a melhoria não pode morrer na gravação.
-    const bps = Math.round(Math.min(16_000_000, Math.max(6_000_000, outW * outH * 30 * 0.2)));
-    const recorder = new MediaRecorder(stream, mime
-      ? { mimeType: mime, videoBitsPerSecond: bps, audioBitsPerSecond: 192_000 }
-      : { videoBitsPerSecond: bps });
-    const pedacos: Blob[] = [];
-    recorder.ondataavailable = (e) => { if (e.data.size > 0) pedacos.push(e.data); };
-    const terminado = new Promise<void>((resolve) => { recorder.onstop = () => resolve(); });
+      const mime = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm']
+        .find((m) => MediaRecorder.isTypeSupported(m)) || '';
+      const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+      // Bitrate bem alto: a melhoria não pode morrer na gravação.
+      const bps = Math.round(Math.min(16_000_000, Math.max(6_000_000, outW * outH * 30 * 0.2)));
+      recorder = new MediaRecorder(stream, mime
+        ? { mimeType: mime, videoBitsPerSecond: bps, audioBitsPerSecond: 192_000 }
+        : { videoBitsPerSecond: bps });
+      const pedacos: Blob[] = [];
+      recorder.ondataavailable = (e) => { if (e.data.size > 0) pedacos.push(e.data); };
+      const terminado = new Promise<void>((resolve) => { recorder!.onstop = () => resolve(); });
 
-    recorder.start(500);
-    await video.play();
-    await new Promise<void>((resolve, reject) => {
-      let ultimoTempo = -1;
-      let paradoDesde = performance.now();
-      const tick = () => {
-        desenhar();
-        op.onProgress?.(Math.min(99, Math.round((video.currentTime / video.duration) * 100)));
-        if (video.currentTime !== ultimoTempo) { ultimoTempo = video.currentTime; paradoDesde = performance.now(); }
-        if (op.signal?.aborted) { video.pause(); return reject(new Error('cancelado')); }
-        if (video.ended || video.currentTime >= video.duration - 0.05) return resolve();
-        if (performance.now() - paradoDesde > 15_000) return reject(new Error('vídeo travou na melhoria'));
-        const rvfc = (video as any).requestVideoFrameCallback;
-        if (rvfc) rvfc.call(video, tick); else requestAnimationFrame(tick);
-      };
-      tick();
-    });
-    video.pause();
-    recorder.stop();
-    await terminado;
-    if (audioCtx) audioCtx.close().catch(() => {});
-    const blob = new Blob(pedacos, { type: mime || 'video/webm' });
-    if (blob.size < 100_000) throw new Error('gravação da melhoria saiu vazia');
-    // Validação da saída: dimensões certas e duração plausível. WebM do
-    // MediaRecorder pode vir com duration=Infinity — isso não é
-    // corrupção; só rejeita duração finita muito fora do esperado.
-    await validarSaida(blob, outW, outH, video.duration);
-    op.onProgress?.(99);
-    return { blob, ext: ext as 'mp4' | 'webm' };
+      recorder.start(500);
+      await video.play();
+      await new Promise<void>((resolve, reject) => {
+        let ultimoTempo = -1;
+        let paradoDesde = performance.now();
+        const tick = () => {
+          desenhar();
+          op.onProgress?.(Math.min(99, Math.round((video.currentTime / video.duration) * 100)));
+          if (video.currentTime !== ultimoTempo) { ultimoTempo = video.currentTime; paradoDesde = performance.now(); }
+          if (op.signal?.aborted) { video.pause(); return reject(new Error('cancelado')); }
+          if (video.ended || video.currentTime >= video.duration - 0.05) return resolve();
+          if (performance.now() - paradoDesde > 15_000) return reject(new Error('vídeo travou na melhoria'));
+          const rvfc = (video as any).requestVideoFrameCallback;
+          if (rvfc) rvfc.call(video, tick); else requestAnimationFrame(tick);
+        };
+        tick();
+      });
+      video.pause();
+      if (recorder.state !== 'inactive') recorder.stop();
+      await terminado;
+      const blob = new Blob(pedacos, { type: mime || 'video/webm' });
+      if (blob.size < 100_000) throw new Error('gravação da melhoria saiu vazia');
+      await validarSaida(blob, outW, outH, video.duration);
+      op.onProgress?.(99);
+      return { blob, ext: ext as 'mp4' | 'webm' };
+    } finally {
+      try { video.pause(); } catch {}
+      try { if (recorder && recorder.state !== 'inactive') recorder.stop(); } catch {}
+      try { stream.getTracks().forEach((t) => t.stop()); } catch {}
+      if (audioCtx) audioCtx.close().catch(() => {});
+    }
   } finally {
     video.removeAttribute('src');
     URL.revokeObjectURL(url);

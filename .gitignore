@@ -2,23 +2,10 @@ node_modules/
 build/
 dist/
 coverage/
-.vercel/
 .DS_Store
-Thumbs.db
 *.log
 .env*
 !.env.example
-
-# editores
-.vscode/
-.idea/
-*.swp
-
-# um lockfile so: package-lock.json (npm)
-bun.lock
-bun.lockb
-yarn.lock
-pnpm-lock.yaml
 
 # motor ffmpeg.wasm copiado no build (vem do npm, nao do git)
 public/ffmpeg/
