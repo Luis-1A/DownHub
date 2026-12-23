@@ -462,7 +462,7 @@ export function remuxarVideoComAudio(videoBuf: Buffer, audioBuf: Buffer): Result
 const HOSTS_PERMITIDOS = [
   '.cdninstagram.com', '.fbcdn.net', '.rapidcdn.app',
   '.tiktokcdn-us.com', '.tiktokcdn.com', '.tiktokv.com', '.tiktokv.us',
-  '.tiktok.com', '.muscdn.com'
+  '.tiktok.com', '.muscdn.com', '.googlevideo.com'
 ];
 function urlPermitida(raw: string): URL | null {
   try {
