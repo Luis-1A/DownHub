@@ -31,8 +31,6 @@ export default async function handler(req: any, res: any) {
     const cleanUrls = urls.filter((u) => typeof u === 'string' && u.trim()).slice(0, 15);
     const results = await Promise.allSettled(
       cleanUrls.map(async (u) => {
-        // YouTube desativado (11/12/2026): nem tenta resolver; o urso avisa na UI.
-        if (/youtu\.?be|youtube\.com/i.test(u)) throw new Error('YOUTUBE_DISABLED');
         const item = await resolveMediaUrl(u.trim());
         if (!item) throw new Error('Não encontrado');
         return item;

@@ -87,22 +87,7 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
 
     const cleanUrl = url.trim();
 
-    // YouTube desativado (decisão do Luis, 11/12/2026): bloqueio só no fluxo.
-    // O código de extração do YouTube em nucleo/extractors.ts não foi mexido.
-    const ytHost = (() => {
-      try {
-        return new URL(cleanUrl).hostname.replace(/^www\./, '');
-      } catch {
-        return '';
-      }
-    })();
-    if (ytHost === 'youtube.com' || ytHost.endsWith('.youtube.com') || ytHost === 'youtu.be') {
-      return res.status(503).json({
-        success: false,
-        youtubeDisabled: true,
-        error: 'O YouTube não está funcionando no momento. 🐻 Tente um link do TikTok ou do Instagram!'
-      });
-    }
+    // YouTube reativado 22/12/2026: yt-dlp sem cookies + EJS.
 
     const mode = (reqMode === 'audio' || format === 'audio') ? 'audio' : 'auto';
 
@@ -230,8 +215,6 @@ app.post('/api/batch', async (req, res) => {
     const cleanUrls = urls.filter((u) => typeof u === 'string' && u.trim()).slice(0, 15);
     const results = await Promise.allSettled(
       cleanUrls.map(async (u) => {
-        // YouTube desativado (11/12/2026): nem tenta resolver; o urso avisa na UI.
-        if (/youtu\.?be|youtube\.com/i.test(u)) throw new Error('YOUTUBE_DISABLED');
         const item = await resolveMediaUrl(u);
         if (!item) throw new Error('Não encontrado');
         return item;

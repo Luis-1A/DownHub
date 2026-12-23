@@ -104,7 +104,7 @@ function detectarRede(url: string): string {
 // YouTube um dia, basta trocar YOUTUBE_DESATIVADO para false e devolver o
 // YouTube aos destaques abaixo.
 // ---------------------------------------------------------------------------
-const YOUTUBE_DESATIVADO = true;
+const YOUTUBE_DESATIVADO = false;
 
 function isYouTubeUrl(raw: string): boolean {
   try {

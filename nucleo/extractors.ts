@@ -2300,6 +2300,7 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
     ];
     if (nodePath && fs.existsSync(nodePath)) {
       args.push('--js-runtimes', `node:${nodePath}`);
+      args.push('--remote-components', 'ejs:github');
     }
     if (fs.existsSync('/usr/bin/ffmpeg')) {
       args.push('--ffmpeg-location', '/usr/bin/ffmpeg');
