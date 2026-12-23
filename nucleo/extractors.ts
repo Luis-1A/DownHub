@@ -634,6 +634,7 @@ export interface ExtractedMedia {
   // sem botão de vídeo/melhorado nem criar-vídeo-da-foto.
   somenteCapa?: boolean;
   musica?: string;
+  rotasIg?: string[];
 }
 
 
@@ -1505,8 +1506,11 @@ export async function tryInstagramEmbed(
 type RotaIg = 'polaris-html' | 'embed' | 'polaris-api' | 'oembed';
 const cacheIg = new Map<string, { exp: number; valor: ExtractedMedia }>();
 const backoffIg = new Map<RotaIg, { ate: number; falhas: number }>();
+const statusRotasIg = new Map<string, string[]>();
+function shortcodeIg(u: string): string { return u.match(/instagram\.com\/(?:p|reel|reels|tv)\/([^/?#&]+)/i)?.[1] || ''; }
 function logRotaIg(rota: RotaIg, shortcode: string, ok: boolean, motivo: string) {
   console.log(`[downhub] ig rota=${rota} shortcode=${shortcode} ok=${ok} motivo=${motivo}`);
+  const arr = statusRotasIg.get(shortcode) || []; arr.push(`${rota}:${ok ? 'ok' : motivo}`); statusRotasIg.set(shortcode, arr.slice(-8));
 }
 function rotaEmBackoff(rota: RotaIg): boolean {
   const b = backoffIg.get(rota);
@@ -1696,6 +1700,7 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
     sourceUrl: url,
     somenteCapa: ehReel || undefined,
     musica: metaIg.musica,
+    rotasIg: statusRotasIg.get(shortcode),
     somenteCapaDefinitiva: ehReel || undefined,
     format: 'JPG',
     hasAudio: false,
@@ -2670,10 +2675,28 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
   // 2. Instagram: try dedicated Instagram engine (instagram-url-direct, APIs, Cobalt, yt-dlp)
   if (platform.key === 'instagram') {
     const insta = await tryInstagram(url);
-    if (insta && ((insta.directVideoUrl && urlVideoPossivel(insta.directVideoUrl)) || insta.mediaType === 'image' || insta.mediaType === 'audio')) return insta;
-    const ytdl = await tryYtDlp(url);
-    if (ytdl && ytdl.directVideoUrl) return ytdl;
-    if (insta) return insta; // embed fallback (post privado/sem acesso)
+    if (insta?.directVideoUrl && urlVideoPossivel(insta.directVideoUrl)) return insta;
+    if (insta?.mediaType === 'audio') return insta;
+    // Só capa/foto: yt-dlp (extract de formatos, sem cookies/conta)
+    // tenta o vídeo real antes de aceitar a capa honesta.
+    const ytdl = await tryYtDlp(url).catch(() => null);
+    if (ytdl?.directVideoUrl) {
+      // DASH VP9 alto vem sem audio: prefere progressivo com audio
+      // embutido (sem perda, sem mux), sondando os candidatos.
+      const candidatos = [...new Set([ytdl.directVideoUrl, ...(ytdl.qualities || []).map((q) => q.url)])].filter(Boolean);
+      let escolhido: { url: string; sonda: SondaMp4 | null } | null = null;
+      for (const c of candidatos.slice(0, 6)) {
+        if (!(await videoRealConfirmado(c))) continue;
+        const sonda = await sondarMp4(c).catch(() => null);
+        if (sonda?.temVideo && sonda.temAudio) { escolhido = { url: c, sonda }; break; }
+        if (!escolhido && sonda?.temVideo) escolhido = { url: c, sonda };
+      }
+      if (escolhido) {
+        logRotaIg('oembed', shortcodeIg(url), true, `yt-dlp video ${escolhido.sonda?.width}x${escolhido.sonda?.height} audio=${escolhido.sonda?.temAudio ? 'sim' : 'separado'}`);
+        return { ...ytdl, directVideoUrl: escolhido.url, width: escolhido.sonda?.width || ytdl.width, height: escolhido.sonda?.height || ytdl.height, duration: Math.round(escolhido.sonda?.duration || ytdl.duration || 0), hasAudio: escolhido.sonda?.temAudio, audioBitrateKbps: escolhido.sonda?.audioBitrateKbps, videoBitrateKbps: escolhido.sonda?.videoBitrateKbps, title: insta?.title && !/só capa/i.test(insta.title) ? insta.title : ytdl.title, author: insta?.author || ytdl.author, thumbnail: insta?.thumbnail || ytdl.thumbnail, musica: insta?.musica };
+      }
+    }
+    if (insta) return insta;
   }
 
   // 3. Twitter / X: try FXTwitter / VxTwitter first, then yt-dlp
