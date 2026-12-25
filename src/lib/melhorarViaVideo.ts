@@ -1,4 +1,4 @@
-// Melhoria de qualidade via elemento <video> + WebGL2 + MediaRecorder.
+import { validarFrameEnhanced } from './validarFrame'; // Melhoria de qualidade via elemento <video> + WebGL2 + MediaRecorder.
 //
 // Por que existe: o WebCodecs de muitos navegadores não decodifica HEVC,
 // mas o player do aparelho costuma decodificar por hardware. Este caminho
@@ -98,9 +98,9 @@ void main(){
   vec3 blur = somaBlur / max(pesoBlur, 1e-5);
   // Área plana recebe mais limpeza (é onde o bloco aparece);
   // borda forte recebe pouca (não apagar detalhe real).
-  float faixa = luma(maximo - minimo);
+  float faixa = luma(maximo - minimo); float protecaoTexto = 1.0 - smoothstep(0.18, 0.42, faixa);
   float plana = 1.0 - smoothstep(0.02, 0.16, faixa);
-  vec3 base = mix(center, suave, clamp(uDenoise,0.0,1.0) * mix(0.3, 1.0, plana));
+  vec3 base = mix(center, suave, clamp(uDenoise,0.0,1.0) * mix(0.3, 1.0, plana) * protecaoTexto);
   // Deblock na grade de 8px do codec: suaviza mais só na fronteira do
   // bloco e só em área plana (borda real que cruza a grade fica).
   vec2 celula = mod(uv * uSrcSize, 8.0);
@@ -118,9 +118,9 @@ void main(){
   // Unsharp mask + desborrado multi-escala com trava anti-halo.
   vec3 detalheBruto = base - blur;
   float limiar = mix(0.014, 0.004, clamp(uDeblur, 0.0, 1.0));
-  vec3 detalheCoring = sign(detalheBruto) * max(abs(detalheBruto) - limiar, 0.0);
-  float k = uSharpen * 1.55 * (1.0 - 0.40 * smoothstep(0.14, 0.48, faixa));
-  vec3 nitido = base + k * detalheCoring;
+  float detalheLuma = luma(detalheBruto); float detalheCoring = sign(detalheLuma) * max(abs(detalheLuma) - limiar, 0.0);
+  float k = uSharpen * 1.55 * protecaoTexto;
+  vec3 nitido = base + vec3(k * detalheCoring);
   if (uDeblur > 0.01) {
     vec3 n3 = texture(uTex, uv + vec2(0.0, -3.0 * uTexel.y)).rgb;
     vec3 s3 = texture(uTex, uv + vec2(0.0,  3.0 * uTexel.y)).rgb;
@@ -128,11 +128,11 @@ void main(){
     vec3 w3 = texture(uTex, uv + vec2(-3.0 * uTexel.x, 0.0)).rgb;
     vec3 blurLargo = (n3 + s3 + e3 + w3) * 0.25;
     float dLargo = luma(base - blurLargo);
-    nitido += uDeblur * 0.24 * tanh(dLargo * 5.8);
+    nitido += vec3(uDeblur * 0.24 * protecaoTexto * tanh(dLargo * 5.8));
   }
   // Clarity: contraste local largo só na luma, com teto baixo via tanh
-  float clarityDelta = uClarity * 0.16 * tanh((luma(base) - luma(blur)) * 5.0);
-  nitido += clarityDelta;
+  float clarityDelta = uClarity * 0.16 * protecaoTexto * tanh((luma(base) - luma(blur)) * 5.0);
+  nitido += vec3(clarityDelta);
   vec3 margem = (maximo - minimo) * mix(0.10, 0.20, clamp(uDeblur, 0.0, 1.0)) + 0.006;
   nitido = clamp(nitido, minimo - margem, maximo + margem);
   float detLo = mix(0.006, 0.002, clamp(uDeblur, 0.0, 1.0));
@@ -146,18 +146,18 @@ void main(){
   float l = luma(col);
   float satAtual = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));
   float apagada = 1.0 - clamp(satAtual*2.4, 0.0, 1.0);
-  float vib = 1.0 + uMicro * 0.9 * apagada * apagada;
+  float vib = 1.0 + uMicro * 0.9 * apagada * apagada * protecaoTexto;
   col = l + (col - l) * vib;
   // Deband só quando uDeband > 0 (não borrar vídeos desfocados).
   if (uDeband > 0.01) {
     col = mix(col, blur, plana * clamp(uDeband, 0.0, 1.0) * 0.18);
   }
-  col += 0.010 * (1.0 - l) * (1.0 - l);
+  // sem lift: levantar a sombra lavava o texto escuro
   float r1 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898,78.233))) * 43758.5453);
   float r2 = fract(sin(dot(gl_FragCoord.xy + 17.0, vec2(26.651,41.313))) * 28001.8384);
   float grao = (r1 + r2 - 1.0) / 255.0 * mix(0.4, 1.0, plana);
   col += grao;
-  fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+  col = mix(center, col, protecaoTexto); fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
 interface RenderizadorGL {
