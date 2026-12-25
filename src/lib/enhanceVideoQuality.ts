@@ -1,5 +1,5 @@
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
-import { EFICIENCIA } from './melhorarQualidade';
+import { EFICIENCIA } from './melhorarQualidade'; import { validarFrameEnhanced } from './validarFrame';
 
 export type EnhanceStage =
   | 'checking'
@@ -1173,7 +1173,7 @@ export async function enhanceVideoQuality(
           // Mistura forte só em área plana (bloco some); em detalhe,
           // teto baixo pra nunca plastificar pele/texto.
           float mixAmt = clamp(uDenoise * 0.55 + uDeblock * 0.55 * flatFactor, 0.0, 0.85)
-            * mix(0.45, 1.0, flatFactor);
+            * mix(0.45, 1.0, flatFactor) * (1.0 - smoothstep(0.18, 0.42, localGrad));
           fragColor = vec4(mix(center, denoised, mixAmt), 1.0);
         }
       `;
@@ -1296,15 +1296,15 @@ export async function enhanceVideoQuality(
           // Convolução em cruz + coring suave (não mata borda borrada)
           vec3 sharpened = (c + (n + s + e + w) * weight) / max(vec3(0.1), 1.0 + 4.0 * weight);
           float coring = mix(0.008, 0.003, clamp(uDeblur, 0.0, 1.0));
-          vec3 ganho = sharpened - c;
-          ganho = sign(ganho) * max(abs(ganho) - coring, 0.0);
-          sharpened = clamp(c + ganho, minRGB * 0.985, maxRGB * 1.015 + 0.002);
+          float ganhoLuma = luma(sharpened - c);
+          ganhoLuma = sign(ganhoLuma) * max(abs(ganhoLuma) - coring, 0.0);
+          sharpened = clamp(c + vec3(ganhoLuma), minRGB * 0.985, maxRGB * 1.015 + 0.002);
 
           // Em vídeos borrados, reduz o limiar da máscara para recuperar bordas suaves
-          float contrastSpan = luma(maxRGB - minRGB);
+          float contrastSpan = luma(maxRGB - minRGB); float protecaoTexto = 1.0 - smoothstep(0.18, 0.42, contrastSpan);
           float maskLo = mix(0.008, 0.003, clamp(uDeblur, 0.0, 1.0));
           float maskHi = mix(0.045, 0.025, clamp(uDeblur, 0.0, 1.0));
-          float detailMask = smoothstep(maskLo, maskHi, contrastSpan);
+          float detailMask = smoothstep(maskLo, maskHi, contrastSpan) * protecaoTexto;
           vec3 col = mix(c, sharpened, detailMask * clamp(uSharpen * 1.12, 0.0, 1.0));
 
           // Deblur multi-escala (médio 2px + largo 4px) com anti-halo via tanh
@@ -1323,7 +1323,7 @@ export async function enhanceVideoQuality(
 
             float dMid = luma(col - media2);
             float dWide = luma(col - media4);
-            float boost = (0.20 * tanh(dMid * 6.5) + 0.14 * tanh(dWide * 5.0)) * uDeblur;
+            float boost = (0.20 * tanh(dMid * 6.5) + 0.14 * tanh(dWide * 5.0)) * uDeblur * protecaoTexto;
             float antiHalo = mix(0.65, 1.0, detailMask);
             vec3 deblurred = col + boost * antiHalo;
             vec3 faixaLarga = max(max(max(n2, s2), max(e2, w2)), max(max(n4, s4), max(e4, w4)));
@@ -1339,21 +1339,21 @@ export async function enhanceVideoQuality(
             vec3 e2 = texture(uTex, vUv + vec2( 2.0 * uDstTexelSize.x, 0.0)).rgb;
             vec3 w2 = texture(uTex, vUv + vec2(-2.0 * uDstTexelSize.x, 0.0)).rgb;
             float mediaLarga = (luma(n2) + luma(s2) + luma(e2) + luma(w2)) * 0.25;
-            col += uClarity * 0.16 * tanh((luma(c) - mediaLarga) * 5.0) * detailMask;
+            col += vec3(uClarity * 0.16 * protecaoTexto * tanh((luma(c) - mediaLarga) * 5.0) * detailMask);
           }
 
           // Micro-contraste sutil (S-curve suave + vibrância protegida)
           if (uMicroContrast > 0.001) {
             float y = luma(col);
             float sCurve = y * y * (3.0 - 2.0 * y);
-            float targetY = mix(y, sCurve, uMicroContrast);
+            float targetY = mix(y, sCurve, uMicroContrast * protecaoTexto);
             col *= targetY / max(y, 1e-4);
 
             float mxC = max(col.r, max(col.g, col.b));
             float mnC = min(col.r, min(col.g, col.b));
             float sat = mxC - mnC;
             float apagada = 1.0 - clamp(sat * 2.4, 0.0, 1.0);
-            float vibBoost = uMicroContrast * 0.9 * apagada * apagada;
+            float vibBoost = uMicroContrast * 0.9 * apagada * apagada * protecaoTexto;
             col = mix(vec3(luma(col)), col, 1.0 + vibBoost);
           }
 
@@ -1365,11 +1365,11 @@ export async function enhanceVideoQuality(
           }
           // Lift de sombra leve + grão triangular fino anti-banding
           float yFinal = luma(col);
-          col += 0.010 * (1.0 - yFinal) * (1.0 - yFinal);
+          // sem lift: levantar a sombra lavava o texto escuro
           float grao = (ign(gl_FragCoord.xy) + ign(gl_FragCoord.xy + 31.0) - 1.0)
             / 255.0 * mix(0.4, 1.0, plana);
           col = clamp(col + grao, 0.0, 1.0);
-          fragColor = vec4(col, 1.0);
+          col = mix(c, col, protecaoTexto); fragColor = vec4(col, 1.0);
         }
       `;
 
@@ -2068,7 +2068,7 @@ export async function enhanceVideoQuality(
     emitAudioUpTo(Number.POSITIVE_INFINITY);
 
     muxer.finalize();
-    const enhancedBlob = new Blob([target.buffer], { type: 'video/mp4' });
+    const enhancedBlob = new Blob([target.buffer], { type: 'video/mp4' }); const frameValidado = await validarFrameEnhanced(originalBlob, enhancedBlob); if (!frameValidado.ok) return fallbackResult(frameValidado.motivo);
 
     emitProgress({
       stage: 'done',
