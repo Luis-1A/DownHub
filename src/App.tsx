@@ -1610,6 +1610,28 @@ export function App() {
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   };
 
+  // Saída menor que a fonte nunca é "melhorada": sem dimensão sondável
+  // ou abaixo de 90% da largura/altura da fonte, a saída é rejeitada e
+  // o fluxo cai pro próximo caminho/original rotulado.
+  const sondarDimensoes = (blob: Blob) => new Promise<{ dur: number; w: number; h: number }>((resolve) => {
+    const v = document.createElement('video');
+    const u = URL.createObjectURL(blob);
+    let feito = false;
+    const fim = (r: { dur: number; w: number; h: number }) => {
+      if (!feito) { feito = true; URL.revokeObjectURL(u); resolve(r); }
+    };
+    setTimeout(() => fim({ dur: 0, w: 0, h: 0 }), 5000);
+    v.onloadedmetadata = () => fim({ dur: v.duration || 0, w: v.videoWidth || 0, h: v.videoHeight || 0 });
+    v.onerror = () => fim({ dur: 0, w: 0, h: 0 });
+    v.src = u;
+  });
+  const dimensoesOk = (sonda: { w: number; h: number }, largFonte: number, altFonte: number) =>
+    sonda.w > 0 && sonda.h > 0
+    && (!largFonte || sonda.w >= largFonte * 0.9)
+    && (!altFonte || sonda.h >= altFonte * 0.9);
+  const duracaoOk = (durSaida: number, durFonte: number) =>
+    !durFonte || (durSaida > 0 && isFinite(durSaida)
+      && Math.abs(durSaida - durFonte) <= Math.max(1, durFonte * 0.05));
   const melhorarArquivoLocal = async (file: File) => {
     if (melhorando) return;
     const controle = new AbortController();
@@ -1638,6 +1660,12 @@ export function App() {
       const stats = lerRelatorioHeader(resp);
       const blob = await resp.blob();
       if (blob.size < 1024) throw new Error('Vídeo melhorado saiu vazio.');
+      const sondaArquivo = await sondarDimensoes(file);
+      const sondaSaidaLocal = await sondarDimensoes(blob);
+      if (!dimensoesOk(sondaSaidaLocal, sondaArquivo.w, sondaArquivo.h)
+        || !duracaoOk(sondaSaidaLocal.dur, sondaArquivo.dur)) {
+        throw new Error('O vídeo melhorado saiu menor que o original, então não baixei como melhorado. Seu arquivo original continua no aparelho.');
+      }
       if (stats) setRelatorioMelhoria(stats);
       dispararDownloadBlob(blob, baseNome, 'mp4', modoMelhoria === 'desborrado' ? 'desborrado' : 'melhorado');
       const ganhoTxt = stats && typeof stats.ganhoNitidezPct === 'number' && stats.ganhoNitidezPct > 0
@@ -1706,7 +1734,10 @@ export function App() {
             setMelhorando(90);
             const stats = lerRelatorioHeader(respSrv);
             const blobSrv = await respSrv.blob();
-            if (blobSrv.size > 10_000) {
+            const sondaSrv = await sondarDimensoes(blobSrv);
+          if (blobSrv.size > 10_000
+            && dimensoesOk(sondaSrv, media.width || stats?.larguraAntes || 0, media.height || stats?.alturaAntes || 0)
+            && duracaoOk(sondaSrv.dur, media.duration || 0)) {
               if (stats) setRelatorioMelhoria(stats);
               baixarBlob(blobSrv, 'mp4', modoMelhoria === 'desborrado' ? 'desborrado' : 'melhorado');
               const ganhoTxt = stats && typeof stats.ganhoNitidezPct === 'number' && stats.ganhoNitidezPct > 0
@@ -1773,6 +1804,7 @@ export function App() {
       const validarBitrate = async (blob: Blob): Promise<boolean> => {
         const sonda = await sondarBlob(blob);
         if (!sonda.dur || !isFinite(sonda.dur) || sonda.dur <= 0) return false;
+        if (!dimensoesOk(sonda, sondaFonte.w || media.width || 0, sondaFonte.h || media.height || 0)) return false;
         if (durFonteReal > 0 && Math.abs(sonda.dur - durFonteReal) > Math.max(1, durFonteReal * 0.05)) return false;
         const kbpsReal = (blob.size * 8) / sonda.dur / 1000;
         return kbpsReal >= pisoKbps;
@@ -1871,7 +1903,8 @@ export function App() {
               ]);
               const sondaRemux = await sondarBlob(remontado);
               if (sondaRemux.dur > 0 && durFonteReal > 0
-                  && Math.abs(sondaRemux.dur - durFonteReal) <= Math.max(1, durFonteReal * 0.05)) {
+                  && Math.abs(sondaRemux.dur - durFonteReal) <= Math.max(1, durFonteReal * 0.05)
+              && dimensoesOk(sondaRemux, sondaFonte.w || media.width || 0, sondaFonte.h || media.height || 0)) {
                 blobFinal = remontado;
               }
             }
