@@ -135,7 +135,7 @@ export function planejarMelhoria(v: {
     nenhuma: [0.14, 0.14, 0.38, 0.06, 1, 0.03, 0.06, 0.18, 0],
     leve:    [0.24, 0.32, 0.50, 0.09, escalaBase, 0.05, 0.10, 0.34, 0.08],
     media:   [0.30, 0.44, 0.52, 0.10, escalaBase, 0.06, 0.12, 0.48, 0.16],
-    grave:   [0.32, 0.48, 0.50, 0.11, escalaBase, 0.06, 0.13, 0.58, 0.22],
+    grave:   [0.24, 0.36, 0.28, 0.05, Math.min(escalaBase, 1.25), 0.04, 0.07, 0.30, 0.12],
   };
 
   let [denoise, deblock, sharpen, micro, escala, temporal, clarity, deblur, deband] = tabela[severidade];
@@ -143,13 +143,13 @@ export function planejarMelhoria(v: {
   // Se o vídeo foi medido como borrado (mesmo com bitrate alto!), ativa
   // desborrado multi-escala sem apagar o resto do detalhe com denoise/deband.
   if (desfoque === 'grave') {
-    deblur = Math.max(deblur, 0.85);
-    sharpen = Math.max(sharpen, 0.72);
-    clarity = Math.max(clarity, 0.18);
-    micro = Math.max(micro, 0.12);
+    deblur = Math.max(deblur, 0.45);
+    sharpen = Math.max(sharpen, 0.38);
+    clarity = Math.max(clarity, 0.10);
+    micro = Math.max(micro, 0.07);
     denoise *= 0.6;
     deband = Math.min(deband, 0.08);
-    escala = Math.max(escala, escalaBase);
+    escala = Math.min(escala, 1.25);
   } else if (desfoque === 'media') {
     deblur = Math.max(deblur, 0.62);
     sharpen = Math.max(sharpen, 0.60);
@@ -175,7 +175,7 @@ export function planejarMelhoria(v: {
     sharpen = Math.min(1, Math.max(sharpen, 0.64));
     clarity = Math.min(0.25, Math.max(clarity, 0.16));
     micro = Math.min(0.35, Math.max(micro, 0.13));
-    deband = Math.min(1, Math.max(deband, 0.18));
+    deband = Math.min(1, Math.max(deband, 0.18)); if (severidade === 'grave') { sharpen = Math.min(sharpen, 0.38); deblur = Math.min(deblur, 0.45); clarity = Math.min(clarity, 0.10); micro = Math.min(micro, 0.07); denoise = Math.min(denoise, 0.28); deband = Math.min(deband, 0.10); escala = Math.min(escala, 1.25); }
   }
 
   return {
