@@ -258,7 +258,7 @@ function criarRenderizadorGL(
   } catch { return null; }
 }
 
-async function validarSaida(blob: Blob, largura: number, altura: number, duracaoFonte: number): Promise<void> {
+async function validarSaida(blob: Blob, largura: number, altura: number, duracaoFonte: number, fonte: Blob): Promise<void> { const frame = await validarFrameEnhanced(fonte, blob); if (!frame.ok) throw new Error(frame.motivo);
   const url = URL.createObjectURL(blob);
   const sonda = document.createElement('video');
   sonda.muted = true; sonda.playsInline = true; sonda.preload = 'auto';
@@ -462,7 +462,7 @@ async function tentarAcelerado(
   muxer.finalize();
   const blob = new Blob([(muxer.target as any).buffer], { type: 'video/mp4' });
   if (blob.size < 100_000) return null;
-  await validarSaida(blob, outW, outH, duracao);
+  await validarSaida(blob, outW, outH, duracao, fonte);
   op.onProgress?.(99);
   return { blob, ext: 'mp4' };
 }
@@ -603,7 +603,7 @@ export async function melhorarViaElementoVideo(
       await terminado;
       const blob = new Blob(pedacos, { type: mime || 'video/webm' });
       if (blob.size < 100_000) throw new Error('gravação da melhoria saiu vazia');
-      await validarSaida(blob, outW, outH, video.duration);
+      await validarSaida(blob, outW, outH, video.duration, fonte);
       op.onProgress?.(99);
       return { blob, ext: ext as 'mp4' | 'webm' };
     } finally {
