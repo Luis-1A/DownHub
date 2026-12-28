@@ -38,6 +38,7 @@ import {
   musicaDaPublicacao, mostrarAvisoMusicaFoto, mostrarSomDoVideo,
   mesclarHistorico, limparDuplicadosHistorico
 } from './lib/midiaTela';
+import { registrarDownloadGlobal, falaFechamentoCiclo } from './lib/contadorDownloads';
 
 // Platform recognition map
 const REDES: Record<string, string> = {
@@ -598,6 +599,33 @@ export function App() {
     };
     return mapa[rede] || 'desconhecida';
   };
+
+  // Contador global agregado: clique em qualquer link de download
+  // direto conta 1 (sem link/IP/usuário). Downloads montados no
+  // aparelho (blob) contam nas funções que disparam o arquivo.
+  // Fire-and-forget: nunca espera nem bloqueia o download.
+  useEffect(() => {
+    const aoClicar = (e: MouseEvent) => {
+      const alvo = (e.target as HTMLElement | null)?.closest?.('a[download]') as HTMLAnchorElement | null;
+      if (!alvo || alvo.href.startsWith('blob:')) return;
+      registrarDownloadGlobal();
+    };
+    document.addEventListener('click', aoClicar, true);
+    return () => document.removeEventListener('click', aoClicar, true);
+  }, []);
+
+  // A cada virada do ciclo global de 15 dias, o urso anuncia quantos
+  // downloads o DownHub fez no período que fechou.
+  useEffect(() => {
+    let vivo = true;
+    const t = setTimeout(() => {
+      void falaFechamentoCiclo().then((fala) => {
+        if (vivo && fala) dispararHumor('festa', fala, 12000);
+      });
+    }, 2500);
+    return () => { vivo = false; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Link compartilhado pro app instalado (share_target do manifest):
   // ?url= ou ?text= com link dentro já entra no campo e processa.
@@ -1225,6 +1253,7 @@ export function App() {
     a.href = url;
     a.download = `${(media?.title || 'foto').replace(/["\r\n/\\]/g, '_')}-video.${ext}`;
     document.body.appendChild(a); a.click(); a.remove();
+    registrarDownloadGlobal();
   };
 
   const construirVideoFotoMediaRecorder = async () => {
@@ -1607,6 +1636,7 @@ export function App() {
     document.body.appendChild(a);
     a.click();
     a.remove();
+    registrarDownloadGlobal();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   };
 
@@ -1915,6 +1945,7 @@ export function App() {
       baixarBlob(blobFinal, extFinal);
       dispararHumor('festa', 'Vídeo melhorado baixando! ✨', 4000);
     } catch {
+      registrarDownloadGlobal();
       window.location.href = bestVideoUrl;
     } finally { setMelhorando(0); cancelarMelhoriaRef.current = null; }
   };
@@ -1941,10 +1972,11 @@ export function App() {
       a.href = url;
       a.download = `${(media.title || 'foto').replace(/["\r\n/\\]/g, '_')}-qualidade-maxima.jpg`;
       document.body.appendChild(a); a.click(); a.remove();
+      registrarDownloadGlobal();
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
       dispararHumor('festa', r.modo === 'maxima' ? 'Foto em qualidade máxima baixando! ✨' : 'Foto melhorada baixando! ✨', 4000);
     } catch {
-      if (!controle.signal.aborted) window.location.href = fotoAtual; // nunca impedir de baixar
+      if (!controle.signal.aborted) { registrarDownloadGlobal(); window.location.href = fotoAtual; } // nunca impedir de baixar
       else dispararHumor('triste', 'Cancelado — a foto original continua aí 😢', 4000);
     } finally { setFotoMaximaPct(0); cancelarFotoRef.current = null; }
   };
