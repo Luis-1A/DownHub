@@ -2099,23 +2099,16 @@ export function App() {
   // remontamos o MP4 no navegador no clique de baixar. Sem UI nova e
   // com fallback pro download direto se qualquer etapa falhar.
   const baixarVideo = async (e: React.MouseEvent<HTMLAnchorElement>) => {
-    // Se o alvo já é o remux do servidor, o clique baixa direto (sem
-    // remontar de novo no navegador). Qualidade menor escolhida à mão
-    // continua remontando aqui com a faixa separada.
-    if (!media?.precisaMuxAudio || ehSlideshowFotos(media) || remontandoAudio
-        || bestVideoUrl.includes('/api/remux')) {
+    if (!media?.precisaMuxAudio || ehSlideshowFotos(media) || remontandoAudio) {
       dispararHumor('festa', 'Baixando seu vídeo MP4! 🎉', 3500);
       return;
     }
-    // Defesa em profundidade: precisaMuxAudio e o alvo não é remux —
-    // nunca deixar o clique baixar proxy/direto com o áudio ruim.
-    const remux = urlDownloadPadrao(media);
-    if (remux.includes('/api/remux')) {
-      e.preventDefault();
-      dispararHumor('festa', 'Baixando seu vídeo MP4! 🎉', 3500);
-      window.location.href = remux;
-      return;
-    }
+    // Remonta no navegador (vídeo copiado + áudio AAC 128 kbps) em vez
+    // de baixar o remux do servidor: lá a faixa separada entra como MP3
+    // dentro do MP4, e MP3-em-MP4 trava na galeria do Android (medido
+    // 28/12/2026, vt.tiktok.com/ZSt6RfnL5: HEVC 1080x1920 + MP3 128k
+    // travando no Galaxy A17, que decodifica HEVC 4K por hardware).
+    // Se a remontagem falhar, o fallback abaixo é o remux do servidor.
     e.preventDefault();
     const audioFonte = media.proxyAudioUrl || media.audioUrl || '';
     if (!bestVideoUrl || !audioFonte) return;
