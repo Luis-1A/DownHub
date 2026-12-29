@@ -20,13 +20,13 @@ import {
   Clock,
   ArrowRight,
   Star,
-  Share2,
   Link2,
   Sun,
   Moon,
   Smartphone,
   ListVideo,
-  Menu
+  Menu,
+  Settings2
 } from 'lucide-react';
 import {
   proximaFala, humorDoContexto, sugestaoDoUrso, lerMemoriaUrso,
@@ -487,7 +487,6 @@ export function App() {
     Array<{ url: string; ok: boolean; titulo?: string; plataforma?: string; downloadUrl?: string; erro?: string }>
   >([]);
   const [linkCopiado, setLinkCopiado] = useState(false);
-  const [compartilhado, setCompartilhado] = useState(false);
   const [promptInstalar, setPromptInstalar] = useState<any>(null);
   const [showAllQualities, setShowAllQualities] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -495,6 +494,9 @@ export function App() {
   // Quality & Audio Volume preferences
   const [selectedQuality, setSelectedQuality] = useState<'auto' | 'max' | '1080p' | '720p' | '480p' | '360p'>('auto');
   const [selectedVolume, setSelectedVolume] = useState<'50' | '75' | '100' | '125' | '150'>('100');
+  // Tela limpa (proposta Gemini): qualidade e volume recolhidos
+  const [qualidadeAberta, setQualidadeAberta] = useState(false);
+  const [avancadoAberto, setAvancadoAberto] = useState(false);
 
   // Foto (Instagram/TikTok photo mode): foto escolhida, duração do vídeo
   // construído no navegador e resultado da montagem
@@ -1000,30 +1002,6 @@ export function App() {
       dispararHumor('feliz', 'Link direto copiado! 📋', 2500);
     } catch {
       setError('Não foi possível copiar o link. Copie manualmente da barra de endereços do download.');
-    }
-  };
-
-  // Compartilhar (Web Share API com fallback para copiar o link)
-  const compartilharMidia = async () => {
-    if (!media) return;
-    const alvo = bestVideoUrl || bestAudioUrl;
-    const absoluto = alvo ? (alvo.startsWith('http') ? alvo : `${window.location.origin}${alvo}`) : media.sourceUrl;
-    const dados = { title: `DownHub — ${media.title}`, text: `${media.title} (${media.platformLabel})`, url: absoluto };
-    try {
-      if (navigator.share) {
-        await navigator.share(dados);
-        setCompartilhado(true);
-        setTimeout(() => setCompartilhado(false), 2500);
-        return;
-      }
-      throw new Error('sem share');
-    } catch {
-      try {
-        await navigator.clipboard.writeText(absoluto);
-        setCompartilhado(true);
-        setTimeout(() => setCompartilhado(false), 2500);
-        dispararHumor('feliz', 'Sem compartilhar direto aqui — copiei o link pra você! 📋', 3000);
-      } catch {}
     }
   };
 
@@ -2901,6 +2879,7 @@ export function App() {
               </div>
             ) : (
             <div className="p-5 pb-3">
+              {(media.mediaType === 'image' || media.mediaType === 'audio' || ehPhotoMode || fotosDoCarrossel.length > 0) && (
               <div className="flex items-center gap-2 flex-wrap mb-1.5">
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[var(--lilac)] text-[#14301f]">
                   {media.platformLabel}
@@ -2945,13 +2924,14 @@ export function App() {
                   </span>
                 )}
               </div>
+              )}
 
               <h2 className="text-lg font-bold leading-snug tracking-tight text-balance">
                 {media.title}
               </h2>
 
               <p className="text-sm text-[var(--muted)] mt-1">
-                {[media.platformLabel, media.author].filter(Boolean).join(' • ')}
+                {[media.platformLabel, media.author, media.duration > 0 ? formatTime(media.duration) : null].filter(Boolean).join(' • ')}
               </p>
               {media.musica && <p className="text-xs text-[var(--muted)] mt-0.5 truncate">🎵 {media.musica}</p>}
 
@@ -2968,20 +2948,32 @@ export function App() {
                QUALITY & VOLUME & PHOTO DURATION SELECTORS
                ============================================================ */}
             {!media.botChallenge && media.mediaType !== 'image' && media.mediaType !== 'audio' && (
-              <div className="px-5 pt-1 pb-3 grid gap-4 border-t border-[var(--line)]">
-                {/* 1. SELETOR DE QUALIDADE DO VÍDEO — só as que existem, nada de "Não disp." */}
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="text-xs font-bold uppercase tracking-wider text-[var(--muted)] flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-[var(--lilac)]" />
-                      <span>Qualidade do Vídeo</span>
-                    </label>
-                    {maxAvailableHeight > 0 && (
-                    <span className="text-[11px] text-[var(--muted)]">
-                      Original: <b className="text-[var(--ink)]">{maxAvailableHeight}p</b>
-                    </span>)}
-                  </div>
+              <div className="px-5 pt-1 pb-3 grid gap-2.5">
+                {/* Tela limpa: qualidade recolhida + avançado (volume) */}
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => { setQualidadeAberta(!qualidadeAberta); setAvancadoAberto(false); }}
+                    aria-expanded={qualidadeAberta}
+                    className="flex-[1.25] min-w-0 flex items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-white/5 border border-[var(--line)] text-sm font-semibold whitespace-nowrap text-[var(--ink)] hover:bg-white/10 cursor-pointer"
+                  >
+                    Qualidade: {{ auto: 'Automática', max: 'Máxima', '1080p': '1080p', '720p': '720p', '480p': '480p', '360p': '360p' }[selectedQuality]}
+                    {qualidadeAberta ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setAvancadoAberto(!avancadoAberto); setQualidadeAberta(false); }}
+                    aria-expanded={avancadoAberto}
+                    className="flex-1 min-w-0 flex items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-white/5 border border-[var(--line)] text-sm font-semibold whitespace-nowrap text-[var(--ink)] hover:bg-white/10 cursor-pointer"
+                  >
+                    <Settings2 className="w-4 h-4" />
+                    Avançado
+                    {avancadoAberto ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                  </button>
+                </div>
 
+                {qualidadeAberta && (
+                <div>
                   <div className="flex flex-wrap gap-1.5">
                     {[
                       { key: 'auto', label: 'Automática', desc: 'Melhor real', minH: 0 },
@@ -3001,6 +2993,7 @@ export function App() {
                           type="button"
                           onClick={() => {
                             setSelectedQuality(opt.key as any);
+                            setQualidadeAberta(false);
                             dispararHumor(
                               'normal',
                               opt.key === 'auto'
@@ -3024,20 +3017,21 @@ export function App() {
                       );
                     })}
                   </div>
+                  {maxAvailableHeight > 0 && (
+                    <p className="text-[11px] text-[var(--muted)] mt-1.5">Original: <b className="text-[var(--ink)]">{maxAvailableHeight}p</b></p>
+                  )}
                 </div>
+                )}
 
-                {/* 2. CONTROLE DE VOLUME DO ÁUDIO (compacto — uma linha só) */}
+                {avancadoAberto && (
                 <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="text-xs font-bold uppercase tracking-wider text-[var(--muted)] flex items-center gap-1.5">
-                      <Volume2 className="w-3.5 h-3.5 text-[var(--peach)]" />
-                      <span>Volume do Áudio</span>
-                    </label>
-                    <span className="text-[11px] text-[var(--muted)]">
-                      {selectedVolume === '100' ? 'Original' : `${selectedVolume}% ${parseInt(selectedVolume, 10) > 100 ? '(Limiter Anti-Clipping)' : ''}`}
+                  <label className="text-xs font-bold uppercase tracking-wider text-[var(--muted)] flex items-center gap-1.5 mb-2">
+                    <Volume2 className="w-3.5 h-3.5 text-[var(--peach)]" />
+                    <span>Volume do Áudio</span>
+                    <span className="normal-case tracking-normal font-medium">
+                      {selectedVolume === '100' ? '· Original' : `· ${selectedVolume}%`}
                     </span>
-                  </div>
-
+                  </label>
                   <div className="flex gap-1 p-1 rounded-xl bg-white/5 border border-[var(--line)]">
                     {(['50', '75', '100', '125', '150'] as const).map((val) => {
                       const isSelected = selectedVolume === val;
@@ -3067,7 +3061,7 @@ export function App() {
                     })}
                   </div>
                 </div>
-
+                )}
               </div>
             )}
 
@@ -3375,15 +3369,12 @@ export function App() {
                       </div>
                       <div className="text-xs opacity-75 font-medium">
                         {(selectedQuality === 'auto' || selectedQuality === 'max')
-                          ? `Melhoria automática ✨ • ${downloadSpecs?.resLabel || topQualityLabel}${media.videoBitrateKbps ? ` • original ${media.videoBitrateKbps} kbps` : ''}${planoAparelho?.estimativa ? ` • ${planoAparelho.estimativa}` : ''}`
+                          ? `Melhoria automática ✨${planoAparelho?.estimativa ? ` • ${planoAparelho.estimativa}` : ''}`
                           : `${selectedQuality.toUpperCase()} • ${downloadSpecs?.resLabel || topQualityLabel} • Original sem perda ✓`}
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1 text-xs uppercase tracking-wider bg-[#14301f]/15 px-2.5 py-1 rounded-full">
-                    <Download className="w-3.5 h-3.5" />
-                    <span>{selectedQuality === 'auto' ? 'AUTO' : selectedQuality.toUpperCase()}</span>
-                  </div>
+                  <Download className="w-5 h-5 flex-none" />
                 </a>
               ))}
 
@@ -3451,19 +3442,16 @@ export function App() {
                     <div>
                       <div className="leading-tight">{media.mediaType === 'audio' ? 'Baixar o áudio' : 'Baixar Áudio MP3'}</div>
                       <div className="text-xs text-[var(--muted)] font-normal">
-                        {media.mediaType === 'audio' ? `Arquivo do ${media.platformLabel}${media.audioBitrateKbps ? ` • ${media.audioBitrateKbps} kbps` : ''}` : `Melhor taxa de amostragem • Volume ${selectedVolume}%`} {parseInt(selectedVolume, 10) > 100 ? '(Limiter Anti-Clipping)' : ''}
+                        {media.mediaType === 'audio' ? `Arquivo do ${media.platformLabel}` : `Volume ${selectedVolume}%`}
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1 text-xs uppercase tracking-wider bg-white/10 px-2.5 py-1 rounded-full text-[var(--muted)]">
-                    <Download className="w-3.5 h-3.5" />
-                    <span>MP3</span>
-                  </div>
+                  <Download className="w-5 h-5 flex-none text-[var(--muted)]" />
                 </a>
               )}
 
               {/* Secondary Available Qualities Toggle */}
-              {media.qualities && media.qualities.length > 2 && !media.botChallenge && (
+              {media.qualities && media.qualities.length > 2 && !media.botChallenge && (avancadoAberto || media.mediaType === 'image' || media.mediaType === 'audio') && (
                 <div className="mt-1">
                   <button
                     type="button"
@@ -3494,29 +3482,21 @@ export function App() {
                 </div>
               )}
 
-              {/* AÇÕES: COPIAR LINK, COMPARTILHAR, FAVORITAR (linha fina) */}
+              {/* AÇÕES: COPIAR LINK e FAVORITAR (ícones no rodapé) */}
               {!media.botChallenge && (bestVideoUrl || bestAudioUrl) && (
                 <div className="flex gap-1.5">
                   <button
                     type="button"
                     onClick={copiarLinkDireto}
-                    className="flex flex-1 min-w-0 items-center justify-center gap-1.5 py-2 rounded-xl bg-white/5 border border-[var(--line)] text-xs font-semibold text-[var(--ink)] hover:bg-white/10 cursor-pointer"
+                    className="flex flex-1 min-w-0 items-center justify-center gap-1.5 py-1.5 rounded-xl text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] hover:bg-white/5 cursor-pointer"
                   >
                     {linkCopiado ? <Check className="w-4 h-4 flex-none text-[var(--ok)]" /> : <Link2 className="w-4 h-4 flex-none" />}
                     <span className="truncate">{linkCopiado ? 'Link copiado!' : 'Copiar link'}</span>
                   </button>
                   <button
                     type="button"
-                    onClick={compartilharMidia}
-                    className="flex flex-1 min-w-0 items-center justify-center gap-1.5 py-2 rounded-xl bg-white/5 border border-[var(--line)] text-xs font-semibold text-[var(--ink)] hover:bg-white/10 cursor-pointer"
-                  >
-                    <Share2 className="w-4 h-4 flex-none" />
-                    <span className="truncate">{compartilhado ? 'Compartilhado!' : 'Compartilhar'}</span>
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => alternarFavorito(favoritoDaMidia(media))}
-                    className="flex flex-1 min-w-0 items-center justify-center gap-1.5 py-2 rounded-xl bg-white/5 border border-[var(--line)] text-xs font-semibold text-[var(--ink)] hover:bg-white/10 cursor-pointer"
+                    className="flex flex-1 min-w-0 items-center justify-center gap-1.5 py-1.5 rounded-xl text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] hover:bg-white/5 cursor-pointer"
                     aria-pressed={ehFavorito(media.sourceUrl)}
                   >
                     <Star className={`w-4 h-4 flex-none ${ehFavorito(media.sourceUrl) ? 'fill-[var(--peach)] text-[var(--peach)]' : ''}`} />
