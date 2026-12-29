@@ -484,11 +484,13 @@ export function buildBlanketPaths(pose: RigPose): BlanketPaths {
 
   // Canto superior do lençol (logo abaixo do cachecol/peito -> desliza até a peseira da cama)
   // Em perspectiva 1-ponto verdadeira: back = y 192, front = y 224.6
-  const restBackX = lerp(288, 356, slide);
-  const restBackY = lerp(BED_GEOM.headBack.y + 1, BED_GEOM.headBack.y + 2, slide) + breathY * 0.65;
+  // Borda de repouso sobe até os ombros e desce à frente do peito: cobre os
+  // braços aconchegados e abraça o tronco em curva, sem fatiar o corpo reto.
+  const restBackX = lerp(281, 356, slide);
+  const restBackY = lerp(BED_GEOM.headBack.y - 10, BED_GEOM.headBack.y + 2, slide) + breathY * 0.65;
 
-  const restFrontX = lerp(294, 366, slide);
-  const restFrontY = lerp(BED_GEOM.headFront.y + 1, BED_GEOM.headFront.y + 1, slide) + breathY * 0.85;
+  const restFrontX = lerp(287, 366, slide);
+  const restFrontY = lerp(BED_GEOM.headFront.y + 8, BED_GEOM.headFront.y + 1, slide) + breathY * 0.85;
 
   const pinL = pose.blanketPinMix * pose.blanketGripLWeight;
   const pinR = pose.blanketPinMix * pose.blanketGripRWeight;
@@ -508,9 +510,9 @@ export function buildBlanketPaths(pose: RigPose): BlanketPaths {
 
   // Curva intermediária sobre o volume do corpo do urso (ou mais baixa quando solto)
   const liftArch = pose.blanketLift * 12;
-  const bodyBump = (1 - slide) * 9;
+  const bodyBump = (1 - slide) * 17;
   const topMid: Point2D = {
-    x: (topLeft.x + topRight.x) * 0.5 - (1 - slide) * 2,
+    x: (topLeft.x + topRight.x) * 0.5 - (1 - slide) * 5,
     y: (topLeft.y + topRight.y) * 0.5 - bodyBump - liftArch + breathY * 0.75,
   };
 
@@ -521,7 +523,7 @@ export function buildBlanketPaths(pose: RigPose): BlanketPaths {
   const footFrontY = BED_GEOM.footFront.y + 1;
 
   // Caimento frontal cobrindo a lateral do colchão (nunca passa para fora da travessa de madeira)
-  const drapeLeftX = lerp(294, 366, slide);
+  const drapeLeftX = lerp(287, 366, slide);
   const drapeLeftY = lerp(BED_GEOM.matFrontBotY - 2, BED_GEOM.matFrontBotY - 5, slide) + pose.blanketFold * 2.5;
   const drapeRightX = footFrontX + 1;
   const drapeRightY = BED_GEOM.matFrontBotY + 1;
@@ -618,8 +620,8 @@ export function getSleepingPose(ambientTimeMs: number): RigPose {
     mouthOpen: 0.1 + breath * 0.06,
     zzzOpacity: 1,
     heartOpacity: 0,
-    // Braços ORIGINAIS do urso6 aconchegados ao longo do corpo SOBRE o colchão/lençol
-    // (sem braço espetado para cima no ar ou pendurado para fora da cama!)
+    // Braços ORIGINAIS do urso6 aconchegados ao longo do corpo POR BAIXO do lençol
+    // (nenhum braço fora do lençol dormindo; só saem pra esfregar o olho/pegar o tecido)
     useArticulatedArms: false,
     origArmL: -112,
     origArmR: -114,
@@ -627,7 +629,7 @@ export function getSleepingPose(ambientTimeMs: number): RigPose {
     elbowL: 0,
     wristL: 0,
     gripL: 0.1,
-    armLInFrontOfBlanket: true,
+    armLInFrontOfBlanket: false,
     shoulderR: -12,
     elbowR: 0,
     wristR: 0,
@@ -834,7 +836,7 @@ export function evaluateWakeTimeline(
     const armPhase = rubIn * (1 - rubOut);
 
     p.headRotate = lerp(18, 22, armPhase);
-    p.armRInFrontOfBlanket = t >= 2380;
+    p.armRInFrontOfBlanket = armPhase > 0.45;
     // Braço esquerdo segue apoiado aconchegante no colchão (-112°)
     p.origArmL = -112;
     // Braço direito sai de -114°, sobe exatamente até o olho direito (+44° ± 7°) e retorna a -114°
@@ -878,8 +880,6 @@ export function evaluateWakeTimeline(
     p.browY = -1;
     p.browOpacity = 0.4;
     p.useArticulatedArms = true;
-    p.armLInFrontOfBlanket = true;
-    p.armRInFrontOfBlanket = true;
 
     const reachR = easeInOutCubic(seg(t, 4000, 4720));
     const reachL = easeInOutCubic(seg(t, 4220, 4940));
@@ -931,6 +931,10 @@ export function evaluateWakeTimeline(
     p.bodyRotate = lerp(BED_GEOM.sleepBodyRotate, -72, lift * 0.4 + pull * 0.6);
     p.torsoRotate = lerp(-1, 5, lift * 0.6) - release * 3;
     p.headRotate = lerp(18, 16, pull);
+
+    // Braços nascem sob o lençol e emergem ao alcançar a borda (sem salto de camada)
+    p.armRInFrontOfBlanket = reachR > 0.35;
+    p.armLInFrontOfBlanket = reachL > 0.35;
 
     const pinActive = Math.max(graspR * 0.5 + graspL * 0.5, tension);
     p.blanketPinMix = clamp01(pinActive * (1 - release));
