@@ -1986,6 +1986,7 @@ export function App() {
             clarity: plano.clarity,
             fps: media.fps,
             temAudio: temAudioReal,
+            audioSeparado: Boolean(media.precisaMuxAudio && (media.proxyAudioUrl || media.audioUrl)),
             onProgress: (pct) => setMelhorando(Math.min(99, Math.max(1, pct))),
             signal: controle.signal,
           });
