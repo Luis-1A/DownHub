@@ -118,14 +118,15 @@ export async function planejarDispositivo(
   const cap = await detectarCapacidade();
   const msQuadro = cap.webgl2 ? await benchmarkShader(signal) : null;
   const dur = video.duracaoSeg || 0;
-  // Caminho do vídeo roda acelerado (~2x) quando o aparelho aguenta;
-  // estimativa honesta: entre metade e o tempo real, nunca menos.
-  // Velocidade primeiro: caminho acelerado 2x e saída enxuta em
-  // vídeo longo miram <30s no típico de 60-85s. Aparelho muito lento
-  // estima mais — e a tela avisa ANTES, com original instantâneo.
+  // Caminho do vídeo roda acelerado (~2x) só em vídeo pequeno; 1080p+
+  // vai em tempo real pra não pular quadro e sair travando (e pode
+  // repetir mais lento se cair quadro). Estimativa honesta disso.
+  const pixels = (video.largura || 0) * (video.altura || 0);
+  const fatorBase = msQuadro !== null && msQuadro < 8 ? 0.35
+    : msQuadro !== null && msQuadro < 16 ? 0.5 : 0.85;
+  const fator = pixels > 1_300_000 ? Math.max(fatorBase, 1.05) : fatorBase;
   const estimativaVideoSeg = dur > 0
-    ? Math.round(dur * (msQuadro !== null && msQuadro < 8 ? 0.35
-        : msQuadro !== null && msQuadro < 16 ? 0.5 : 0.85) + 4)
+    ? Math.round(dur * fator + 4)
     : null;
   const poucaMemoria = cap.memoriaGB !== null && cap.memoriaGB < 4;
   let tier: Tier = 'fraco';

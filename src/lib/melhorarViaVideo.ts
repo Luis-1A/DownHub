@@ -11,12 +11,17 @@ import { validarFrameEnhanced } from './validarFrame'; // Melhoria de qualidade 
 //   4) upscale 1.5x (teto de pixels pro celular aguentar em tempo real)
 //      com amostragem de alta qualidade do próprio shader;
 //   5) grão fino (dither) pra quebrar faixas de cor do bitrate baixo.
-// Grava em bitrate alto. Caminho rápido: toca acelerado (2x) e codifica
-// com WebCodecs usando o timestamp REAL de cada quadro (mediaTime), com
-// o áudio original recodificado em AAC e remontado — duração, fps e
-// sincronia preservados, tempo ~metade. Só entra se o encoder H.264 (e
-// AAC, havendo áudio) existir; se quadros caírem demais ou algo falhar,
-// cai pro tempo real com MediaRecorder. Sem WebGL2, canvas 2D reforçado.
+// Grava em bitrate alto com teto são pra galeria do celular decodificar
+// liso. Caminho rápido: toca acelerado (2x só em vídeo pequeno; 1080p+
+// vai em tempo real — a 2x o aparelho não apresenta todos os quadros e
+// o arquivo sai travando) e codifica com WebCodecs usando o timestamp
+// REAL de cada quadro (mediaTime), com o áudio original recodificado em
+// AAC e remontado — duração, fps e sincronia preservados. A cadência é
+// conferida quadro a quadro: caiu quadro além do tolerável, rejeita e
+// tenta de novo mais lento (1x, 0,5x, 0,25x) em vez de entregar vídeo
+// picotado. Só entra se o encoder H.264 (e AAC, havendo áudio embutido)
+// existir; se algo falhar, cai pro tempo real com MediaRecorder. Sem
+// WebGL2, canvas 2D reforçado.
 // Se tudo falhar, lança erro e quem chama tenta o próximo caminho — o
 // download original nunca é impedido.
 export interface MelhorarViaVideoOpcoes {
@@ -30,6 +35,7 @@ export interface MelhorarViaVideoOpcoes {
   temporal?: number;  // 0..0.2 denoise temporal leve (sem movimento)
   clarity?: number;   // 0..0.25 contraste local largo, teto baixo
   temAudio?: boolean; // fonte tem áudio: saída muda é rejeitada
+  audioSeparado?: boolean; // áudio vem em faixa separada e quem chama remonta depois (saída aqui pode ser só vídeo)
   fps?: number;       // fps da fonte (gravação/encoder na taxa certa, não 60)
   onProgress?: (pct: number) => void;
   signal?: AbortSignal; // cancelar = erro 'cancelado', quem chama baixa o original
@@ -282,14 +288,23 @@ async function validarSaida(blob: Blob, largura: number, altura: number, duracao
   }
 }
 
+// Bitrate de saída: alto o bastante pra melhoria não morrer na
+// gravação, com teto que a galeria de celular decodifica sem travar.
+// (Antes: até 16 Mbps em 1080x1920 — pico de VBR + quadro caído na
+// captura = vídeo travando no aparelho.)
+function bitrateSaida(largura: number, altura: number, fps: number): number {
+  return Math.round(Math.min(9_000_000, Math.max(4_000_000, largura * altura * fps * 0.13)));
+}
+
 // Caminho rápido: playback acelerado + WebCodecs com timestamps reais.
 // O gargalo do tempo real é o relógio, não o filtro: tocando a 2x e
 // carimbando cada quadro com seu mediaTime, o arquivo final tem a
 // duração/fps originais e o áudio (recodificado em AAC dos samples
 // originais) fica sincronizado. Proteções de qualidade:
 //  - backpressure: encoder atrasado pausa o vídeo (não estoura fila);
-//  - contagem de quadros: se o decoder pular >12% dos quadros, rejeita
-//    e quem chama cai pro tempo real (nunca entrega vídeo picotado);
+//  - cadência: buraco entre quadros conta como quadro perdido; perdeu
+//    >3% (ou entregou <97% do esperado), rejeita como 'cadencia' e
+//    quem chama tenta de novo mais lento — nunca entrega picotado;
 //  - aborto cedo se a queda de quadros aparecer logo no começo.
 async function tentarAcelerado(
   fonte: Blob,
@@ -299,7 +314,8 @@ async function tentarAcelerado(
   outW: number,
   outH: number,
   op: MelhorarViaVideoOpcoes,
-): Promise<{ blob: Blob; ext: 'mp4' } | null> {
+  taxa: number,
+): Promise<{ blob: Blob; ext: 'mp4' } | 'cadencia' | null> {
   const W = window as any;
   if (!W.VideoEncoder || !W.VideoFrame) return null;
   const fps = Math.min(60, Math.max(12, Math.round(op.fps || 30)));
@@ -309,7 +325,7 @@ async function tentarAcelerado(
   // Áudio primeiro (falha rápido, antes de gastar tempo com vídeo):
   // decodifica o áudio original e exige encoder AAC se houver áudio.
   let audioBuf: AudioBuffer | null = null;
-  if (op.temAudio) {
+  if (op.temAudio && !op.audioSeparado) {
     if (!W.AudioEncoder || !W.AudioData) return null;
     try {
       const actx = new (window.AudioContext || (window as any).webkitAudioContext)();
@@ -324,12 +340,20 @@ async function tentarAcelerado(
     if (!suporte?.supported) return null;
   }
 
-  const bps = Math.round(Math.min(16_000_000, Math.max(6_000_000, outW * outH * 30 * 0.2)));
+  const bps = bitrateSaida(outW, outH, fps);
   let configVideo: any = null;
   for (const codec of ['avc1.640028', 'avc1.4D4028', 'avc1.42001f']) {
-    const cfg = { codec, width: outW, height: outH, bitrate: bps, framerate: fps };
-    const suporte = await W.VideoEncoder.isConfigSupported(cfg).catch(() => null);
-    if (suporte?.supported) { configVideo = cfg; break; }
+    // Hardware primeiro (encoder de software em 1080p+ é outro gargalo
+    // que derruba quadro); sem suporte, config simples salva.
+    for (const extra of [
+      { hardwareAcceleration: 'prefer-hardware', latencyMode: 'quality', bitrateMode: 'variable' },
+      {},
+    ]) {
+      const cfg = { codec, width: outW, height: outH, bitrate: bps, framerate: fps, ...extra };
+      const suporte = await W.VideoEncoder.isConfigSupported(cfg).catch(() => null);
+      if (suporte?.supported) { configVideo = suporte.config || cfg; break; }
+    }
+    if (configVideo) break;
   }
   if (!configVideo) return null;
 
@@ -350,11 +374,11 @@ async function tentarAcelerado(
   });
   videoEncoder.configure(configVideo);
 
-  // 2x pra fonte até 30fps (apresentação de 60 quadros/s, que tela e
-  // decoder de hardware seguram); fonte 60fps fica em 1.5x.
-  const taxa = fps <= 30 ? 2 : 1.5;
   let codificados = 0;
   let ultimoTs = -1;
+  let ultimoMt = -1;
+  let perdidos = 0;
+  const intervalo = 1 / fps;
   let abortar = false;
   try {
     video.muted = true;
@@ -371,6 +395,14 @@ async function tentarAcelerado(
         desenhar();
         const ts = Math.round(mt * 1_000_000);
         if (ts > ultimoTs) {
+          // Buraco maior que 1,6 quadro = apresentação pulou quadro(s):
+          // conta os perdidos pra validar a cadência no fim (e abortar
+          // cedo). É isso que fazia o melhorado sair travando.
+          if (ultimoMt >= 0) {
+            const buraco = mt - ultimoMt;
+            if (buraco > intervalo * 1.6) perdidos += Math.max(1, Math.round(buraco / intervalo) - 1);
+          }
+          ultimoMt = mt;
           const frame = new W.VideoFrame(canvas, {
             timestamp: ts, duration: Math.round(1_000_000 / fps),
           });
@@ -381,9 +413,9 @@ async function tentarAcelerado(
         }
         op.onProgress?.(Math.min(95, Math.round((mt / duracao) * 95)));
         if (mt !== ultimoTempo) { ultimoTempo = mt; paradoDesde = performance.now(); }
-        // Queda de quadros cedo = decoder não segura a taxa: aborta e
-        // cai pro tempo real em vez de entregar vídeo picotado.
-        if (mt > 3 && codificados < mt * fps * 0.8) { abortar = true; return resolve(); }
+        // Queda de quadros cedo = aparelho não segura a taxa: aborta e
+        // quem chama tenta mais lento em vez de entregar picotado.
+        if (mt > 2 && perdidos > Math.max(8, mt * fps * 0.05)) { abortar = true; return resolve(); }
         if (video.ended || mt >= duracao - 0.05) return resolve();
         if (performance.now() - paradoDesde > 15_000) return reject(new Error('vídeo travou na melhoria'));
         const agendar = () => {
@@ -391,7 +423,7 @@ async function tentarAcelerado(
           if (rvfc) rvfc.call(video, tick); else requestAnimationFrame(() => tick());
         };
         // Backpressure com verificação de abort/erro (evita loop infinito).
-        if (videoEncoder.encodeQueueSize > 8) {
+        if (videoEncoder.encodeQueueSize > 4) {
           video.pause();
           const esperar = () => {
             if (op.signal?.aborted) return reject(new Error('cancelado'));
@@ -413,10 +445,16 @@ async function tentarAcelerado(
     video.pause();
     video.playbackRate = 1;
   }
-  if (abortar || erroEncode) { try { if (videoEncoder.state !== 'closed') videoEncoder.close(); } catch {} return null; }
-  // Garantia: quadro faltando demais = vídeo picotado, rejeita.
+  if (abortar) { try { if (videoEncoder.state !== 'closed') videoEncoder.close(); } catch {} return 'cadencia'; }
+  if (erroEncode) { try { if (videoEncoder.state !== 'closed') videoEncoder.close(); } catch {} return null; }
+  // Garantia de cadência: faltou quadro = vídeo travando na galeria.
+  // (Antes aceitava 88% dos quadros — 12% de buraco é travamento
+  // visível.) Rejeita como 'cadencia' pra tentar de novo mais lento.
   const esperados = Math.round(duracao * fps);
-  if (codificados < esperados * 0.88) { try { if (videoEncoder.state !== 'closed') videoEncoder.close(); } catch {} return null; }
+  if (codificados < esperados * 0.97 || perdidos > esperados * 0.03) {
+    try { if (videoEncoder.state !== 'closed') videoEncoder.close(); } catch {}
+    return 'cadencia';
+  }
   if (videoEncoder.state === 'configured') await videoEncoder.flush();
   if (videoEncoder.state !== 'closed') videoEncoder.close();
   if (erroEncode) return null;
@@ -462,8 +500,7 @@ async function tentarAcelerado(
   muxer.finalize();
   const blob = new Blob([(muxer.target as any).buffer], { type: 'video/mp4' });
   if (blob.size < 100_000) return null;
-  await validarSaida(blob, outW, outH, duracao, fonte);
-  op.onProgress?.(99);
+  await validarSaida(blob, outW, outH, duracao, fonte); op.onProgress?.(99);
   return { blob, ext: 'mp4' };
 }
 
@@ -531,29 +568,54 @@ export async function melhorarViaElementoVideo(
     }
     desenhar();
 
-    // Rápido primeiro: acelerado com timestamps reais (~metade do
-    // tempo). Se não der (sem encoder, quadro caindo), tempo real abaixo.
-    const rapido = await tentarAcelerado(fonte, video, canvas, desenhar, outW, outH, op)
-      .catch((e) => { if (op.signal?.aborted) throw e; return null; });
-    if (rapido) return rapido;
-    if (video.currentTime > 0.05) {
+    const voltarInicio = async () => {
+      if (video.currentTime <= 0.05) return;
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, 2000);
         const done = () => { clearTimeout(timer); video.removeEventListener('seeked', done); resolve(); };
         video.addEventListener('seeked', done, { once: true });
         video.currentTime = 0;
       });
+    };
+    // Taxa inicial pelo tamanho: 2x só em vídeo pequeno (<=720p aprox.).
+    // 1080x1920 a 2x exige apresentar 60 quadros/s decodificando HEVC +
+    // shader + encoder ao mesmo tempo — o celular pula quadro e o
+    // melhorado sai travando. Grande vai em tempo real; se mesmo assim
+    // cair quadro, tenta 0,5x (timestamps reais preservam duração/fps).
+    const fpsFonte0 = Math.min(60, Math.max(12, Math.round(op.fps || 30)));
+    let taxa = fpsFonte0 <= 30 && pixels <= 1_300_000 ? 2 : 1;
+    for (;;) {
+      const tentativa = await tentarAcelerado(fonte, video, canvas, desenhar, outW, outH, op, taxa)
+        .catch((e) => { if (op.signal?.aborted) throw e; return null; });
+      if (tentativa && tentativa !== 'cadencia') return tentativa;
+      // Mais lento até 0,25x, sem prender o usuário: a próxima
+      // tentativa não pode passar de ~45s de processamento.
+      if (tentativa !== 'cadencia' || taxa <= 0.25 || video.duration / (taxa / 2) > 45) break;
+      taxa /= 2;
+      await voltarInicio();
     }
+    await voltarInicio();
 
     // Grava na taxa da fonte: forçar 60fps numa fonte de 30 só dobra o
     // trabalho do encoder com quadro repetido (era parte da demora).
     const fpsFonte = Math.min(60, Math.max(12, Math.round(op.fps || 30)));
-    const stream = (canvas as any).captureStream(fpsFonte) as MediaStream;
+    // captureStream(0) + requestFrame(): o gravador carimba o quadro
+    // quando ele é desenhado de verdade, sem o relógio amostrar o
+    // canvas e duplicar quadro (outra fonte de travamento).
+    let stream = (canvas as any).captureStream(0) as MediaStream;
+    const trilhaVideo = stream.getVideoTracks()[0] as any;
+    const pedirQuadro = typeof trilhaVideo?.requestFrame === 'function'
+      ? () => { try { trilhaVideo.requestFrame(); } catch { /* segue */ } }
+      : null;
+    if (!pedirQuadro) {
+      stream.getTracks().forEach((t) => t.stop());
+      stream = (canvas as any).captureStream(fpsFonte) as MediaStream;
+    }
     let audioCtx: AudioContext | null = null;
     let audioRoteado = false;
     let recorder: MediaRecorder | null = null;
     try {
-      try {
+      if (!op.audioSeparado) try {
         const AC = window.AudioContext || (window as any).webkitAudioContext;
         audioCtx = new AC();
         await audioCtx.resume().catch(() => {});
@@ -567,13 +629,12 @@ export async function melhorarViaElementoVideo(
       }
       // Fonte com áudio e saída muda = melhoria inválida: rejeita pra quem
       // chama cair no próximo caminho/original, nunca entregar mudo.
-      if (op.temAudio && !audioRoteado) throw new Error('áudio não capturável neste navegador');
+      if (op.temAudio && !op.audioSeparado && !audioRoteado) throw new Error('áudio não capturável neste navegador');
 
       const mime = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm']
         .find((m) => MediaRecorder.isTypeSupported(m)) || '';
       const ext = mime.includes('mp4') ? 'mp4' : 'webm';
-      // Bitrate bem alto: a melhoria não pode morrer na gravação.
-      const bps = Math.round(Math.min(16_000_000, Math.max(6_000_000, outW * outH * 30 * 0.2)));
+      const bps = bitrateSaida(outW, outH, fpsFonte);
       recorder = new MediaRecorder(stream, mime
         ? { mimeType: mime, videoBitsPerSecond: bps, audioBitsPerSecond: 192_000 }
         : { videoBitsPerSecond: bps });
@@ -588,6 +649,7 @@ export async function melhorarViaElementoVideo(
         let paradoDesde = performance.now();
         const tick = () => {
           desenhar();
+          pedirQuadro?.();
           op.onProgress?.(Math.min(99, Math.round((video.currentTime / video.duration) * 100)));
           if (video.currentTime !== ultimoTempo) { ultimoTempo = video.currentTime; paradoDesde = performance.now(); }
           if (op.signal?.aborted) { video.pause(); return reject(new Error('cancelado')); }
@@ -599,12 +661,9 @@ export async function melhorarViaElementoVideo(
         tick();
       });
       video.pause();
-      if (recorder.state !== 'inactive') recorder.stop();
-      await terminado;
-      const blob = new Blob(pedacos, { type: mime || 'video/webm' });
+      if (recorder.state !== 'inactive') recorder.stop(); await terminado; const blob = new Blob(pedacos, { type: mime || 'video/webm' });
       if (blob.size < 100_000) throw new Error('gravação da melhoria saiu vazia');
-      await validarSaida(blob, outW, outH, video.duration, fonte);
-      op.onProgress?.(99);
+      await validarSaida(blob, outW, outH, video.duration, fonte); op.onProgress?.(99);
       return { blob, ext: ext as 'mp4' | 'webm' };
     } finally {
       try { video.pause(); } catch {}
