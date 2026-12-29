@@ -503,7 +503,9 @@ export function App() {
   const [construindoVideo, setConstruindoVideo] = useState(false);
   const [remontandoAudio, setRemontandoAudio] = useState(false);
   const [melhorando, setMelhorando] = useState(0); // 0 parado, 1-100 progresso
-  const [modoMelhoria, setModoMelhoria] = useState<'auto' | 'desborrado' | 'nitido' | 'restaurar'>('auto');
+  // Melhoria é automática (29/12/2026): sem botão/chips de escolha,
+  // o sistema diagnostica e aplica sozinho no baixar.
+  const [modoMelhoria] = useState<'auto' | 'desborrado' | 'nitido' | 'restaurar'>('auto');
   const [relatorioMelhoria, setRelatorioMelhoria] = useState<{
     motor: 'servidor' | 'navegador';
     modo: string;
@@ -1882,7 +1884,13 @@ export function App() {
             }
           }
         } catch {
-          if (controle.signal.aborted) return;
+          if (controle.signal.aborted) {
+            // Cancelou a melhoria: entrega o original, sem perda.
+            registrarDownloadGlobal();
+            dispararHumor('triste', 'Cancelado — baixando o original, sem perda 😢', 5000);
+            window.location.href = bestVideoUrl;
+            return;
+          }
           // Cai pro pipeline local do navegador (WebCodecs / WebGL2)
         }
       }
@@ -2100,6 +2108,18 @@ export function App() {
   // remontamos o MP4 no navegador no clique de baixar. Sem UI nova e
   // com fallback pro download direto se qualquer etapa falhar.
   const baixarVideo = async (e: React.MouseEvent<HTMLAnchorElement>) => {
+    // Melhoria automática: em Automática/Máxima o clique de baixar já
+    // melhora sozinho (sem botão separado). Se a melhoria falhar ou a
+    // pessoa cancelar, cai pro original rotulado — nunca bloqueia.
+    // Qualidade específica escolhida (720p etc.) baixa o original
+    // daquela qualidade, sem espera de processamento.
+    if (media && bestVideoUrl && !ehSlideshowFotos(media)
+      && (selectedQuality === 'auto' || selectedQuality === 'max')) {
+      e.preventDefault();
+      if (melhorando) { cancelarMelhoriaRef.current?.abort(); return; }
+      void baixarMelhorado();
+      return;
+    }
     if (!media?.precisaMuxAudio || ehSlideshowFotos(media) || remontandoAudio) {
       dispararHumor('festa', 'Baixando seu vídeo MP4! 🎉', 3500);
       return;
@@ -3349,10 +3369,14 @@ export function App() {
                     </div>
                     <div>
                       <div className="leading-tight">
-                        {remontandoAudio ? 'Preparando…' : 'Baixar Vídeo MP4'}
+                        {melhorando
+                          ? `Melhorando automaticamente… ${melhorando}% (tocar pra cancelar)`
+                          : remontandoAudio ? 'Preparando…' : 'Baixar Vídeo MP4'}
                       </div>
                       <div className="text-xs opacity-75 font-medium">
-                        {`${selectedQuality === 'auto' ? 'Automática (Melhor)' : selectedQuality.toUpperCase()} • ${downloadSpecs?.resLabel || topQualityLabel} • Original sem perda ✓`}
+                        {(selectedQuality === 'auto' || selectedQuality === 'max')
+                          ? `Melhoria automática ✨ • ${downloadSpecs?.resLabel || topQualityLabel}${media.videoBitrateKbps ? ` • original ${media.videoBitrateKbps} kbps` : ''}${planoAparelho?.estimativa ? ` • ${planoAparelho.estimativa}` : ''}`
+                          : `${selectedQuality.toUpperCase()} • ${downloadSpecs?.resLabel || topQualityLabel} • Original sem perda ✓`}
                       </div>
                     </div>
                   </div>
@@ -3363,76 +3387,33 @@ export function App() {
                 </a>
               ))}
 
-              {media.mediaType !== 'image' && media.mediaType !== 'audio' && bestVideoUrl && !media.botChallenge && (
-                <div className="grid gap-2">
-                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Modo de melhoria do vídeo">
-                    {([
-                      { id: 'auto', label: 'Automático' },
-                      { id: 'desborrado', label: 'Desborrar / Foco' },
-                      { id: 'nitido', label: 'Nítido HD+' },
-                      { id: 'restaurar', label: 'Restaurar tudo' },
-                    ] as const).map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        disabled={Boolean(melhorando)}
-                        onClick={() => setModoMelhoria(opt.id)}
-                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition-colors cursor-pointer disabled:opacity-50 ${
-                          modoMelhoria === opt.id
-                            ? 'bg-[var(--peach)] border-[var(--peach)] text-[#1c1815] font-bold'
-                            : 'bg-white/5 border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)] hover:bg-white/10'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
+              {media.mediaType !== 'image' && media.mediaType !== 'audio' && bestVideoUrl && !media.botChallenge && relatorioMelhoria && (
+                  <div className="p-3 rounded-xl bg-[rgba(143,227,192,0.08)] border border-[rgba(143,227,192,0.28)] text-xs text-[var(--ink)] leading-relaxed">
+                    <div className="font-bold text-[var(--ok)] mb-0.5">
+                      ✓ Melhoria aplicada ({relatorioMelhoria.motor === 'servidor' ? 'Núcleo FFmpeg' : 'Navegador'} • {relatorioMelhoria.modo})
+                    </div>
+                    {relatorioMelhoria.resumoAntes && (
+                      <div className="text-[var(--muted)]">Diagnóstico: {relatorioMelhoria.resumoAntes}</div>
+                    )}
+                    {typeof relatorioMelhoria.nitidezAntes === 'number' && typeof relatorioMelhoria.nitidezDepois === 'number' && (
+                      <div>
+                        Nitidez: <b>{relatorioMelhoria.nitidezAntes.toFixed(1)}</b> → <b>{relatorioMelhoria.nitidezDepois.toFixed(1)}</b>
+                        {typeof relatorioMelhoria.ganhoNitidezPct === 'number' && (
+                          <span className={relatorioMelhoria.ganhoNitidezPct >= 0 ? ' text-[var(--ok)] font-bold' : ''}>
+                            {' '}({relatorioMelhoria.ganhoNitidezPct >= 0 ? '+' : ''}{relatorioMelhoria.ganhoNitidezPct}%)
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    {relatorioMelhoria.larguraSaida && relatorioMelhoria.alturaSaida && (
+                      <div className="text-[var(--muted)]">
+                        Resolução: {relatorioMelhoria.larguraAntes}x{relatorioMelhoria.alturaAntes} → <b className="text-[var(--ink)]">{relatorioMelhoria.larguraSaida}x{relatorioMelhoria.alturaSaida}</b>
+                      </div>
+                    )}
+                    {relatorioMelhoria.etapas && relatorioMelhoria.etapas.length > 0 && (
+                      <div className="text-[var(--muted)] mt-0.5">Etapas: {relatorioMelhoria.etapas.join(' → ')}</div>
+                    )}
                   </div>
-                  <button type="button" onClick={melhorando ? () => cancelarMelhoriaRef.current?.abort() : baixarMelhorado}
-                    className="flex items-center justify-between gap-3 bg-white/10 hover:bg-white/15 border border-[var(--line)] text-[var(--ink)] p-4 rounded-2xl font-bold transition-all active:scale-[0.99] cursor-pointer">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-white/10 grid place-items-center text-[var(--peach)]"><Sparkles className="w-4 h-4" /></div>
-                      <div className="text-left">
-                        <div className="leading-tight">{melhorando ? `Melhorando qualidade… ${melhorando}% (tocar pra cancelar)` : 'Baixar melhorado ✨'}</div>
-                        <div className="text-xs text-[var(--muted)] font-normal">
-                          {modoMelhoria === 'desborrado'
-                            ? 'Recupera foco de vídeos borrados (deblur multi-escala + CAS anti-halo)'
-                            : 'Diagnostica desfoque, blocos e ruído e aplica restauração adaptativa'}
-                          {media.videoBitrateKbps ? ` • original ${media.videoBitrateKbps} kbps` : ''}
-                          {planoAparelho ? ` • ${planoAparelho.rotulo}${planoAparelho.estimativa ? ` • ${planoAparelho.estimativa}` : ''}` : ''}
-                        </div>
-                      </div>
-                    </div>
-                    <span className="text-xs uppercase tracking-wider bg-white/10 px-2.5 py-1 rounded-full text-[var(--muted)]">HD+</span>
-                  </button>
-                  {relatorioMelhoria && (
-                    <div className="p-3 rounded-xl bg-[rgba(143,227,192,0.08)] border border-[rgba(143,227,192,0.28)] text-xs text-[var(--ink)] leading-relaxed">
-                      <div className="font-bold text-[var(--ok)] mb-0.5">
-                        ✓ Melhoria aplicada ({relatorioMelhoria.motor === 'servidor' ? 'Núcleo FFmpeg' : 'Navegador'} • {relatorioMelhoria.modo})
-                      </div>
-                      {relatorioMelhoria.resumoAntes && (
-                        <div className="text-[var(--muted)]">Diagnóstico: {relatorioMelhoria.resumoAntes}</div>
-                      )}
-                      {typeof relatorioMelhoria.nitidezAntes === 'number' && typeof relatorioMelhoria.nitidezDepois === 'number' && (
-                        <div>
-                          Nitidez: <b>{relatorioMelhoria.nitidezAntes.toFixed(1)}</b> → <b>{relatorioMelhoria.nitidezDepois.toFixed(1)}</b>
-                          {typeof relatorioMelhoria.ganhoNitidezPct === 'number' && (
-                            <span className={relatorioMelhoria.ganhoNitidezPct >= 0 ? ' text-[var(--ok)] font-bold' : ''}>
-                              {' '}({relatorioMelhoria.ganhoNitidezPct >= 0 ? '+' : ''}{relatorioMelhoria.ganhoNitidezPct}%)
-                            </span>
-                          )}
-                        </div>
-                      )}
-                      {relatorioMelhoria.larguraSaida && relatorioMelhoria.alturaSaida && (
-                        <div className="text-[var(--muted)]">
-                          Resolução: {relatorioMelhoria.larguraAntes}x{relatorioMelhoria.alturaAntes} → <b className="text-[var(--ink)]">{relatorioMelhoria.larguraSaida}x{relatorioMelhoria.alturaSaida}</b>
-                        </div>
-                      )}
-                      {relatorioMelhoria.etapas && relatorioMelhoria.etapas.length > 0 && (
-                        <div className="text-[var(--muted)] mt-0.5">Etapas: {relatorioMelhoria.etapas.join(' → ')}</div>
-                      )}
-                    </div>
-                  )}
-                </div>
               )}
 
               {/* Regra do Luis: o sistema nunca impede de baixar — nem que seja só a foto/capa */}
