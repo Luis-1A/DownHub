@@ -14,6 +14,7 @@ import {
   Trash2,
   ExternalLink,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Sparkles,
   RefreshCw,
@@ -495,7 +496,6 @@ export function App() {
   const [selectedQuality, setSelectedQuality] = useState<'auto' | 'max' | '1080p' | '720p' | '480p' | '360p'>('auto');
   const [selectedVolume, setSelectedVolume] = useState<'50' | '75' | '100' | '125' | '150'>('100');
   // Tela limpa (proposta Gemini): qualidade e volume recolhidos
-  const [qualidadeAberta, setQualidadeAberta] = useState(false);
   const [avancadoAberto, setAvancadoAberto] = useState(false);
 
   // Foto (Instagram/TikTok photo mode): foto escolhida, duração do vídeo
@@ -2221,13 +2221,9 @@ export function App() {
     }
     // Vertical video (e.g. 9:16 Shorts/Reels/TikTok)
     if (aspectRatio < 0.8) {
-      return {
-        width: '100%',
-        maxWidth: '360px',
-        maxHeight: 'min(72vh, 600px)',
-        aspectRatio: `${videoDims?.width || 9} / ${videoDims?.height || 16}`,
-        margin: '0 auto'
-      };
+      // Prévia larga igual à interface escolhida: vídeo vertical
+      // inteiro no meio, faixas pretas dos lados (sem cortar nada).
+      return { width: '100%', maxHeight: '340px', aspectRatio: '16 / 10', margin: '0 auto' };
     }
     // Square video (1:1)
     if (aspectRatio >= 0.8 && aspectRatio <= 1.2) {
@@ -2737,10 +2733,10 @@ export function App() {
         {media && (
           <section
             ref={playerContainerRef}
-            className="mt-7 bg-[var(--glass)] border border-[var(--line)] rounded-3xl overflow-hidden backdrop-blur-xl animate-entrance"
+            className="resultado-card mt-7 border rounded-[26px] overflow-hidden animate-entrance"
           >
             {/* ADAPTIVE IN-SITE VIDEO PLAYER */}
-            <div className="relative bg-black flex items-center justify-center overflow-hidden p-2">
+            <div className="resultado-player relative flex items-center justify-center overflow-hidden">
               <div
                 className="player-adaptive relative w-full"
                 style={playerStyle}
@@ -2878,10 +2874,10 @@ export function App() {
                 {media.somenteCapa && media.note && <p className="text-xs text-[var(--muted)] mt-1 leading-relaxed">{media.note}</p>}
               </div>
             ) : (
-            <div className="p-5 pb-3">
-              {(media.mediaType === 'image' || media.mediaType === 'audio' || ehPhotoMode || fotosDoCarrossel.length > 0) && (
-              <div className="flex items-center gap-2 flex-wrap mb-1.5">
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[var(--lilac)] text-[#14301f]">
+            <div className="px-5 pt-4 pb-4">
+              {(
+              <div className="flex items-center gap-2 flex-wrap mb-2.5">
+                <span className="res-badge px-3 py-1 rounded-full text-xs font-bold">
                   {media.platformLabel}
                 </span>
 
@@ -2912,13 +2908,13 @@ export function App() {
                 )}
 
                 {aspectRatio && (
-                  <span className="px-2 py-0.5 rounded-full text-xs bg-white/10 text-[var(--muted)] font-mono">
+                  <span className="px-2 py-0.5 res-badge-suave px-3 py-1 rounded-full text-xs font-mono">
                     {aspectRatio < 0.8 ? 'Vertical (9:16)' : (aspectRatio <= 1.2 ? 'Quadrado (1:1)' : 'Horizontal (16:9)')}
                   </span>
                 )}
 
                 {media.duration > 0 && (
-                  <span className="px-2 py-0.5 rounded-full text-xs bg-white/10 text-[var(--muted)] flex items-center gap-1 font-mono">
+                  <span className="px-2 py-0.5 res-badge-suave px-3 py-1 rounded-full text-xs flex items-center gap-1.5 font-mono">
                     <Clock className="w-3 h-3" />
                     {formatTime(media.duration)}
                   </span>
@@ -2931,7 +2927,7 @@ export function App() {
               </h2>
 
               <p className="text-sm text-[var(--muted)] mt-1">
-                {[media.platformLabel, media.author, media.duration > 0 ? formatTime(media.duration) : null].filter(Boolean).join(' • ')}
+                {[media.platformLabel, media.author].filter(Boolean).join(' • ')}
               </p>
               {media.musica && <p className="text-xs text-[var(--muted)] mt-0.5 truncate">🎵 {media.musica}</p>}
 
@@ -2948,125 +2944,44 @@ export function App() {
                QUALITY & VOLUME & PHOTO DURATION SELECTORS
                ============================================================ */}
             {!media.botChallenge && media.mediaType !== 'image' && media.mediaType !== 'audio' && (
-              <div className="px-5 pt-1 pb-3 grid gap-2.5">
-                {/* Tela limpa: qualidade recolhida + avançado (volume) */}
-                <div className="flex gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => { setQualidadeAberta(!qualidadeAberta); setAvancadoAberto(false); }}
-                    aria-expanded={qualidadeAberta}
-                    className="flex-[1.25] min-w-0 flex items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-white/5 border border-[var(--line)] text-sm font-semibold whitespace-nowrap text-[var(--ink)] hover:bg-white/10 cursor-pointer"
-                  >
-                    Qualidade: {{ auto: 'Automática', max: 'Máxima', '1080p': '1080p', '720p': '720p', '480p': '480p', '360p': '360p' }[selectedQuality]}
-                    {qualidadeAberta ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setAvancadoAberto(!avancadoAberto); setQualidadeAberta(false); }}
-                    aria-expanded={avancadoAberto}
-                    className="flex-1 min-w-0 flex items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-white/5 border border-[var(--line)] text-sm font-semibold whitespace-nowrap text-[var(--ink)] hover:bg-white/10 cursor-pointer"
-                  >
-                    <Settings2 className="w-4 h-4" />
-                    Avançado
-                    {avancadoAberto ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                  </button>
-                </div>
-
-                {qualidadeAberta && (
-                <div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {[
-                      { key: 'auto', label: 'Automática', desc: 'Melhor real', minH: 0 },
-                      { key: 'max', label: 'Máxima', desc: maxAvailableHeight ? `${maxAvailableHeight}p Nativa` : 'Original', minH: 0 },
-                      { key: '1080p', label: '1080p', desc: 'Full HD', minH: 1080 },
-                      { key: '720p', label: '720p', desc: 'Boa HD', minH: 720 },
-                      { key: '480p', label: '480p', desc: 'Média SD', minH: 480 },
-                      { key: '360p', label: '360p', desc: 'Econômica', minH: 360 }
-                    ]
-                      .filter((opt) => opt.minH === 0 || maxAvailableHeight >= opt.minH)
-                      .map((opt) => {
-                      const isSelected = selectedQuality === opt.key;
-
-                      return (
-                        <button
-                          key={opt.key}
-                          type="button"
-                          onClick={() => {
-                            setSelectedQuality(opt.key as any);
-                            setQualidadeAberta(false);
-                            dispararHumor(
-                              'normal',
-                              opt.key === 'auto'
-                                ? 'Qualidade Automática: melhor versão original garantida!'
-                                : `Qualidade selecionada: ${opt.label} (${opt.desc})`,
-                              3000
-                            );
-                          }}
-                          className={`flex flex-col items-center justify-center py-2 px-3 rounded-xl text-center border transition-all ${
-                            isSelected
-                              ? 'bg-[var(--lilac)] border-[var(--lilac)] text-[#14301f] font-bold shadow-sm'
-                              : 'bg-white/5 border-[var(--line)] text-[var(--ink)] hover:bg-white/10'
-                          }`}
-                          title={opt.desc}
-                        >
-                          <span className="text-xs font-semibold leading-tight">{opt.label}</span>
-                          <span className={`text-[10px] mt-0.5 ${isSelected ? 'text-[#14301f]/80' : 'text-[var(--muted)]'}`}>
-                            {opt.desc}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+              <div className="res-qualidade">
+                <div className="flex items-center justify-between gap-3 pr-5 mb-3">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)] flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4" /> Qualidade do vídeo
+                  </span>
                   {maxAvailableHeight > 0 && (
-                    <p className="text-[11px] text-[var(--muted)] mt-1.5">Original: <b className="text-[var(--ink)]">{maxAvailableHeight}p</b></p>
+                    <span className="text-xs text-[var(--muted)]">Original: <b className="text-[var(--ink)]">{maxAvailableHeight}p</b></span>
                   )}
                 </div>
-                )}
-
-                {avancadoAberto && (
-                <div>
-                  <label className="text-xs font-bold uppercase tracking-wider text-[var(--muted)] flex items-center gap-1.5 mb-2">
-                    <Volume2 className="w-3.5 h-3.5 text-[var(--peach)]" />
-                    <span>Volume do Áudio</span>
-                    <span className="normal-case tracking-normal font-medium">
-                      {selectedVolume === '100' ? '· Original' : `· ${selectedVolume}%`}
-                    </span>
-                  </label>
-                  <div className="flex gap-1 p-1 rounded-xl bg-white/5 border border-[var(--line)]">
-                    {(['50', '75', '100', '125', '150'] as const).map((val) => {
-                      const isSelected = selectedVolume === val;
-                      return (
-                        <button
-                          key={val}
-                          type="button"
-                          onClick={() => {
-                            setSelectedVolume(val);
-                            dispararHumor(
-                              'normal',
-                              val === '100'
-                                ? 'Volume original preservado sem alterações.'
-                                : `Volume ajustado para ${val}% com equalização balanceada.`,
-                              2500
-                            );
-                          }}
-                          className={`flex-1 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                            isSelected
-                              ? 'bg-[var(--peach)] text-[#1c1815] font-bold shadow-sm'
-                              : 'text-[var(--ink)] hover:bg-white/10'
-                          }`}
-                        >
-                          {val}%
-                        </button>
-                      );
-                    })}
-                  </div>
+                <div className="res-qualidade-fileira">
+                  {[
+                    { key: 'auto', label: 'Automática', desc: 'Melhor real', minH: 0 },
+                    { key: 'max', label: 'Máxima', desc: maxAvailableHeight ? `${maxAvailableHeight}p Nativa` : 'Original', minH: 0 },
+                    { key: '1080p', label: '1080p', desc: 'Full HD', minH: 1080 },
+                    { key: '720p', label: '720p', desc: 'Boa HD', minH: 720 },
+                    { key: '480p', label: '480p', desc: 'Média SD', minH: 480 },
+                    { key: '360p', label: '360p', desc: 'Econômica', minH: 360 }
+                  ]
+                    .filter((opt) => opt.minH === 0 || maxAvailableHeight >= opt.minH)
+                    .map((opt) => (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => setSelectedQuality(opt.key as any)}
+                        className={`res-chip ${selectedQuality === opt.key ? 'sel' : ''}`}
+                        aria-pressed={selectedQuality === opt.key}
+                      >
+                        <b>{opt.label}</b>
+                        <small>{opt.desc}</small>
+                      </button>
+                    ))}
                 </div>
-                )}
               </div>
             )}
 
+
             {/* DOWNLOAD BUTTONS (BEST VIDEO & BEST AUDIO) */}
-            <div className="p-5 pt-2 grid gap-2.5">
+            <div className="p-5 pt-5 grid gap-3.5">
               {/* FOTO: baixar só a foto ou construir vídeo com a música */}
               {ehFoto && fotoAtual && (
                 <div className="flex flex-col gap-2.5">
@@ -3355,26 +3270,28 @@ export function App() {
                   href={bestVideoUrl}
                   download={`${(media.title || 'video').replace(/["\r\n/\\]/g, '_')}.mp4`}
                   onClick={baixarVideo}
-                  className="flex items-center justify-between gap-3 bg-[var(--lilac)] hover:bg-[#c3e8ae] text-[#14301f] p-4 rounded-2xl font-bold transition-all shadow-md active:scale-[0.99]"
+                  className="res-primario flex items-center justify-between gap-3 font-bold transition-all active:scale-[0.99]"
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-full bg-[#14301f]/10 grid place-items-center">
-                      <Film className="w-4 h-4" />
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-9 h-9 flex-none rounded-full bg-white/20 grid place-items-center">
+                      <Film className="w-4.5 h-4.5" />
                     </div>
                     <div>
-                      <div className="leading-tight">
+                      <div className="text-[16px] leading-tight whitespace-nowrap">
                         {melhorando
                           ? `Melhorando automaticamente… ${melhorando}% (tocar pra cancelar)`
                           : remontandoAudio ? 'Preparando…' : 'Baixar Vídeo MP4'}
                       </div>
-                      <div className="text-xs opacity-75 font-medium">
-                        {(selectedQuality === 'auto' || selectedQuality === 'max')
-                          ? `Melhoria automática ✨${planoAparelho?.estimativa ? ` • ${planoAparelho.estimativa}` : ''}`
-                          : `${selectedQuality.toUpperCase()} • ${downloadSpecs?.resLabel || topQualityLabel} • Original sem perda ✓`}
+                      <div className="text-[13px] opacity-90 font-normal mt-0.5">
+                        {selectedQuality === 'auto'
+                          ? `Automática${maxAvailableHeight ? ` • ${maxAvailableHeight}p` : ''} • Melhoria automática${planoAparelho?.estimativa ? ` ${planoAparelho.estimativa}` : ''}`
+                          : selectedQuality === 'max'
+                            ? `Máxima${maxAvailableHeight ? ` • ${maxAvailableHeight}p` : ''} • Melhoria automática${planoAparelho?.estimativa ? ` ${planoAparelho.estimativa}` : ''}`
+                            : `${selectedQuality.toUpperCase()} • ${downloadSpecs?.resLabel || topQualityLabel} • Original sem perda`}
                       </div>
                     </div>
                   </div>
-                  <Download className="w-5 h-5 flex-none" />
+                  <span className="res-pill"><Download className="w-3.5 h-3.5" />{selectedQuality === 'auto' ? 'AUTO' : selectedQuality === 'max' ? 'MAX' : selectedQuality.toUpperCase()}</span>
                 </a>
               ))}
 
@@ -3433,20 +3350,20 @@ export function App() {
                   href={bestAudioUrl}
                   download={`${(media.title || 'audio').replace(/["\r\n/\\]/g, '_')}.${media.mediaType === 'audio' ? 'm4a' : 'mp3'}`}
                   onClick={() => dispararHumor('festa', media.mediaType === 'audio' ? 'Baixando seu áudio! 🎧' : 'Baixando seu áudio MP3! 🎧', 3500)}
-                  className="flex items-center justify-between gap-3 bg-white/10 hover:bg-white/15 border border-[var(--line)] text-[var(--ink)] p-4 rounded-2xl font-bold transition-all active:scale-[0.99]"
+                  className="res-secundario flex items-center justify-between gap-3 text-[var(--ink)] font-bold transition-all active:scale-[0.99]"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-full bg-white/10 grid place-items-center text-[var(--peach)]">
-                      <Music className="w-4 h-4" />
+                    <div className="w-9 h-9 flex-none rounded-full bg-white/10 grid place-items-center text-[var(--peach)]">
+                      <Music className="w-4.5 h-4.5" />
                     </div>
                     <div>
-                      <div className="leading-tight">{media.mediaType === 'audio' ? 'Baixar o áudio' : 'Baixar Áudio MP3'}</div>
-                      <div className="text-xs text-[var(--muted)] font-normal">
-                        {media.mediaType === 'audio' ? `Arquivo do ${media.platformLabel}` : `Volume ${selectedVolume}%`}
+                      <div className="text-[16px] leading-tight whitespace-nowrap">{media.mediaType === 'audio' ? 'Baixar o áudio' : 'Baixar Áudio MP3'}</div>
+                      <div className="text-[13px] text-[var(--muted)] font-normal mt-0.5">
+                        {media.mediaType === 'audio' ? `Arquivo do ${media.platformLabel}` : `Melhor taxa • Volume ${selectedVolume}%`}
                       </div>
                     </div>
                   </div>
-                  <Download className="w-5 h-5 flex-none text-[var(--muted)]" />
+                  <span className="res-pill res-pill-suave"><Download className="w-3.5 h-3.5" />MP3</span>
                 </a>
               )}
 
@@ -3482,26 +3399,72 @@ export function App() {
                 </div>
               )}
 
-              {/* AÇÕES: COPIAR LINK e FAVORITAR (ícones no rodapé) */}
+              {/* Configurações avançadas (foto Gemini): volume, copiar
+                  e favoritar moram aqui dentro. Sem Compartilhar. */}
               {!media.botChallenge && (bestVideoUrl || bestAudioUrl) && (
-                <div className="flex gap-1.5">
+                <div className="grid gap-3">
                   <button
                     type="button"
-                    onClick={copiarLinkDireto}
-                    className="flex flex-1 min-w-0 items-center justify-center gap-1.5 py-1.5 rounded-xl text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] hover:bg-white/5 cursor-pointer"
+                    onClick={() => setAvancadoAberto(!avancadoAberto)}
+                    aria-expanded={avancadoAberto}
+                    className="res-avancado"
                   >
-                    {linkCopiado ? <Check className="w-4 h-4 flex-none text-[var(--ok)]" /> : <Link2 className="w-4 h-4 flex-none" />}
-                    <span className="truncate">{linkCopiado ? 'Link copiado!' : 'Copiar link'}</span>
+                    <Settings2 className="w-6 h-6 flex-none text-[var(--muted)]" />
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-[16px] font-bold leading-tight whitespace-nowrap">Configurações avançadas</span>
+                      <span className="block text-[13px] text-[var(--muted)] mt-0.5">Opções e melhorias (Volume, Melhorar, Copiar link)</span>
+                    </span>
+                    {avancadoAberto ? <ChevronDown className="w-5 h-5 flex-none text-[var(--muted)]" /> : <ChevronRight className="w-5 h-5 flex-none text-[var(--muted)]" />}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => alternarFavorito(favoritoDaMidia(media))}
-                    className="flex flex-1 min-w-0 items-center justify-center gap-1.5 py-1.5 rounded-xl text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] hover:bg-white/5 cursor-pointer"
-                    aria-pressed={ehFavorito(media.sourceUrl)}
-                  >
-                    <Star className={`w-4 h-4 flex-none ${ehFavorito(media.sourceUrl) ? 'fill-[var(--peach)] text-[var(--peach)]' : ''}`} />
-                    <span className="truncate">{ehFavorito(media.sourceUrl) ? 'Favoritado ⭐' : 'Favoritar'}</span>
-                  </button>
+
+                  {avancadoAberto && (
+                    <div className="grid gap-3 px-1">
+                      <div>
+                        <label className="text-xs font-bold uppercase tracking-wider text-[var(--muted)] flex items-center gap-1.5 mb-2">
+                          <Volume2 className="w-3.5 h-3.5 text-[var(--peach)]" />
+                          <span>Volume do Áudio</span>
+                          <span className="normal-case tracking-normal font-medium">
+                            {selectedVolume === '100' ? '· Original' : `· ${selectedVolume}%`}
+                          </span>
+                        </label>
+                        <div className="flex gap-1 p-1 rounded-xl bg-white/5 border border-[var(--line)]">
+                          {(['50', '75', '100', '125', '150'] as const).map((val) => (
+                            <button
+                              key={val}
+                              type="button"
+                              onClick={() => setSelectedVolume(val)}
+                              className={`flex-1 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                                selectedVolume === val
+                                  ? 'bg-[var(--peach)] text-[#1c1815] font-bold shadow-sm'
+                                  : 'text-[var(--ink)] hover:bg-white/10'
+                              }`}
+                            >
+                              {val}%
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={copiarLinkDireto}
+                          className="flex flex-1 items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-semibold bg-white/5 border border-[var(--line)] text-[var(--ink)] hover:bg-white/10 cursor-pointer"
+                        >
+                          {linkCopiado ? <Check className="w-4 h-4 text-[var(--ok)]" /> : <Link2 className="w-4 h-4" />}
+                          {linkCopiado ? 'Link copiado!' : 'Copiar link'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => alternarFavorito(favoritoDaMidia(media))}
+                          className="flex flex-1 items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-semibold bg-white/5 border border-[var(--line)] text-[var(--ink)] hover:bg-white/10 cursor-pointer"
+                          aria-pressed={ehFavorito(media.sourceUrl)}
+                        >
+                          <Star className={`w-4 h-4 ${ehFavorito(media.sourceUrl) ? 'fill-[var(--peach)] text-[var(--peach)]' : ''}`} />
+                          {ehFavorito(media.sourceUrl) ? 'Favoritado ⭐' : 'Favoritar'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

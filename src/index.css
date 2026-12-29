@@ -687,7 +687,7 @@ body{background:radial-gradient(120% 70% at 50% 0%,#1d3a2c 0%,#12261e 45%,#0c1a1
 @media (max-width:480px){.menu-painel{width:min(calc(100vw - 40px),340px)}}
 
 
-/* TEDDY MADRUGADA (00h-05h59) — cena do código do Luis
+/* TEDDY MADRUGADA (23h-05h57) — cena do código do Luis
    (components/teddy-screen/MadrugadaScene) no palco do DownHub.
    De madrugada o cenário do site INTEIRO vira noite pra combinar com
    o quarto dele (azul-marinho da cena, luar no lugar da clareira de
@@ -729,3 +729,42 @@ body.madrugada-noite{
   mask-composite:intersect}
 .teddy-palco>div{width:100%}
 .teddy-palco svg{transform:translateX(12.5%) scale(1.12);transform-origin:center}
+
+/* RESULTADO — interface escolhida (foto Gemini), sem Compartilhar.
+   De dia verde DownHub; de madrugada (23h-05h57) azul-noite igual
+   à foto. Só o card de resultado usa estas variáveis. */
+.resultado-card{margin-inline:-14px;
+  --res-bg:#122a1e; --res-band:#183626; --res-chip:rgba(255,255,255,.045);
+  --res-chip-line:rgba(184,228,168,.28); --res-sel:#b9e4a8; --res-sel-ink:#14301f;
+  --res-primary:linear-gradient(135deg,#1e9e57,#27b463);
+  --res-primary-shadow:0 10px 28px rgba(39,180,99,.35);
+  --res-badge:#b9e4a8; --res-badge-ink:#14301f;
+  background:var(--res-bg)!important;border-color:rgba(255,255,255,.09)!important;
+  box-shadow:0 24px 60px rgba(0,0,0,.45);
+}
+body.madrugada-noite .resultado-card{margin-inline:-14px;
+  --res-bg:#0d1626; --res-band:#16233a; --res-chip:rgba(255,255,255,.03);
+  --res-chip-line:#33465f; --res-sel:#a9c8f5; --res-sel-ink:#0d1b30;
+  --res-primary:linear-gradient(135deg,#2563eb,#2f7bff);
+  --res-primary-shadow:0 10px 28px rgba(47,123,255,.4);
+  --res-badge:#a9c8f5; --res-badge-ink:#0d1b30;
+}
+.resultado-player{padding:18px 18px 2px;background:transparent}
+.resultado-player .player-adaptive{border-radius:18px;box-shadow:none}
+.res-badge{background:var(--res-badge)!important;color:var(--res-badge-ink)!important}
+.res-badge-suave{background:rgba(255,255,255,.09)!important;color:var(--muted)!important}
+.res-qualidade{background:var(--res-band);border-top:1px solid rgba(255,255,255,.07);border-bottom:1px solid rgba(255,255,255,.07);padding:14px 0 16px 20px}
+.res-qualidade-fileira{display:flex;gap:8px;overflow-x:auto;padding:2px 20px 4px 0;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.res-qualidade-fileira::-webkit-scrollbar{display:none}
+.res-chip{flex:0 0 auto;min-width:78px;padding:9px 9px;border-radius:12px;text-align:center;border:1px solid var(--res-chip-line);background:var(--res-chip);color:var(--ink);cursor:pointer;transition:background .15s,border-color .15s}
+.res-chip small{display:block;font-size:10.5px;margin-top:2px;color:var(--muted);white-space:nowrap}
+.res-chip b{font-size:13.5px;white-space:nowrap}
+.res-chip.sel{background:var(--res-sel);border-color:var(--res-sel);color:var(--res-sel-ink)}
+.res-chip.sel small{color:color-mix(in srgb,var(--res-sel-ink) 72%,transparent)}
+.res-primario{padding:16px!important;background:var(--res-primary)!important;color:#fff!important;box-shadow:var(--res-primary-shadow)!important;border-radius:18px!important}
+.res-primario:hover{filter:brightness(1.07)}
+.res-pill{flex:none;display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:800;letter-spacing:.06em;padding:7px 12px;border-radius:999px;background:rgba(255,255,255,.22);color:#fff}
+.res-secundario{padding:16px!important;background:rgba(255,255,255,.035)!important;border:1px solid rgba(255,255,255,.13)!important;border-radius:18px!important}
+.res-pill-suave{background:rgba(255,255,255,.09);color:var(--muted)}
+.res-avancado{width:100%;display:flex;align-items:center;gap:14px;text-align:left;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.13);border-radius:18px;padding:16px;color:var(--ink);cursor:pointer}
+.res-avancado:hover{background:rgba(255,255,255,.06)}
