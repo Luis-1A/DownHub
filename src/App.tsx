@@ -1142,8 +1142,12 @@ export function App() {
 
       setMedia(item);
 
-      // Pre-estimate aspect ratio if platform is known vertical
-      if (item.platform === 'tiktok' || rawUrl.includes('/reel/') || rawUrl.includes('/shorts/')) {
+      // Proporção real quando a fonte informa; senão estima pela
+      // plataforma e o metadata do vídeo corrige ao carregar.
+      if (item.width && item.height) {
+        setVideoDims({ width: item.width, height: item.height });
+        setAspectRatio(item.width / item.height);
+      } else if (item.platform === 'tiktok' || rawUrl.includes('/reel/') || rawUrl.includes('/shorts/')) {
         setAspectRatio(9 / 16);
       } else {
         setAspectRatio(16 / 9);
@@ -2214,32 +2218,19 @@ export function App() {
     return `${m}:${s < 10 ? '0' : ''}${s}`;
   };
 
-  // Determine dynamic container style based on original video aspect ratio
+  // Player sempre na proporção real do vídeo: vertical fica alto e
+  // estreito no centro, horizontal ocupa a largura, quadrado fica
+  // quadrado — nunca quadro largo com faixas pretas dos lados.
+  // A largura é limitada pela altura máxima pra caber na tela.
   const playerStyle = useMemo(() => {
-    if (!aspectRatio) {
-      return { width: '100%', maxHeight: '420px', aspectRatio: '16/9' };
-    }
-    // Vertical video (e.g. 9:16 Shorts/Reels/TikTok)
-    if (aspectRatio < 0.8) {
-      // Prévia larga igual à interface escolhida: vídeo vertical
-      // inteiro no meio, faixas pretas dos lados (sem cortar nada).
-      return { width: '100%', maxHeight: '340px', aspectRatio: '16 / 10', margin: '0 auto' };
-    }
-    // Square video (1:1)
-    if (aspectRatio >= 0.8 && aspectRatio <= 1.2) {
-      return {
-        width: '100%',
-        maxWidth: '440px',
-        maxHeight: '440px',
-        aspectRatio: '1 / 1',
-        margin: '0 auto'
-      };
-    }
-    // Horizontal widescreen (16:9, 21:9)
+    const ratio = aspectRatio && aspectRatio > 0 ? aspectRatio : 16 / 9;
+    const alturaMax = 'min(68dvh, 640px)';
     return {
-      width: '100%',
-      maxHeight: '460px',
-      aspectRatio: `${videoDims?.width || 16} / ${videoDims?.height || 9}`
+      width: `min(100%, calc(${alturaMax} * ${ratio}))`,
+      aspectRatio: videoDims?.width && videoDims?.height
+        ? `${videoDims.width} / ${videoDims.height}`
+        : `${ratio}`,
+      margin: '0 auto',
     };
   }, [aspectRatio, videoDims]);
 
@@ -2909,7 +2900,7 @@ export function App() {
 
                 {aspectRatio && (
                   <span className="px-2 py-0.5 res-badge-suave px-3 py-1 rounded-full text-xs font-mono">
-                    {aspectRatio < 0.8 ? 'Vertical (9:16)' : (aspectRatio <= 1.2 ? 'Quadrado (1:1)' : 'Horizontal (16:9)')}
+                    {aspectRatio < 0.8 ? 'Vertical' : (aspectRatio <= 1.2 ? 'Quadrado' : 'Horizontal')}
                   </span>
                 )}
 
