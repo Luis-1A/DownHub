@@ -564,6 +564,14 @@ export function App() {
   const [teddyWakeId, setTeddyWakeId] = useState(0);
   // Cenário de noite do site inteiro enquanto é madrugada (23h-05h57),
   // mesmo depois que o Teddy acorda; volta ao normal às 05h58.
+  // Fim da animação de acordar: o vídeo só é entregue depois que ela acaba
+  // (a busca roda em paralelo; a entrega espera a timeline terminar).
+  const teddyWakeWaitRef = useRef<{ promise: Promise<void>; resolve: () => void } | null>(null);
+  const resolverEsperaTeddy = useCallback(() => {
+    teddyWakeWaitRef.current?.resolve();
+    teddyWakeWaitRef.current = null;
+  }, []);
+
   const [noiteMadrugada, setNoiteMadrugada] = useState(ehMadrugadaTeddy);
   useEffect(() => {
     const atualizar = () => setNoiteMadrugada(ehMadrugadaTeddy());
@@ -576,8 +584,9 @@ export function App() {
     // Depois que acorda na madrugada, noiteMadrugada não muda, então
     // ele não volta a dormir sozinho.
     setTeddy((atual) => (noiteMadrugada ? (atual === 'acordando' ? atual : 'dormindo') : 'acordado'));
+    if (!noiteMadrugada) resolverEsperaTeddy();
     if (noiteMadrugada) setBalaoFala(null);
-  }, [noiteMadrugada]);
+  }, [noiteMadrugada, resolverEsperaTeddy]);
   useEffect(() => {
     document.body.classList.toggle('madrugada-noite', noiteMadrugada);
     return () => document.body.classList.remove('madrugada-noite');
@@ -622,11 +631,28 @@ export function App() {
     setTeddy('acordando');
     speechIdRef.current++;
     setBalaoFala(null);
+    if (!teddyWakeWaitRef.current) {
+      let resolve!: () => void;
+      const promise = new Promise<void>((r) => { resolve = r; });
+      teddyWakeWaitRef.current = { promise, resolve };
+      // Trava de segurança: se a cena não concluir (falha de carga), a
+      // entrega nunca fica presa — libera depois da duração da timeline.
+      setTimeout(resolverEsperaTeddy, 30000);
+    }
     setTeddyWakeId((id) => id + 1); // dispara a timeline dele (11 etapas)
     return true;
-  }, []);
+  }, [resolverEsperaTeddy]);
+
+  // Espera o Teddy terminar de acordar (acorda ele se ainda estiver dormindo).
+  // Fora da madrugada / já acordado: resolve na hora, sem atrasar a entrega.
+  const aguardarTeddyAcordar = useCallback((): Promise<void> => {
+    if (teddyRef.current === 'acordado') return Promise.resolve();
+    acordarTeddy();
+    return teddyWakeWaitRef.current?.promise ?? Promise.resolve();
+  }, [acordarTeddy]);
 
   const teddyAcordou = useCallback(() => {
+    resolverEsperaTeddy();
     setTeddy('acordado');
     teddyRef.current = 'acordado';
     const currentId = ++speechIdRef.current;
@@ -638,7 +664,7 @@ export function App() {
         setBalaoFala(null);
       }
     }, 6500);
-  }, []);
+  }, [resolverEsperaTeddy]);
 
   // Urso inteligente: fala variada por contexto, sem repetir a última,
   // com memória local do uso (só neste aparelho) e sugestão quando cabe.
@@ -1026,6 +1052,7 @@ export function App() {
     }
     setLoteCarregando(true);
     setLoteResultados([]);
+    const esperaTeddyLote = aguardarTeddyAcordar();
     try {
       const res = await fetch('/api/batch', {
         method: 'POST',
@@ -1044,10 +1071,12 @@ export function App() {
             ? 'YouTube desativado no momento 🐻'
             : it.error || 'Falha ao processar link'
       }));
+      await esperaTeddyLote; // entrega só depois que o Teddy acorda
       setLoteResultados(itens);
       const okCount = itens.filter((i: any) => i.ok).length;
       dispararHumor(okCount > 0 ? 'festa' : 'triste', okCount > 0 ? `Prontinho! ${okCount} de ${itens.length} link(s) resolvido(s)! 🎉` : 'Ops… nenhum link do lote deu certo 😢', 4500);
     } catch {
+      await esperaTeddyLote;
       setError('Falha ao processar o lote. Tente novamente.');
     } finally {
       setLoteCarregando(false);
@@ -1077,7 +1106,8 @@ export function App() {
       return;
     }
 
-    acordarTeddy();
+    const aguardouTeddy = teddyRef.current !== 'acordado';
+    const esperaTeddy = aguardarTeddyAcordar();
     setLoading(true);
     setError(null);
     setMedia(null);
@@ -1110,6 +1140,9 @@ export function App() {
       }
 
       const item: ExtractedMedia = data.media;
+
+      // Vídeo só é entregue depois que a animação de acordar termina.
+      await esperaTeddy;
 
       if (videoRef.current) {
         try {
@@ -1150,14 +1183,17 @@ export function App() {
       });
 
       try {
+        // Se esperou o Teddy acordar, a frase dele fica na tela (sem a
+        // fala de sucesso atropelar o fim da animação).
+        if (aguardouTeddy) throw new Error('teddy-frase');
         const plat = plataformaUrso(item.platformLabel || '');
         let memoria = registrarDownload(lerMemoriaUrso(), plat, formato === 'mp3' ? 'mp3' : 'mp4');
         salvarMemoriaUrso(memoria);
         const sugestao = sugestaoDoUrso(memoria);
         if (sugestao) dispararHumor('feliz', sugestao, 7000);
         else falarContexto((item.images && item.images.length > 1 ? 'sucesso:carrossel' : item.mediaType === 'image' ? 'sucesso:foto' : item.mediaType === 'audio' ? 'sucesso:audio' : 'sucesso:video') as ContextoFala, 4500);
-      } catch {
-        dispararHumor('festa', 'Prontinho! 🎉', 4500);
+      } catch (e: any) {
+        if (e?.message !== 'teddy-frase') dispararHumor('festa', 'Prontinho! 🎉', 4500);
       }
 
       // Scroll smoothly to player
@@ -1165,6 +1201,7 @@ export function App() {
         playerContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 150);
     } catch (err: any) {
+      await esperaTeddy; // erro também só aparece depois da animação
       setError(err?.message || 'Falha ao processar o link. Tente outro endereço.');
       try { salvarMemoriaUrso(registrarErro(lerMemoriaUrso())); } catch {}
       falarContexto('erro:naoEntregou', 6000);
