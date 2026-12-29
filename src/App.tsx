@@ -40,7 +40,7 @@ import {
 } from './lib/midiaTela';
 import { registrarDownloadGlobal, falaFechamentoCiclo } from './lib/contadorDownloads';
 // Teddy (código do repo do Luis, components/teddy-screen): só a cena da
-// madrugada entra, lazy — fora das 00h-05h59 nem carrega.
+// madrugada entra, lazy — fora das 23h-05h57 nem carrega.
 const MadrugadaScene = lazy(() => import('./components/teddy-screen/MadrugadaScene'));
 
 // Platform recognition map
@@ -276,10 +276,13 @@ const FALA_PERIODO = {
   tarde: 'Boa tarde! Cole um link aqui 👇',
   madrugada: 'Tá tarde… mas cola o link aí 👇',
 } as const;
-// Teddy dormindo de madrugada (00h-05h59): ele acorda quando o link
+// Teddy dormindo de madrugada (23h-05h57): ele acorda quando o link
 // chega e, nesse horário, o cenário do site inteiro vira noite pra
 // combinar com o quarto dele (classe madrugada-noite no body).
-const ehMadrugadaTeddy = (d = new Date()) => d.getHours() < 6;
+const ehMadrugadaTeddy = (d = new Date()) => {
+  const minutos = d.getHours() * 60 + d.getMinutes();
+  return minutos >= 23 * 60 || minutos <= 5 * 60 + 57;
+};
 
 function UrsoMascote({
   humor,
@@ -559,15 +562,22 @@ export function App() {
   const [balaoFala, setBalaoFala] = useState<string | null>(() => (ehMadrugadaTeddy() ? null : FALA_PERIODO[periodoDoDia()]));
   const [teddy, setTeddy] = useState<'dormindo' | 'acordando' | 'acordado'>(() => (ehMadrugadaTeddy() ? 'dormindo' : 'acordado'));
   const [teddyWakeId, setTeddyWakeId] = useState(0);
-  // Cenário de noite do site inteiro enquanto é madrugada (00h-05h59),
-  // mesmo depois que o Teddy acorda; volta ao normal às 06h.
+  // Cenário de noite do site inteiro enquanto é madrugada (23h-05h57),
+  // mesmo depois que o Teddy acorda; volta ao normal às 05h58.
   const [noiteMadrugada, setNoiteMadrugada] = useState(ehMadrugadaTeddy);
   useEffect(() => {
     const atualizar = () => setNoiteMadrugada(ehMadrugadaTeddy());
-    const t = setInterval(atualizar, 60000);
+    const t = setInterval(atualizar, 15000);
     atualizar();
     return () => clearInterval(t);
   }, []);
+  useEffect(() => {
+    // Página aberta na virada: 23h ele dorme, 05h58 volta ao normal.
+    // Depois que acorda na madrugada, noiteMadrugada não muda, então
+    // ele não volta a dormir sozinho.
+    setTeddy((atual) => (noiteMadrugada ? (atual === 'acordando' ? atual : 'dormindo') : 'acordado'));
+    if (noiteMadrugada) setBalaoFala(null);
+  }, [noiteMadrugada]);
   useEffect(() => {
     document.body.classList.toggle('madrugada-noite', noiteMadrugada);
     return () => document.body.classList.remove('madrugada-noite');
