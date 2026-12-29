@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } from 'react';
 import {
   Download,
   Play,
@@ -39,6 +39,9 @@ import {
   mesclarHistorico, limparDuplicadosHistorico
 } from './lib/midiaTela';
 import { registrarDownloadGlobal, falaFechamentoCiclo } from './lib/contadorDownloads';
+// Teddy (código do repo do Luis, components/teddy-screen): só a cena da
+// madrugada entra, lazy — fora das 00h-05h59 nem carrega.
+const MadrugadaScene = lazy(() => import('./components/teddy-screen/MadrugadaScene'));
 
 // Platform recognition map
 const REDES: Record<string, string> = {
@@ -273,6 +276,10 @@ const FALA_PERIODO = {
   tarde: 'Boa tarde! Cole um link aqui 👇',
   madrugada: 'Tá tarde… mas cola o link aí 👇',
 } as const;
+// Teddy dormindo de madrugada (00h-05h59): ele acorda quando o link
+// chega e, nesse horário, o cenário do site inteiro vira noite pra
+// combinar com o quarto dele (classe madrugada-noite no body).
+const ehMadrugadaTeddy = (d = new Date()) => d.getHours() < 6;
 
 function UrsoMascote({
   humor,
@@ -549,7 +556,24 @@ export function App() {
     // Virada de período com o urso parado: assume o humor novo
     setHumor((atual) => (atual === 'normal' || atual === 'feliz' || atual === 'sono' ? humorBase : atual) as typeof atual);
   }, [humorBase]);
-  const [balaoFala, setBalaoFala] = useState<string | null>(() => FALA_PERIODO[periodoDoDia()]);
+  const [balaoFala, setBalaoFala] = useState<string | null>(() => (ehMadrugadaTeddy() ? null : FALA_PERIODO[periodoDoDia()]));
+  const [teddy, setTeddy] = useState<'dormindo' | 'acordando' | 'acordado'>(() => (ehMadrugadaTeddy() ? 'dormindo' : 'acordado'));
+  const [teddyWakeId, setTeddyWakeId] = useState(0);
+  // Cenário de noite do site inteiro enquanto é madrugada (00h-05h59),
+  // mesmo depois que o Teddy acorda; volta ao normal às 06h.
+  const [noiteMadrugada, setNoiteMadrugada] = useState(ehMadrugadaTeddy);
+  useEffect(() => {
+    const atualizar = () => setNoiteMadrugada(ehMadrugadaTeddy());
+    const t = setInterval(atualizar, 60000);
+    atualizar();
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => {
+    document.body.classList.toggle('madrugada-noite', noiteMadrugada);
+    return () => document.body.classList.remove('madrugada-noite');
+  }, [noiteMadrugada]);
+  const teddyRef = useRef(teddy);
+  teddyRef.current = teddy;
   const speechIdRef = useRef(0);
   const tapTimesRef = useRef<number[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -562,6 +586,9 @@ export function App() {
   const dispararHumor = useCallback((novoHumor: typeof humor, fala?: string, duracaoMs: number = 8000) => {
     const currentId = ++speechIdRef.current;
     setHumor(novoHumor);
+    // Teddy dormindo/acordando de madrugada: nada de balão falando por ele
+    // antes de acordar (nem timer que apague a fala dele ao acordar).
+    if (teddyRef.current !== 'acordado') return;
     if (fala) {
       setBalaoFala(fala);
       if (duracaoMs > 0) {
@@ -575,6 +602,32 @@ export function App() {
     } else {
       setBalaoFala(null);
     }
+  }, []);
+
+  // Acorda o Teddy uma vez por sessão: lençol sai, ele senta/levanta no
+  // mesmo palco e fala a frase da madrugada. Segundo link não repete.
+  const acordarTeddy = useCallback(() => {
+    if (teddyRef.current !== 'dormindo') return false;
+    teddyRef.current = 'acordando';
+    setTeddy('acordando');
+    speechIdRef.current++;
+    setBalaoFala(null);
+    setTeddyWakeId((id) => id + 1); // dispara a timeline dele (11 etapas)
+    return true;
+  }, []);
+
+  const teddyAcordou = useCallback(() => {
+    setTeddy('acordado');
+    teddyRef.current = 'acordado';
+    const currentId = ++speechIdRef.current;
+    setHumor('feliz');
+    setBalaoFala('Tá tarde... mas eu faço isso por você. 🥱❤️');
+    setTimeout(() => {
+      if (currentId === speechIdRef.current) {
+        setHumor('normal');
+        setBalaoFala(null);
+      }
+    }, 6500);
   }, []);
 
   // Urso inteligente: fala variada por contexto, sem repetir a última,
@@ -705,6 +758,7 @@ export function App() {
   // ser engolido pelo arrastar da imagem. Agora o clique vai no <button>
   // que envolve o mascote, com draggable desligado.)
   const handleUrsoClick = () => {
+    if (teddyRef.current === 'dormindo') { acordarTeddy(); return; }
     if (balaoFala) {
       tapTimesRef.current = [];
       speechIdRef.current++; // invalida qualquer fechamento automático pendente
@@ -801,9 +855,10 @@ export function App() {
 
     const clean = val.trim();
     if (!clean) {
-      dispararHumor('feliz', 'Oi! Cole um link aqui 👇', 10000);
+      if (teddyRef.current === 'acordado') dispararHumor('feliz', 'Oi! Cole um link aqui 👇', 10000);
       return;
     }
+    if (/^https?:\/\//i.test(clean)) acordarTeddy(); // acorda e baixa junto, sem travar
     // O urso avisa na hora: YouTube fora do ar, sem nem tentar baixar.
     if (isYouTubeUrl(clean)) {
       setMostrarAvisoYouTube(true);
@@ -828,6 +883,7 @@ export function App() {
         setUrl(clean);
         setError(null);
         olharParaInput();
+        if (/^https?:\/\//i.test(clean)) acordarTeddy();
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
 
@@ -1011,6 +1067,7 @@ export function App() {
       return;
     }
 
+    acordarTeddy();
     setLoading(true);
     setError(null);
     setMedia(null);
@@ -2152,7 +2209,7 @@ export function App() {
   }, [aspectRatio, videoDims]);
 
   return (
-    <div className="min-h-screen text-[var(--ink)] flex flex-col justify-between selection:bg-[var(--lilac)] selection:text-[#10201b]">
+    <div className={`min-h-screen text-[var(--ink)] flex flex-col justify-between selection:bg-[var(--lilac)] selection:text-[#10201b] ${noiteMadrugada ? 'madrugada-noite' : ''}`}>
       {/* Dynamic Aurora background orbs */}
       <div className="aurora" aria-hidden="true">
         <i />
@@ -2413,7 +2470,29 @@ export function App() {
             aria-label="Falar com o urso"
             title="Toque no urso para fazer carinho!"
           >
-            <UrsoMascote humor={humor} formato={formato} historyOpen={historyOpen} periodo={periodo} />
+            {teddy === 'acordado' ? (
+              <UrsoMascote humor={humor} formato={formato} historyOpen={historyOpen} periodo={periodo} />
+            ) : (
+              <span className="teddy-palco">
+                <Suspense fallback={<UrsoMascote humor="sono" formato="mp4" historyOpen={false} periodo="madrugada" />}>
+                  <MadrugadaScene
+                    mood="normal"
+                    hasHeadphones={false}
+                    hasGlasses={false}
+                    speech={null}
+                    soundEnabled={false}
+                    wakeTriggerId={teddyWakeId}
+                    sleepTriggerId={0}
+                    onWakeComplete={teddyAcordou}
+                    onWakeNow={acordarTeddy}
+                    onSleepNow={() => {}}
+                    onHeadClick={acordarTeddy}
+                    onBellyClick={acordarTeddy}
+                    showControls={false}
+                  />
+                </Suspense>
+              </span>
+            )}
           </button>
 
           {/* Speech bubble - dismissible on click */}

@@ -676,3 +676,56 @@ body{background:radial-gradient(120% 70% at 50% 0%,#1d3a2c 0%,#12261e 45%,#0c1a1
 .vaga{background:#ffd98a;box-shadow:0 0 12px 4px rgba(255,189,89,.65)}
 .balao{background:rgba(255,243,224,.10);border-color:rgba(255,217,138,.28)}
 .balao::before{border-color:rgba(255,217,138,.28)}
+
+/* MENU HAMBÚRGUER — painel fixo sob o header, alinhado à coluna de
+   620px; ancorar no botão vazava pra esquerda (Histórico fica à direita) */
+.menu-painel{position:fixed;right:max(20px,calc((100vw - 620px)/2 + 20px));top:72px;z-index:50;width:min(92vw,360px);max-height:min(78dvh,640px);overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:20px;background:var(--glass,#16281f);border:1px solid var(--line,rgba(255,255,255,.14));box-shadow:0 24px 60px rgba(0,0,0,.45);backdrop-filter:blur(18px)}
+.menu-linha{display:flex;align-items:center;gap:10px;width:100%;padding:11px 12px;border-radius:14px;background:rgba(255,255,255,.05);border:1px solid var(--line,rgba(255,255,255,.12));color:var(--ink,#fff);font-size:.875rem;font-weight:600;cursor:pointer;text-align:left}
+.menu-linha:hover{background:rgba(255,255,255,.1)}
+.menu-secao{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid var(--line,rgba(255,255,255,.1))}
+.menu-rotulo{font-size:.68rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted,#9db8a8)}
+@media (max-width:480px){.menu-painel{width:min(calc(100vw - 40px),340px)}}
+
+
+/* TEDDY MADRUGADA (00h-05h59) — cena do código do Luis
+   (components/teddy-screen/MadrugadaScene) no palco do DownHub.
+   De madrugada o cenário do site INTEIRO vira noite pra combinar com
+   o quarto dele (azul-marinho da cena, luar no lugar da clareira de
+   mel, floresta em silhueta azul); às 06h volta o visual normal. */
+body{transition:background .6s ease}
+body.madrugada-noite{
+  --bg:#09111f;                 /* mesmo fundo da cena do Teddy */
+  --ink:#f3ecdd;
+  --muted:#a9b6cc;
+  --line:rgba(169,182,204,.18);
+  --glass:rgba(23,36,59,.55);
+  --lilac:#9fc3ee;              /* luar no lugar do verde-folha */
+  --peach:#ffbd59;              /* mel do abajur continua */
+  background:radial-gradient(120% 70% at 50% 0%,#17243b 0%,#0d1626 48%,#070e1b 100%);
+}
+.madrugada-noite .aurora i:nth-child(1){background:#2c4a7c;opacity:.55}
+.madrugada-noite .aurora i:nth-child(2){background:#b7793f;opacity:.2}
+.madrugada-noite .floresta{opacity:.95;filter:drop-shadow(0 -6px 18px rgba(159,195,238,.14))}
+.madrugada-noite .floresta path{fill:#060d18}
+.madrugada-noite .vaga{background:#d7e7ff;box-shadow:0 0 12px 4px rgba(159,195,238,.55)}
+.madrugada-noite .palco::before{background:radial-gradient(circle,rgba(159,195,238,.3) 0%,rgba(159,195,238,.13) 42%,rgba(159,195,238,0) 70%)}
+.madrugada-noite .balao{background:rgba(23,36,59,.72);border-color:rgba(159,195,238,.32)}
+.madrugada-noite .balao::before{border-color:rgba(159,195,238,.32)}
+.madrugada-noite .painel-drawer{background:#101b2e}
+.madrugada-noite .pilula:focus-within{box-shadow:0 0 0 4px rgba(159,195,238,.22)}
+
+/* Cena natural, sem quadrado: nada de borda/fundo/sombra de card —
+   as bordas da cena (parede/chão) dissolvem no fundo de noite do
+   site com máscara de fade nos 4 lados. Largura 100% da coluna
+   (94vw estourava a coluna e descentralizava a página inteira).
+   Teddy centralizado: no enquadramento original dele a cama fica
+   na metade esquerda (centro x~299 de 760), então desloca/amplia
+   só a exibição — o desenho e o código da cena não mudam. */
+.palco .urso-botao{width:100%}
+.teddy-palco{display:block;width:100%;margin-inline:auto;background:none;border:none;box-shadow:none;
+  -webkit-mask-image:linear-gradient(to right,transparent 0,#000 18%,#000 82%,transparent 100%),linear-gradient(to bottom,transparent 0,#000 22%,#000 68%,transparent 100%);
+  -webkit-mask-composite:source-in;
+  mask-image:linear-gradient(to right,transparent 0,#000 18%,#000 82%,transparent 100%),linear-gradient(to bottom,transparent 0,#000 22%,#000 68%,transparent 100%);
+  mask-composite:intersect}
+.teddy-palco>div{width:100%}
+.teddy-palco svg{transform:translateX(12.5%) scale(1.12);transform-origin:center}
