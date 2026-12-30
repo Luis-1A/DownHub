@@ -2043,27 +2043,51 @@ export function App() {
         return;
       }
 
+      // Áudio: quando a faixa separada é muito melhor que a embutida
+      // (ex.: 129 vs 33 kbps, medido 30/12/2026), o remux é
+      // OBRIGATÓRIO. Antes ele falhava em silêncio e o melhorado saía
+      // com o áudio fraco — "áudio diferente" pro Luis. Se o remux
+      // não validar, entrega o original (que já vem remontado com o
+      // melhor áudio), rotulado, nunca melhorado com áudio errado.
+      const audioEmbutidoKbps = media.audioBitrateKbps || 0;
+      const audioMelhorKbps = media.audioMelhorBitrateKbps || 0;
+      const remuxObrigatorio = Boolean(media.precisaMuxAudio && extFinal === 'mp4'
+        && audioMelhorKbps > Math.max(64, audioEmbutidoKbps * 1.5));
       if (media.precisaMuxAudio && extFinal === 'mp4') {
-        try {
-          const audioFonte = media.proxyAudioUrl || media.audioUrl || '';
-          if (audioFonte) {
+        let remuxOk = false;
+        const fontesAudio = [media.proxyAudioUrl, media.audioUrl].filter(Boolean) as string[];
+        for (const audioFonte of fontesAudio) {
+          if (remuxOk) break;
+          try {
             const { remuxarComAudioMelhor } = await import('./lib/remuxAudio');
             const urlTmp = URL.createObjectURL(blobFinal);
             try {
               const remontado = await Promise.race([
                 remuxarComAudioMelhor(urlTmp, audioFonte),
-                new Promise<never>((_, reject) => setTimeout(() => reject(new Error('remux timeout')), 20000)),
+                new Promise<never>((_, reject) => setTimeout(() => reject(new Error('remux timeout')), 45000)),
               ]);
               const sondaRemux = await sondarBlob(remontado);
               if (sondaRemux.dur > 0 && durFonteReal > 0
                   && Math.abs(sondaRemux.dur - durFonteReal) <= Math.max(1, durFonteReal * 0.05)
-              && dimensoesOk(sondaRemux, sondaFonte.w || media.width || 0, sondaFonte.h || media.height || 0)) {
+                  && dimensoesOk(sondaRemux, sondaFonte.w || media.width || 0, sondaFonte.h || media.height || 0)) {
                 blobFinal = remontado;
+                remuxOk = true;
               }
-            }
-            finally { URL.revokeObjectURL(urlTmp); }
-          }
-        } catch { /* fica o áudio embutido do melhorado */ }
+            } finally { URL.revokeObjectURL(urlTmp); }
+          } catch { /* tenta a próxima fonte de áudio */ }
+        }
+        if (!remuxOk && remuxObrigatorio) {
+          // bestVideoUrl já é o remux do servidor com o melhor áudio;
+          // 'original' aqui é a faixa crua com áudio fraco, não serve.
+          let blobOriginal = original;
+          try {
+            const rOrig = await fetch(bestVideoUrl);
+            if (rOrig.ok) blobOriginal = await rOrig.blob();
+          } catch { /* fica a faixa crua, nunca bloquear */ }
+          baixarBlob(blobOriginal, 'mp4', 'original');
+          dispararHumor('triste', 'Não deu pra juntar o melhor áudio — baixando o original com o áudio certo, sem melhoria 😢', 5000);
+          return;
+        }
       }
       baixarBlob(blobFinal, extFinal);
       dispararHumor('festa', 'Vídeo melhorado baixando! ✨', 4000);
