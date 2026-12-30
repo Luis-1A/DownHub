@@ -67,19 +67,15 @@ export function CenarioFesta() {
   return (
     <svg className="festa-cenario" viewBox="0 0 640 560" aria-hidden="true" focusable="false">
       <defs>
-        <radialGradient id="festa-fundo" cx="50%" cy="34%" r="85%">
-          <stop offset="0%" stopColor="#256048" />
-          <stop offset="55%" stopColor="#143327" />
-          <stop offset="100%" stopColor="#0b1f17" />
-        </radialGradient>
         <radialGradient id="festa-luz" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#ffe2bd" stopOpacity=".34" />
+          <stop offset="0%" stopColor="#ffe2bd" stopOpacity=".30" />
           <stop offset="100%" stopColor="#ffe2bd" stopOpacity="0" />
         </radialGradient>
       </defs>
-      <rect width="640" height="560" rx="28" fill="url(#festa-fundo)" />
-      <ellipse cx="320" cy="300" rx="265" ry="245" fill="url(#festa-luz)" />
-      <ellipse cx="320" cy="512" rx="215" ry="26" fill="#000" opacity=".28" />
+      {/* Sem fundo/quadrado: o cenário vive direto no fundo do site,
+          só a luz quente atrás do urso, dissolvendo nas bordas. */}
+      <ellipse cx="320" cy="300" rx="300" ry="270" fill="url(#festa-luz)" />
+      <ellipse cx="320" cy="512" rx="215" ry="22" fill="#000" opacity=".14" />
       <Bandeirinhas x0={-10} x1={330} classe="b1" />
       <Bandeirinhas x0={310} x1={650} classe="b2" />
       <Balao cx={58} cy={150} rx={34} ry={42} cor="#e63946" dur="4.6s" delay="-0.4s" />
