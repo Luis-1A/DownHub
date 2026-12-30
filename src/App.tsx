@@ -2583,7 +2583,7 @@ export function App() {
             title="Toque no urso para fazer carinho!"
           >
             {teddy === 'acordado' ? (
-              <UrsoMascote humor={humor} formato={formato} historyOpen={historyOpen} periodo={periodo} mesversario={festaMesversario} />
+              <UrsoMascote humor={festaMesversario && humor === 'sono' ? 'normal' : humor} formato={formato} historyOpen={historyOpen} periodo={periodo} mesversario={festaMesversario} />
             ) : (
               <span className="teddy-palco">
                 <Suspense fallback={<UrsoMascote humor="sono" formato="mp4" historyOpen={false} periodo="madrugada" />}>

@@ -762,18 +762,28 @@ body.madrugada-noite .resultado-card{margin-inline:-14px;
    ============================================================ */
 .palco-festa { padding-top: 72px; }
 .palco-festa::before, .palco-festa::after { display: none; }
+/* Cenário natural, sem quadrado/card: ocupa a largura inteira da
+   tela como fundo da página, contínuo com o verde/aurora/floresta
+   do site, atrás do urso, do título e da interface de download. */
 .festa-cenario {
   position: absolute;
   left: 50%;
   top: 0;
   transform: translateX(-50%);
-  width: min(100vw, 640px);
+  width: 100vw;
+  max-width: 880px;
   height: auto;
-  z-index: 0;
+  overflow: visible;
+  z-index: -1;
   pointer-events: none;
-  border-radius: 28px;
+  background: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
 }
 .palco-festa .urso-botao, .palco-festa .balao { position: relative; z-index: 1; }
+/* No mesversário ele tá acordado comemorando: nada de zzz de sono. */
+.urso.mesversario .zzz, .urso.mesversario .zzz-solo { display: none; }
 .urso .chapeu-aniversario {
   transform-box: view-box;
   transform-origin: 200px 70px;
