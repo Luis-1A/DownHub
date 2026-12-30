@@ -716,8 +716,9 @@ body.madrugada-noite{
 .teddy-palco>div{width:100%}
 .teddy-palco svg{transform:translateX(12.5%) scale(1.12);transform-origin:center}
 
-/* RESULTADO — interface escolhida, sem Compartilhar.
-   De dia verde DownHub; de madrugada (23h-05h57) azul-noite igual à referência. Só o card de resultado usa estas variáveis. */
+/* RESULTADO — interface escolhida (foto Gemini), sem Compartilhar.
+   De dia verde DownHub; de madrugada (23h-05h57) azul-noite igual
+   à foto. Só o card de resultado usa estas variáveis. */
 .resultado-card{margin-inline:-14px;
   --res-bg:#122a1e; --res-band:#183626; --res-chip:rgba(255,255,255,.045);
   --res-chip-line:rgba(184,228,168,.28); --res-sel:#b9e4a8; --res-sel-ink:#14301f;
@@ -802,19 +803,4 @@ body.madrugada-noite .resultado-card{margin-inline:-14px;
 @keyframes chama-treme { from { transform: scale(1, 1) rotate(-2deg); } to { transform: scale(.94, 1.1) rotate(2.4deg); } }
 @media (prefers-reduced-motion: reduce) {
   .festa-cenario *, .urso .chapeu-aniversario { animation: none !important; }
-}
-
-/* Tema claro: o fundo radial escuro de body (acima) vencia a variável
-   --bg clara e o texto escuro caía em fundo escuro. Card de resultado
-   é escuro nos dois temas: texto dele fica claro sempre. */
-[data-theme="light"] body {
-  background: radial-gradient(120% 70% at 50% 0%, #f7fbf2 0%, #eef4ea 45%, #e2edda 100%);
-}
-.resultado-card {
-  --ink: #fbf3e4;
-  --muted: #b4bfa9;
-  color: var(--ink);
-}
-body.madrugada-noite .resultado-card {
-  --muted: #a9b6cc;
 }

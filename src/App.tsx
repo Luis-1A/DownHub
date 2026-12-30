@@ -40,7 +40,6 @@ import {
   mesclarHistorico, limparDuplicadosHistorico
 } from './lib/midiaTela';
 import { registrarDownloadGlobal, falaFechamentoCiclo } from './lib/contadorDownloads';
-import { nomeArquivoSeguro, extensaoDe, ehUrlDeImagem, dispararDownloadBlob as dispararBlobArquivo, dispararDownloadUrl } from './lib/baixarArquivo';
 // Teddy (código do repo do Luis, components/teddy-screen): só a cena da
 // madrugada entra, lazy — fora das 23h-05h57 nem carrega.
 const MadrugadaScene = lazy(() => import('./components/teddy-screen/MadrugadaScene'));
@@ -139,9 +138,6 @@ interface MediaQuality {
   proxyUrl?: string;
   format?: string;
   size?: string;
-  width?: number;
-  height?: number;
-  hasAudio?: boolean;
   audioBitrateKbps?: number;
   videoBitrateKbps?: number;
   hasWatermark?: boolean;
@@ -222,18 +218,14 @@ interface HistoryItem {
 // Marca d'água nunca é escolhida se existir variante sem marca
 // (wmplay vem com bitrate maior e vencia na ordenação por altura/
 // bitrate). Só resta se for a única opção, rotulada na tela.
-const temMarca = (q: MediaQuality) =>
-  q.hasWatermark || /com marca|marca d.água|watermark|\bwm\b/i.test(q.label || '');
 const qualidadesSemMarca = (qs?: MediaQuality[]): MediaQuality[] => {
-  // Capa/foto e faixa só de áudio nunca entram como "qualidade de vídeo".
-  const lista = (qs || []).filter((q) => (q.proxyUrl || q.url)
-    && !ehUrlDeImagem(q.proxyUrl || q.url)
-    && !/^(mp3|m4a|aac|ogg|opus|wav)$/i.test(q.format || ''));
-  const limpas = lista.filter((q) => !temMarca(q));
+  const lista = (qs || []).filter((q) => q.proxyUrl || q.url);
+  const limpas = lista.filter((q) => !q.hasWatermark && !/com marca|watermark/i.test(q.label || ''));
   return limpas.length > 0 ? limpas : lista;
 };
 
-const nomeArquivoVideo = (title?: string) => nomeArquivoSeguro(title, 'mp4', '', 'video');
+const nomeArquivoVideo = (title?: string) =>
+  `${(title || 'video').replace(/["\r\n/\\]/g, '_')}.mp4`;
 
 const urlRemuxServidor = (videoUrl?: string, audioUrl?: string, title?: string): string =>
   videoUrl && audioUrl
@@ -243,7 +235,6 @@ const urlRemuxServidor = (videoUrl?: string, audioUrl?: string, title?: string):
 
 // URL de download padrão da mídia: remux quando precisaMuxAudio.
 const urlDownloadPadrao = (m: ExtractedMedia): string => {
-  if (m.somenteCapa) return ''; // capa baixa como foto, nunca como "MP4"
   if (m.precisaMuxAudio && !ehSlideshowFotos(m)) {
     if (m.downloadVideoUrl?.includes('/api/remux')) return m.downloadVideoUrl;
     const montada = urlRemuxServidor(m.directVideoUrl, m.audioUrl, m.title);
@@ -252,35 +243,17 @@ const urlDownloadPadrao = (m: ExtractedMedia): string => {
     // Sem audioUrl não há o que remontar: cai no fluxo normal abaixo
     // (nunca impedir de baixar).
   }
-  const alvo = m.downloadVideoUrl || m.proxyVideoUrl || m.directVideoUrl || '';
-  return ehUrlDeImagem(alvo) ? '' : alvo;
+  return m.downloadVideoUrl || m.proxyVideoUrl || m.directVideoUrl || '';
 };
 
 // URL de download de uma qualidade específica: idem, remux quando
 // precisaMuxAudio (vídeo daquela qualidade + faixa de áudio melhor).
 const urlDownloadQualidade = (m: ExtractedMedia, q: MediaQuality): string => {
-  // Remux quando o embutido é ruim OU quando a qualidade escolhida é
-  // muda e existe faixa separada (YouTube: 4K mudo baixava sem som).
-  if ((m.precisaMuxAudio || q.hasAudio === false) && !ehSlideshowFotos(m)) {
+  if (m.precisaMuxAudio && !ehSlideshowFotos(m)) {
     const montada = urlRemuxServidor(q.url, m.audioUrl, m.title);
     if (montada) return montada;
   }
   return q.proxyUrl || q.url || '';
-};
-
-// Fetch com prazo: resolve/batch pendurados deixavam a tela carregando
-// pra sempre, sem erro nem saída.
-const fetchComPrazo = async (url: string, init: RequestInit, prazoMs: number): Promise<Response> => {
-  const controle = new AbortController();
-  const timer = setTimeout(() => controle.abort(), prazoMs);
-  try {
-    return await fetch(url, { ...init, signal: controle.signal });
-  } catch (e: any) {
-    if (e?.name === 'AbortError') throw new Error('Demorou demais e o servidor não respondeu. Tente de novo.');
-    throw e;
-  } finally {
-    clearTimeout(timer);
-  }
 };
 
 // ---------------------------------------------------------------------------
@@ -330,7 +303,7 @@ function UrsoMascote({
 }) {
   return (
     <svg
-      className={`urso ${mesversario ? 'mesversario' : ''} ${!mesversario && periodo !== 'madrugada' && (formato === 'mp3' || periodo === 'tarde') ? 'fones' : ''} ${!mesversario && (historyOpen || periodo === 'manha') ? 'oculos' : ''}`}
+      className={`urso ${mesversario ? 'mesversario' : ''} ${!mesversario && (formato === 'mp3' || periodo === 'tarde') ? 'fones' : ''} ${!mesversario && (historyOpen || periodo === 'manha') ? 'oculos' : ''}`}
       data-humor={humor}
       viewBox="0 0 400 400"
       aria-hidden="true"
@@ -519,7 +492,7 @@ export function App() {
   // Quality & Audio Volume preferences
   const [selectedQuality, setSelectedQuality] = useState<'auto' | 'max' | '1080p' | '720p' | '480p' | '360p'>('auto');
   const [selectedVolume, setSelectedVolume] = useState<'50' | '75' | '100' | '125' | '150'>('100');
-  // Tela limpa: qualidade e volume recolhidos
+  // Tela limpa (proposta Gemini): qualidade e volume recolhidos
   const [avancadoAberto, setAvancadoAberto] = useState(false);
 
   // Foto (Instagram/TikTok photo mode): foto escolhida, duração do vídeo
@@ -528,12 +501,28 @@ export function App() {
   const [duracaoVideoFoto, setDuracaoVideoFoto] = useState<number>(10);
   const [construindoVideo, setConstruindoVideo] = useState(false);
   const [remontandoAudio, setRemontandoAudio] = useState(false);
-  // Ordem 30/12/2026: o sistema melhora apenas o áudio. O vídeo sai
-  // sempre original (cópia/remux, sem re-encodar); o pipeline de
-  // melhoria de vídeo fica pausado no repo, sem ser chamado daqui.
+  const [melhorando, setMelhorando] = useState(0); // 0 parado, 1-100 progresso
+  // Melhoria é automática (29/12/2026): sem botão/chips de escolha,
+  // o sistema diagnostica e aplica sozinho no baixar.
+  const [modoMelhoria] = useState<'auto' | 'desborrado' | 'nitido' | 'restaurar'>('auto');
+  const [relatorioMelhoria, setRelatorioMelhoria] = useState<{
+    motor: 'servidor' | 'navegador';
+    modo: string;
+    resumoAntes?: string;
+    nitidezAntes?: number;
+    nitidezDepois?: number;
+    ganhoNitidezPct?: number;
+    larguraAntes?: number;
+    alturaAntes?: number;
+    larguraSaida?: number;
+    alturaSaida?: number;
+    etapas?: string[];
+  } | null>(null);
+  const [planoAparelho, setPlanoAparelho] = useState<{ rotulo: string; estimativa: string } | null>(null);
   const [fotoMaximaPct, setFotoMaximaPct] = useState(0);
+  const cancelarMelhoriaRef = useRef<AbortController | null>(null);
   const cancelarFotoRef = useRef<AbortController | null>(null);
-  const arquivoLocalRef = useRef<HTMLInputElement | null>(null);
+  const arquivoLocalMelhorarRef = useRef<HTMLInputElement | null>(null);
   const [progressoVideoFoto, setProgressoVideoFoto] = useState(0);
   const [videoFotoUrl, setVideoFotoUrl] = useState<string | null>(null);
   const [videoFotoExt, setVideoFotoExt] = useState<'mp4' | 'webm'>('webm');
@@ -566,11 +555,12 @@ export function App() {
   // Humor parado por período: 22h-09h dorme (zzz); 09h-13h óculos e
   // 13h-22h fone, humor normal (acessório conta a história). Reações do
   // dispararHumor têm prioridade, acordam o urso e depois voltam pra cá.
-  const humorBase = ehMadrugadaTeddy() ? 'sono' : 'normal'; // zzz só 23h-05:57
+  const humorBase = periodo === 'madrugada' ? 'sono' : 'normal';
   const humorBaseRef = useRef(humorBase);
   humorBaseRef.current = humorBase;
   const [humor, setHumor] = useState<'normal' | 'feliz' | 'festa' | 'cocegas' | 'pensando' | 'atento' | 'surpreso' | 'confuso' | 'triste' | 'sono' | 'tonto'>(() => {
-    return ehMadrugadaTeddy() ? 'sono' : 'normal';
+    const p = periodoDoDia();
+    return p === 'madrugada' ? 'sono' : 'normal';
   });
   useEffect(() => {
     // Virada de período com o urso parado: assume o humor novo
@@ -613,9 +603,6 @@ export function App() {
     if (!noiteMadrugada) resolverEsperaTeddy();
     if (noiteMadrugada) setBalaoFala(null);
   }, [noiteMadrugada, resolverEsperaTeddy]);
-  useEffect(() => {
-    if (!noiteMadrugada) setHumor((a) => (a === 'sono' ? 'normal' : a));
-  }, [noiteMadrugada]);
   useEffect(() => {
     document.body.classList.toggle('madrugada-noite', noiteMadrugada);
     return () => document.body.classList.remove('madrugada-noite');
@@ -731,7 +718,7 @@ export function App() {
   useEffect(() => {
     const aoClicar = (e: MouseEvent) => {
       const alvo = (e.target as HTMLElement | null)?.closest?.('a[download]') as HTMLAnchorElement | null;
-      if (!alvo || alvo.dataset.contadorManual) return; // entrega manual conta no clique/entrega dela
+      if (!alvo || alvo.href.startsWith('blob:')) return;
       registrarDownloadGlobal();
     };
     document.addEventListener('click', aoClicar, true);
@@ -740,10 +727,7 @@ export function App() {
 
   // A cada virada do ciclo global de 15 dias, o urso anuncia quantos
   // downloads o DownHub fez no período que fechou.
-  const falaCicloFeitaRef = useRef(false);
   useEffect(() => {
-    if (teddy !== 'acordado' || falaCicloFeitaRef.current) return;
-    falaCicloFeitaRef.current = true;
     let vivo = true;
     const t = setTimeout(() => {
       void falaFechamentoCiclo().then((fala) => {
@@ -752,7 +736,7 @@ export function App() {
     }, 2500);
     return () => { vivo = false; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [teddy]);
+  }, []);
 
   // Link compartilhado pro app instalado (share_target do manifest):
   // ?url= ou ?text= com link dentro já entra no campo e processa.
@@ -1019,7 +1003,7 @@ export function App() {
     platformLabel: m.platformLabel,
     thumbnail: m.thumbnail,
     url: m.sourceUrl,
-    downloadUrl: urlDownloadPadrao(m) || m.proxyImageUrl || m.imageUrl || m.thumbnail || '',
+    downloadUrl: urlDownloadPadrao(m),
     timestamp: Date.now(),
     format: formato === 'mp3' ? 'audio' : 'video'
   });
@@ -1054,9 +1038,7 @@ export function App() {
 
   // Download em lote: vários links de uma vez (usa /api/batch, que já existia no servidor)
   const processarLote = async () => {
-    const linhasUnicas = [...new Set(loteTexto.split(/\n+/).map((l) => l.trim()).filter(Boolean))];
-    const linhas = linhasUnicas.slice(0, 15);
-    if (linhasUnicas.length > 15) setError('Baixando os 15 primeiros; cole o resto depois.');
+    const linhas = loteTexto.split(/\n+/).map((l) => l.trim()).filter(Boolean).slice(0, 15);
     if (linhas.length === 0) {
       setError('Cole um ou mais links, um por linha, para baixar em lote.');
       return;
@@ -1070,18 +1052,18 @@ export function App() {
     setLoteResultados([]);
     const esperaTeddyLote = aguardarTeddyAcordar();
     try {
-      const res = await fetchComPrazo('/api/batch', {
+      const res = await fetch('/api/batch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ urls: linhas })
-      }, 120000);
+      });
       const data = await res.json();
       const itens = (data.items || []).map((it: any) => ({
         url: it.url,
         ok: Boolean(it.success && it.media),
         titulo: it.media?.title,
         plataforma: it.media?.platformLabel,
-        downloadUrl: it.media ? (urlDownloadPadrao(it.media) || it.media.proxyImageUrl || it.media.imageUrl || it.media.thumbnail || undefined) : undefined,
+        downloadUrl: it.media ? urlDownloadPadrao(it.media) : undefined,
         erro:
           it.url && YOUTUBE_DESATIVADO && isYouTubeUrl(it.url)
             ? 'YouTube desativado no momento 🐻'
@@ -1132,18 +1114,18 @@ export function App() {
     setRecorteConteudo(null);
     amostrasBarrasRef.current = [];
     setFotoIndice(0);
-    limparVideoFoto();
+    setVideoFotoUrl(null);
     setErroVideoFoto(null);
     setFonteSom(null); // volta pro automático; áudio enviado continua disponível
     setProgressoVideoFoto(0);
     falarContexto('procurando', 0);
 
     try {
-      const res = await fetchComPrazo('/api/resolve', {
+      const res = await fetch('/api/resolve', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: rawUrl, mode: formato === 'mp3' ? 'audio' : 'auto' })
-      }, 90000);
+      });
 
       const text = await res.text();
       let data: any;
@@ -1224,7 +1206,7 @@ export function App() {
       }, 150);
     } catch (err: any) {
       await esperaTeddy; // erro também só aparece depois da animação
-      setError(err?.name === 'TimeoutError' ? 'Demorou demais e eu parei de esperar. Tente de novo.' : err?.message || 'Falha ao processar o link. Tente outro endereço.');
+      setError(err?.message || 'Falha ao processar o link. Tente outro endereço.');
       try { salvarMemoriaUrso(registrarErro(lerMemoriaUrso())); } catch {}
       falarContexto('erro:naoEntregou', 6000);
     } finally {
@@ -1421,13 +1403,8 @@ export function App() {
     const mem = Number(nav.deviceMemory || 0);
     const nucleos = Number(nav.hardwareConcurrency || 0);
     const temWebCodecs = typeof window !== 'undefined' && Boolean((window as any).VideoEncoder);
-    // Aparelho com memória e núcleos de sobra (ex.: 8 GB / 8 núcleos)
-    // nunca é 'fraco', mesmo sem WebCodecs (o caminho em tempo real
-    // segura). Antes, faltar WebCodecs OU poucos núcleos já jogava
-    // pra 'fraco' e a foto saía menor e com menos fps à toa.
-    const hardwareBom = mem >= 4 && nucleos >= 6;
-    if (!hardwareBom && ((mem && mem <= 2) || (nucleos && nucleos <= 4 && mem <= 4) || !temWebCodecs)) return 'fraco' as const;
-    if ((mem && mem <= 4) || (nucleos && nucleos <= 6) || !temWebCodecs) return 'medio' as const;
+    if (!temWebCodecs || (mem && mem <= 2) || (nucleos && nucleos <= 4)) return 'fraco' as const;
+    if ((mem && mem <= 4) || (nucleos && nucleos <= 6)) return 'medio' as const;
     return 'forte' as const;
   })();
   const estimativaVideoFoto = (() => {
@@ -1441,14 +1418,13 @@ export function App() {
   // inconsistente e pode sair WebM). Caminho principal é WebCodecs abaixo.
   // Um clique em "Baixar vídeo da foto" baixa direto ao terminar
   // (a prévia continua na tela pra baixar de novo se quiser).
-  const limparVideoFoto = () => setVideoFotoUrl((ant) => {
-    if (ant) URL.revokeObjectURL(ant);
-    return null;
-  });
   const baixarVideoFotoPronto = (blob: Blob, ext: string) => {
     const url = URL.createObjectURL(blob);
-    setVideoFotoUrl((ant) => { if (ant) URL.revokeObjectURL(ant); return url; });
-    dispararBlobArquivo(blob, nomeArquivoSeguro(media?.title, ext, 'video', 'foto'));
+    setVideoFotoUrl(url);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(media?.title || 'foto').replace(/["\r\n/\\]/g, '_')}-video.${ext}`;
+    document.body.appendChild(a); a.click(); a.remove();
     registrarDownloadGlobal();
   };
 
@@ -1456,7 +1432,7 @@ export function App() {
     if (!media || !fotoAtual || construindoVideo) return;
     setConstruindoVideo(true);
     setErroVideoFoto(null);
-    limparVideoFoto();
+    setVideoFotoUrl(null);
     setProgressoVideoFoto(0);
     dispararHumor('pensando', 'Montando seu vídeo das fotos… 🎬');
     try {
@@ -1509,18 +1485,13 @@ export function App() {
         } catch {
           audioCtx = null;
           fonteAudio = null;
-          setErroVideoFoto('O som não veio junto neste navegador — o vídeo saiu sem som.');
         }
-        // Última camada: se o som escolhido não entrou, o vídeo ainda
-        // baixa (nunca bloquear), mas NUNCA mudo fingindo música — o
-        // aviso fica visível na tela e no toast final.
-        if (!fonteAudio) setErroVideoFoto('Não consegui incluir a música neste navegador — o vídeo vai sair sem som. A foto e a música baixam separadas aqui embaixo.');
       }
 
       const mime = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm']
         .find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) || '';
       const ext = mime.includes('mp4') ? 'mp4' : 'webm';
-      const recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 5_000_000, audioBitsPerSecond: 160_000 } : undefined);
+      const recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 5_000_000 } : undefined);
       const pedacos: Blob[] = [];
       recorder.ondataavailable = (e) => { if (e.data.size > 0) pedacos.push(e.data); };
       const terminado = new Promise<void>((resolve) => { recorder.onstop = () => resolve(); });
@@ -1548,9 +1519,9 @@ export function App() {
       setVideoFotoExt(ext as 'mp4' | 'webm');
       baixarVideoFotoPronto(blob, ext);
       setProgressoVideoFoto(100);
-      dispararHumor(somVideoFoto && !fonteAudio ? 'triste' : 'festa', somVideoFoto && fonteAudio ? 'Vídeo montado com som! 🎬🎵' : somVideoFoto ? 'Vídeo montado sem som 😢' : 'Vídeo montado! 🎬', 5000);
+      dispararHumor('festa', somVideoFoto && fonteAudio ? 'Vídeo montado com som! 🎬🎵' : 'Vídeo montado! 🎬', 4000);
     } catch (err: any) {
-      setErroVideoFoto(`${err?.message || 'Não consegui montar o vídeo neste navegador.'} A foto e a música baixam separadas aqui embaixo.`);
+      setErroVideoFoto(err?.message || 'Não consegui montar o vídeo neste navegador.');
       dispararHumor('triste', 'Ops… não consegui montar o vídeo 😢', 4000);
     } finally {
       setConstruindoVideo(false);
@@ -1570,7 +1541,7 @@ export function App() {
     if (!media || !fotoAtual) return false;
     setConstruindoVideo(true);
     setErroVideoFoto(null);
-    limparVideoFoto();
+    setVideoFotoUrl(null);
     setProgressoVideoFoto(0);
     dispararHumor('pensando', 'Montando seu vídeo das fotos… 🎬');
     try {
@@ -1619,7 +1590,7 @@ export function App() {
     }
     setConstruindoVideo(true);
     setErroVideoFoto(null);
-    limparVideoFoto();
+    setVideoFotoUrl(null);
     setProgressoVideoFoto(0);
     dispararHumor('pensando', 'Montando seu vídeo das fotos… 🎬');
     try {
@@ -1674,7 +1645,7 @@ export function App() {
 
       // AAC nativo falta em alguns navegadores (Firefox): registra o
       // encoder AAC extra (WASM pequeno, so no clique) antes de desistir.
-      const { Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource, Quality, canEncodeAudio } = await import('mediabunny');
+      const { Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource, canEncodeAudio } = await import('mediabunny');
       if (audioBuf && !(await canEncodeAudio('aac').catch(() => false))) {
         const { registerAacEncoder } = await import('@mediabunny/aac-encoder');
         registerAacEncoder();
@@ -1699,7 +1670,7 @@ export function App() {
       output.addVideoTrack(videoSource, { frameRate: fpsTier });
       let audioSource: any = null;
       if (audioBuf) {
-        audioSource = new AudioBufferSource({ codec: 'aac', quality: new Quality({ bitrate: audioBuf.numberOfChannels === 1 ? 96_000 : 160_000 }) });
+        audioSource = new AudioBufferSource({ codec: 'aac', bitrate: 128_000 });
         output.addAudioTrack(audioSource);
       }
       await output.start();
@@ -1722,22 +1693,15 @@ export function App() {
         // Audio cortado/loop/fade na duracao exata do video
         const canais = Math.min(2, audioBuf.numberOfChannels);
         const totalAmostras = Math.floor(duracaoSeg * audioBuf.sampleRate);
-        // >2 canais: downmix com centro (diálogo), não truncar pra L/R.
-        const canalOrigem = (c: number, i: number) => {
-          const idx = i % audioBuf.length;
-          if (audioBuf.numberOfChannels <= 2) return audioBuf.getChannelData(c)[idx];
-          return audioBuf.getChannelData(c)[idx]
-            + (audioBuf.getChannelData(2)?.[idx] || 0) * 0.707
-            + (audioBuf.getChannelData(c === 0 ? 4 : 5)?.[idx] || 0) * 0.707;
-        };
         const fadeAmostras = Math.min(audioBuf.sampleRate, totalAmostras);
         const actx = new (window.AudioContext || (window as any).webkitAudioContext)();
         const cortado = actx.createBuffer(canais, totalAmostras, audioBuf.sampleRate);
         for (let c = 0; c < canais; c++) {
+          const origem = audioBuf.getChannelData(c);
           const destino = cortado.getChannelData(c);
           for (let i = 0; i < totalAmostras; i++) {
             const ganho = i > totalAmostras - fadeAmostras ? (totalAmostras - i) / fadeAmostras : 1;
-            destino[i] = Math.max(-1, Math.min(1, canalOrigem(c, i))) * ganho;
+            destino[i] = origem[i % audioBuf.length] * ganho;
           }
         }
         actx.close().catch(() => {});
@@ -1761,7 +1725,7 @@ export function App() {
 
   // Best video & audio download targets with custom quality & volume params
   const bestVideoUrl = useMemo(() => {
-    if (!media || media.somenteCapa) return '';
+    if (!media) return '';
     // Photo Mode do TikTok é fotos + música: não existe vídeo pra
     // baixar (a rota de slideshow não existe em produção).
     if (ehPhotoModeTikTok(media)) return '';
@@ -1778,12 +1742,6 @@ export function App() {
     // Escolhe de verdade entre as qualities retornadas (antes o seletor só
     // anexava ?quality= que o proxy ignorava e baixava sempre a mesma URL).
     // auto/max = maior qualidade disponível (com áudio, garantido no servidor).
-    // Automática/Máxima sem remux: vale o par que o servidor escolheu
-    // pontuando vídeo+áudio (directVideoUrl). Reordenar só por altura
-    // aqui trocava o escolhido por um maior com áudio pior/mudo.
-    if ((selectedQuality === 'auto' || selectedQuality === 'max') && media.directVideoUrl) {
-      return urlDownloadPadrao(media);
-    }
     const qs = qualidadesSemMarca(media.qualities);
     if (qs.length > 0) {
       const heightOf = (q: MediaQuality) => {
@@ -1801,20 +1759,374 @@ export function App() {
       if (chosen) return urlDownloadQualidade(media, chosen);
     }
     return urlDownloadPadrao(media);
-  }, [media, selectedQuality]);
+  }, [media, selectedQuality, selectedVolume]);
 
-  const dispararDownloadBlob = (blob: Blob, nomeBase: string, ext: string, sufixo = 'original') => {
-    dispararBlobArquivo(blob, nomeArquivoSeguro(nomeBase, ext, sufixo, 'video'));
-    registrarDownloadGlobal();
+  // Estimativa antes do clique: ninguém entra num processo de
+  // minutos sem saber. Recalcula quando a mídia muda.
+  useEffect(() => {
+    setRelatorioMelhoria(null);
+    if (!media || media.mediaType === 'image' || media.mediaType === 'audio') return;
+    let vivo = true;
+    import('./lib/capacidade').then(async ({ planejarDispositivo, formatarEstimativa }) => {
+      const planoDisp = await planejarDispositivo(
+        { largura: media.width, altura: media.height, duracaoSeg: media.duration, fps: media.fps }).catch(() => null);
+      if (vivo && planoDisp) {
+        setPlanoAparelho({ rotulo: planoDisp.rotulo, estimativa: formatarEstimativa(planoDisp.estimativaVideoSeg) });
+      }
+    }).catch(() => {});
+    return () => { vivo = false; };
+  }, [media?.id]);
+
+  const lerRelatorioHeader = (resp: Response) => {
+    const raw = resp.headers.get('X-DownHub-Enhance-Stats');
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(decodeURIComponent(raw));
+      return {
+        motor: 'servidor' as const,
+        modo: String(parsed.modo || modoMelhoria),
+        resumoAntes: typeof parsed.resumoAntes === 'string' ? parsed.resumoAntes : undefined,
+        nitidezAntes: typeof parsed.nitidezAntes === 'number' ? parsed.nitidezAntes : undefined,
+        nitidezDepois: typeof parsed.nitidezDepois === 'number' ? parsed.nitidezDepois : undefined,
+        ganhoNitidezPct: typeof parsed.ganhoNitidezPct === 'number' ? parsed.ganhoNitidezPct : undefined,
+        larguraAntes: typeof parsed.larguraAntes === 'number' ? parsed.larguraAntes : undefined,
+        alturaAntes: typeof parsed.alturaAntes === 'number' ? parsed.alturaAntes : undefined,
+        larguraSaida: typeof parsed.larguraSaida === 'number' ? parsed.larguraSaida : undefined,
+        alturaSaida: typeof parsed.alturaSaida === 'number' ? parsed.alturaSaida : undefined,
+        etapas: Array.isArray(parsed.etapas) ? parsed.etapas : undefined,
+      };
+    } catch {
+      return null;
+    }
   };
 
-  // Arquivo do aparelho: sem melhoria de vídeo (ordem 30/12/2026).
-  // Devolve o próprio arquivo, rotulado como original — sem fingir
-  // melhoria e sem re-encodar nada.
-  const baixarArquivoLocalOriginal = (file: File) => {
+  const dispararDownloadBlob = (blob: Blob, nomeBase: string, ext: string, sufixo = 'melhorado') => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(nomeBase || 'video').replace(/["\r\n/\\]/g, '_')}-${sufixo}.${ext}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    registrarDownloadGlobal();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  };
+
+  // Saída menor que a fonte nunca é "melhorada": sem dimensão sondável
+  // ou abaixo de 90% da largura/altura da fonte, a saída é rejeitada e
+  // o fluxo cai pro próximo caminho/original rotulado.
+  const sondarDimensoes = (blob: Blob) => new Promise<{ dur: number; w: number; h: number }>((resolve) => {
+    const v = document.createElement('video');
+    const u = URL.createObjectURL(blob);
+    let feito = false;
+    const fim = (r: { dur: number; w: number; h: number }) => {
+      if (!feito) { feito = true; URL.revokeObjectURL(u); resolve(r); }
+    };
+    setTimeout(() => fim({ dur: 0, w: 0, h: 0 }), 5000);
+    v.onloadedmetadata = () => fim({ dur: v.duration || 0, w: v.videoWidth || 0, h: v.videoHeight || 0 });
+    v.onerror = () => fim({ dur: 0, w: 0, h: 0 });
+    v.src = u;
+  });
+  const dimensoesOk = (sonda: { w: number; h: number }, largFonte: number, altFonte: number) =>
+    sonda.w > 0 && sonda.h > 0
+    && (!largFonte || sonda.w >= largFonte * 0.9)
+    && (!altFonte || sonda.h >= altFonte * 0.9);
+  const duracaoOk = (durSaida: number, durFonte: number) =>
+    !durFonte || (durSaida > 0 && isFinite(durSaida)
+      && Math.abs(durSaida - durFonte) <= Math.max(1, durFonte * 0.05));
+  const melhorarArquivoLocal = async (file: File) => {
+    if (melhorando) return;
+    const controle = new AbortController();
+    cancelarMelhoriaRef.current = controle;
+    setMelhorando(8);
+    setRelatorioMelhoria(null);
+    setError(null);
+    dispararHumor('pensando', `Analisando e melhorando "${file.name}"… ✨`);
     const baseNome = file.name.replace(/\.[^.]+$/, '') || 'video';
-    dispararDownloadBlob(file, baseNome, extensaoDe(file.type || file.name, 'mp4'), 'original');
-    dispararHumor('festa', 'Seu arquivo original, sem mexer no vídeo 🎬', 4000);
+    try {
+      const resp = await fetch(`/api/enhance?mode=${encodeURIComponent(modoMelhoria)}&upscale=auto&filename=${encodeURIComponent(baseNome + '-melhorado.mp4')}`, {
+        method: 'POST',
+        headers: { 'Content-Type': file.type || 'video/mp4' },
+        body: file,
+        signal: controle.signal,
+      });
+      if (!resp.ok) {
+        let msg = 'Não foi possível melhorar este vídeo no servidor.';
+        try {
+          const j = await resp.json();
+          if (j?.error) msg = j.error;
+        } catch {}
+        throw new Error(msg);
+      }
+      setMelhorando(85);
+      const stats = lerRelatorioHeader(resp);
+      const blob = await resp.blob();
+      if (blob.size < 1024) throw new Error('Vídeo melhorado saiu vazio.');
+      const sondaArquivo = await sondarDimensoes(file);
+      const sondaSaidaLocal = await sondarDimensoes(blob);
+      if (!dimensoesOk(sondaSaidaLocal, sondaArquivo.w, sondaArquivo.h)
+        || !duracaoOk(sondaSaidaLocal.dur, sondaArquivo.dur)) {
+        throw new Error('O vídeo melhorado saiu menor que o original, então não baixei como melhorado. Seu arquivo original continua no aparelho.');
+      }
+      if (stats) setRelatorioMelhoria(stats);
+      dispararDownloadBlob(blob, baseNome, 'mp4', modoMelhoria === 'desborrado' ? 'desborrado' : 'melhorado');
+      const ganhoTxt = stats && typeof stats.ganhoNitidezPct === 'number' && stats.ganhoNitidezPct > 0
+        ? ` (nitidez +${stats.ganhoNitidezPct}%)`
+        : '';
+      dispararHumor('festa', `Vídeo melhorado baixando${ganhoTxt}! ✨`, 5000);
+    } catch (err: any) {
+      if (controle.signal.aborted) {
+        dispararHumor('triste', 'Melhoria cancelada.', 3000);
+      } else {
+        setError(String(err?.message || 'Erro ao melhorar o vídeo local.'));
+        dispararHumor('triste', 'Não consegui melhorar esse arquivo 😢', 4000);
+      }
+    } finally {
+      setMelhorando(0);
+      cancelarMelhoriaRef.current = null;
+    }
+  };
+
+  const baixarMelhorado = async () => {
+    if (!media || !bestVideoUrl || melhorando) return;
+    const controle = new AbortController();
+    cancelarMelhoriaRef.current = controle;
+    setMelhorando(2);
+    setRelatorioMelhoria(null);
+    import('./lib/capacidade').then(async ({ planejarDispositivo, formatarEstimativa }) => {
+      const planoDisp = await planejarDispositivo(
+        { largura: media.width, altura: media.height, duracaoSeg: media.duration, fps: media.fps },
+        controle.signal).catch(() => null);
+      if (planoDisp && !controle.signal.aborted) {
+        setPlanoAparelho({ rotulo: planoDisp.rotulo, estimativa: formatarEstimativa(planoDisp.estimativaVideoSeg) });
+      }
+    }).catch(() => {});
+    dispararHumor('pensando', modoMelhoria === 'desborrado'
+      ? 'Analisando desfoque e recuperando foco do vídeo… ✨'
+      : 'Melhorando a qualidade do vídeo… ✨');
+    const baixarBlob = (blob: Blob, ext: string, sufixo = 'melhorado') =>
+      dispararDownloadBlob(blob, media.title || 'video', ext, sufixo);
+    try {
+      const qs = qualidadesSemMarca(media.qualities)
+        .sort((a, b) => (parseInt(String(b.quality).match(/(\d{3,4})/)?.[1] || '0', 10))
+          - (parseInt(String(a.quality).match(/(\d{3,4})/)?.[1] || '0', 10))
+          || (b.videoBitrateKbps || 0) - (a.videoBitrateKbps || 0));
+      const fontePrincipal = qs[0]?.proxyUrl || qs[0]?.url || bestVideoUrl;
+
+      // 0) Núcleo FFmpeg no servidor (diagnostica desfoque real, aplica deblock +
+      //    denoise + Lanczos + desborrado multi-escala + CAS e verifica antes/depois).
+      const urlDiretaServidor = (qs[0]?.url && /^https?:\/\//i.test(qs[0].url))
+        ? qs[0].url
+        : (media.directVideoUrl && /^https?:\/\//i.test(media.directVideoUrl) ? media.directVideoUrl : '');
+      if (urlDiretaServidor && !controle.signal.aborted) {
+        try {
+          setMelhorando(15);
+          const respSrv = await fetch('/api/enhance', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              url: urlDiretaServidor,
+              mode: modoMelhoria,
+              upscale: 'auto',
+              filename: `${(media.title || 'video').replace(/["\r\n/\\]/g, '_')}-melhorado.mp4`,
+            }),
+            signal: controle.signal,
+          });
+          if (respSrv.ok) {
+            setMelhorando(90);
+            const stats = lerRelatorioHeader(respSrv);
+            const blobSrv = await respSrv.blob();
+            const sondaSrv = await sondarDimensoes(blobSrv);
+          if (blobSrv.size > 10_000
+            && dimensoesOk(sondaSrv, media.width || stats?.larguraAntes || 0, media.height || stats?.alturaAntes || 0)
+            && duracaoOk(sondaSrv.dur, media.duration || 0)) {
+              if (stats) setRelatorioMelhoria(stats);
+              baixarBlob(blobSrv, 'mp4', modoMelhoria === 'desborrado' ? 'desborrado' : 'melhorado');
+              const ganhoTxt = stats && typeof stats.ganhoNitidezPct === 'number' && stats.ganhoNitidezPct > 0
+                ? ` (nitidez +${stats.ganhoNitidezPct}%)`
+                : '';
+              dispararHumor('festa', `Vídeo melhorado baixando${ganhoTxt}! ✨`, 5000);
+              return;
+            }
+          }
+        } catch {
+          if (controle.signal.aborted) {
+            // Cancelou a melhoria: entrega o original, sem perda.
+            registrarDownloadGlobal();
+            dispararHumor('triste', 'Cancelado — baixando o original, sem perda 😢', 5000);
+            window.location.href = bestVideoUrl;
+            return;
+          }
+          // Cai pro pipeline local do navegador (WebCodecs / WebGL2)
+        }
+      }
+
+      const [{ enhanceVideoQuality }, { planejarMelhoria }] = await Promise.all([
+        import('./lib/enhanceVideoQuality'), import('./lib/melhorarQualidade')]);
+      const planoBase = planejarMelhoria({
+        width: media.width,
+        height: media.height,
+        fps: media.fps,
+        videoKbps: media.videoBitrateKbps,
+        codec: media.vcodec,
+        modo: modoMelhoria,
+      });
+      const durVideo = media.duration || 0;
+      const maiorLadoFonte = Math.max(media.width || 0, media.height || 0);
+      const tetoEscala = durVideo > 45
+        ? (maiorLadoFonte <= 1024 ? 1.25 : 1)
+        : durVideo > 25 ? 1.25 : 1.5;
+      const plano = { ...planoBase, escala: Math.min(planoBase.escala, tetoEscala) };
+      const opcoes = {
+        denoiseStrength: plano.denoise,
+        deblockStrength: plano.deblock,
+        sharpenStrength: plano.sharpen,
+        deblurStrength: plano.deblur,
+        debandStrength: plano.deband,
+        microContrast: plano.micro,
+        upscaleFactor: plano.escala,
+        clarityStrength: plano.clarity,
+        onProgress: (p: any) => setMelhorando(Math.min(99, Math.max(1, Math.round((p.progress || 0) * 100)))),
+        signal: controle.signal,
+      };
+      const resp = await fetch(fontePrincipal);
+      if (!resp.ok) throw new Error('download falhou');
+      const original = await resp.blob();
+
+      const alturaSaida = Math.round((media.height || 720) * plano.escala);
+      const pisoKbps = Math.max(
+        (media.videoBitrateKbps || 0) * 1.15,
+        alturaSaida >= 1080 ? 2200 : alturaSaida >= 720 ? 1400 : 900);
+      const sondarBlob = (blob: Blob) => new Promise<{dur:number;w:number;h:number}>((resolve) => {
+        const v = document.createElement('video');
+        const u = URL.createObjectURL(blob);
+        let feito = false;
+        const fim = (r:{dur:number;w:number;h:number}) => { if (!feito) { feito = true; URL.revokeObjectURL(u); resolve(r); } };
+        setTimeout(() => fim({dur:0,w:0,h:0}), 5000);
+        v.onloadedmetadata = () => fim({dur:v.duration||0, w:v.videoWidth||0, h:v.videoHeight||0});
+        v.onerror = () => fim({dur:0,w:0,h:0});
+        v.src = u;
+      });
+      const sondaFonte = await sondarBlob(original);
+      const durFonteReal = sondaFonte.dur > 0 && isFinite(sondaFonte.dur) ? sondaFonte.dur : (media.duration || 0);
+      const validarBitrate = async (blob: Blob): Promise<boolean> => {
+        const sonda = await sondarBlob(blob);
+        if (!sonda.dur || !isFinite(sonda.dur) || sonda.dur <= 0) return false;
+        if (!dimensoesOk(sonda, sondaFonte.w || media.width || 0, sondaFonte.h || media.height || 0)) return false;
+        if (durFonteReal > 0 && Math.abs(sonda.dur - durFonteReal) > Math.max(1, durFonteReal * 0.05)) return false;
+        const kbpsReal = (blob.size * 8) / sonda.dur / 1000;
+        return kbpsReal >= pisoKbps;
+      };
+
+      // Correção de bug: server.ts sempre cria proxyAudioUrl mesmo em vídeo mudo;
+      // só exige trilha de áudio quando hasAudio não for explicitamente false.
+      const temAudioReal = media.hasAudio === true
+        || (media.hasAudio === undefined && Boolean(media.precisaMuxAudio || media.audioUrl));
+
+      let blobFinal: Blob | null = null;
+      let extFinal = 'mp4';
+
+      // 1) WebCodecs frame a frame com desborrado multi-escala
+      const hevcLongo = /hvc|hev/i.test(media.vcodec || '') && durVideo > 30;
+      if (!hevcLongo) {
+        const r1 = await enhanceVideoQuality(original, opcoes).catch(() => null);
+        if (r1?.enhanced && await validarBitrate(r1.blob)) {
+          blobFinal = r1.blob;
+          setRelatorioMelhoria({
+            motor: 'navegador',
+            modo: modoMelhoria,
+            larguraAntes: r1.stats.inputWidth,
+            alturaAntes: r1.stats.inputHeight,
+            larguraSaida: r1.stats.outputWidth,
+            alturaSaida: r1.stats.outputHeight,
+            etapas: ['WebCodecs', 'Deblock', 'Lanczos-2', 'Deblur + CAS'],
+          });
+        }
+      }
+
+      // 2) Fallback: player do aparelho + WebGL2 com desborrado
+      if (!blobFinal && !controle.signal.aborted) {
+        try {
+          const { melhorarViaElementoVideo } = await import('./lib/melhorarViaVideo');
+          const r2 = await melhorarViaElementoVideo(original, {
+            denoise: plano.denoise,
+            deblock: plano.deblock,
+            sharpen: plano.sharpen,
+            deblur: plano.deblur,
+            deband: plano.deband,
+            micro: plano.micro,
+            escala: plano.escala,
+            temporal: plano.temporal,
+            clarity: plano.clarity,
+            fps: media.fps,
+            temAudio: temAudioReal,
+            audioSeparado: Boolean(media.precisaMuxAudio && (media.proxyAudioUrl || media.audioUrl)),
+            onProgress: (pct) => setMelhorando(Math.min(99, Math.max(1, pct))),
+            signal: controle.signal,
+          });
+          if (await validarBitrate(r2.blob)) {
+            blobFinal = r2.blob;
+            extFinal = r2.ext;
+            setRelatorioMelhoria({
+              motor: 'navegador',
+              modo: modoMelhoria,
+              etapas: ['WebGL2', 'Deblock', 'Deblur + CAS'],
+            });
+          }
+        } catch { /* próximo caminho */ }
+      }
+
+      // 3) Candidato menor em H.264 ampliado + desborrado
+      if (!blobFinal && qs.length > 1 && !controle.signal.aborted) {
+        try {
+          const menor = qs[qs.length - 1];
+          const alturaMenor = parseInt(String(menor.quality).match(/(\d{3,4})/)?.[1] || '0', 10);
+          const respMenor = await fetch(menor.proxyUrl || menor.url || '');
+          if (respMenor.ok) {
+            const fator = media.height && alturaMenor
+              ? Math.min(2, Math.max(1, media.height / alturaMenor)) : 1.5;
+            const r3 = await enhanceVideoQuality(await respMenor.blob(), { ...opcoes, upscaleFactor: fator });
+            if (r3.enhanced && await validarBitrate(r3.blob)) blobFinal = r3.blob;
+          }
+        } catch { /* original abaixo */ }
+      }
+
+      if (!blobFinal) {
+        baixarBlob(original, 'mp4', 'original');
+        dispararHumor('triste', controle.signal.aborted
+          ? 'Cancelado — baixando o original, sem perda 😢'
+          : 'Não deu pra melhorar neste navegador — baixando o original, sem melhoria 😢', 5000);
+        return;
+      }
+
+      if (media.precisaMuxAudio && extFinal === 'mp4') {
+        try {
+          const audioFonte = media.proxyAudioUrl || media.audioUrl || '';
+          if (audioFonte) {
+            const { remuxarComAudioMelhor } = await import('./lib/remuxAudio');
+            const urlTmp = URL.createObjectURL(blobFinal);
+            try {
+              const remontado = await Promise.race([
+                remuxarComAudioMelhor(urlTmp, audioFonte),
+                new Promise<never>((_, reject) => setTimeout(() => reject(new Error('remux timeout')), 20000)),
+              ]);
+              const sondaRemux = await sondarBlob(remontado);
+              if (sondaRemux.dur > 0 && durFonteReal > 0
+                  && Math.abs(sondaRemux.dur - durFonteReal) <= Math.max(1, durFonteReal * 0.05)
+              && dimensoesOk(sondaRemux, sondaFonte.w || media.width || 0, sondaFonte.h || media.height || 0)) {
+                blobFinal = remontado;
+              }
+            }
+            finally { URL.revokeObjectURL(urlTmp); }
+          }
+        } catch { /* fica o áudio embutido do melhorado */ }
+      }
+      baixarBlob(blobFinal, extFinal);
+      dispararHumor('festa', 'Vídeo melhorado baixando! ✨', 4000);
+    } catch {
+      registrarDownloadGlobal();
+      window.location.href = bestVideoUrl;
+    } finally { setMelhorando(0); cancelarMelhoriaRef.current = null; }
   };
 
   // Foto/capa em qualidade máxima: roda no aparelho, sob demanda,
@@ -1834,128 +2146,99 @@ export function App() {
         signal: controle.signal,
         onProgress: (pct) => setFotoMaximaPct(Math.min(99, Math.max(1, pct))),
       });
-      dispararBlobArquivo(r.blob, nomeArquivoSeguro(media.title,
-        extensaoDe(r.blob.type || fotoAtual, 'jpg'),
-        r.modo === 'maxima' ? 'qualidade-maxima' : r.modo === 'original' ? 'original' : 'melhorada', 'foto'));
+      const url = URL.createObjectURL(r.blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(media.title || 'foto').replace(/["\r\n/\\]/g, '_')}-qualidade-maxima.jpg`;
+      document.body.appendChild(a); a.click(); a.remove();
       registrarDownloadGlobal();
-      dispararHumor('festa', r.modo === 'maxima' ? 'Foto em qualidade máxima baixando! ✨' : r.modo === 'original' ? 'Foto original baixando, sem mexer! ✨' : 'Foto melhorada baixando! ✨', 4000);
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      dispararHumor('festa', r.modo === 'maxima' ? 'Foto em qualidade máxima baixando! ✨' : 'Foto melhorada baixando! ✨', 4000);
     } catch {
-      if (!controle.signal.aborted) {
-        registrarDownloadGlobal();
-        void dispararDownloadUrl(fotoAtual, nomeArquivoSeguro(media.title, extensaoDe(fotoAtual, 'jpg'), 'original', 'foto'));
-        dispararHumor('triste', 'Não deu pra melhorar a foto — baixando a original 😢', 5000);
-      }
+      if (!controle.signal.aborted) { registrarDownloadGlobal(); window.location.href = fotoAtual; } // nunca impedir de baixar
       else dispararHumor('triste', 'Cancelado — a foto original continua aí 😢', 4000);
     } finally { setFotoMaximaPct(0); cancelarFotoRef.current = null; }
   };
 
   const bestAudioUrl = useMemo(() => {
     if (!media) return '';
-    // Só faixa de áudio de verdade: proxyAudioUrl sem audioUrl era o
-    // próprio vídeo renomeado .mp3. Sem ?volume= (nenhum caminho do
-    // servidor aplica volume; em URL assinada o parâmetro extra pode
-    // quebrar a assinatura).
-    if (!media.audioUrl && media.mediaType !== 'audio') return '';
-    return media.downloadAudioUrl || media.proxyAudioUrl || media.audioUrl || '';
-  }, [media]);
+    const base = media.downloadAudioUrl || media.proxyAudioUrl || media.audioUrl || '';
+    if (!base) return '';
+    const hasQuery = base.includes('?');
+    const separator = hasQuery ? '&' : '?';
+    return `${base}${separator}volume=${selectedVolume}`;
+  }, [media, selectedVolume]);
 
-  // Download do vídeo (ordem 30/12/2026): em Automática, Máxima e
-  // qualidade específica, o vídeo é SEMPRE o original mais real da
-  // fonte, sem re-encodar. Só o áudio melhora: quando a faixa
-  // separada é melhor que a embutida (precisaMuxAudio), remontamos o
-  // MP4 no navegador (vídeo copiado + AAC ~160 kbps); quando o áudio
-  // embutido já é o melhor, o arquivo original baixa intacto pelo
-  // link. Falha na remontagem cai na versão do servidor, rotulada —
-  // nunca bloqueia o download.
-  const baixarVideo = async (
-    e: React.MouseEvent<HTMLAnchorElement>,
-    videoCruQualidade?: string,
-    fallbackQualidade?: string
-  ) => {
-    if (!media || ehSlideshowFotos(media)) return;
-    if (remontandoAudio) { e.preventDefault(); return; }
-    if (!media.precisaMuxAudio) {
-      dispararHumor('festa', 'Baixando o vídeo original! 🎉', 3500);
-      return; // link direto: arquivo original intacto
-    }
-    const audioFontes = [media.proxyAudioUrl || '', media.audioUrl || ''].filter(Boolean);
-    const fallback = fallbackQualidade || bestVideoUrl;
-    if (!fallback || audioFontes.length === 0) {
-      // Sem faixa pra remontar: o próprio link (remux do servidor ou
-      // original) baixa — nunca impedir.
-      dispararHumor('festa', 'Baixando o vídeo original! 🎉', 3500);
+  // Melhor par vídeo+áudio: quando o servidor sinaliza que a faixa
+  // separada é bem melhor que o AAC embutido (ex.: 128 vs 50 kbps),
+  // remontamos o MP4 no navegador no clique de baixar. Sem UI nova e
+  // com fallback pro download direto se qualquer etapa falhar.
+  const baixarVideo = async (e: React.MouseEvent<HTMLAnchorElement>) => {
+    // Melhoria automática: em Automática/Máxima o clique de baixar já
+    // melhora sozinho (sem botão separado). Se a melhoria falhar ou a
+    // pessoa cancelar, cai pro original rotulado — nunca bloqueia.
+    // Qualidade específica escolhida (720p etc.) baixa o original
+    // daquela qualidade, sem espera de processamento.
+    if (media && bestVideoUrl && !ehSlideshowFotos(media)
+      && (selectedQuality === 'auto' || selectedQuality === 'max')) {
+      e.preventDefault();
+      if (melhorando) { cancelarMelhoriaRef.current?.abort(); return; }
+      void baixarMelhorado();
       return;
     }
+    if (!media?.precisaMuxAudio || ehSlideshowFotos(media) || remontandoAudio) {
+      dispararHumor('festa', 'Baixando seu vídeo MP4! 🎉', 3500);
+      return;
+    }
+    // Remonta no navegador (vídeo copiado + áudio AAC 128 kbps) em vez
+    // de baixar o remux do servidor: lá a faixa separada entra como MP3
+    // dentro do MP4, e MP3-em-MP4 trava na galeria do Android (medido
+    // 28/12/2026, vt.tiktok.com/ZSt6RfnL5: HEVC 1080x1920 + MP3 128k
+    // travando no Galaxy A17, que decodifica HEVC 4K por hardware).
+    // Se a remontagem falhar, o fallback abaixo é o remux do servidor.
     e.preventDefault();
+    const audioFonte = media.proxyAudioUrl || media.audioUrl || '';
+    if (!bestVideoUrl || !audioFonte) return;
     setRemontandoAudio(true);
-    dispararHumor('pensando', 'Preparando o original com o melhor som… 🎧');
+    dispararHumor('pensando', 'Preparando seu vídeo com o melhor som… 🎧');
     try {
-      const { remuxarComAudioMelhor, sondarAudioMp4 } = await import('./lib/remuxAudio');
-      // Vídeo CRU da qualidade escolhida (proxy/direto), não o
-      // /api/remux: remontar o já remontado herdava o MP3-em-MP4 do
-      // servidor (trava em galeria Android) e gastava uma ida inteira
-      // ao servidor. A escolha espelha a do bestVideoUrl.
-      const alturaDe = (q: MediaQuality) =>
-        parseInt(String(q.quality).match(/(\d{3,4})/)?.[1] || '0', 10);
-      const qs = [...qualidadesSemMarca(media.qualities)]
-        .sort((a, b) => alturaDe(b) - alturaDe(a)
-          || (b.videoBitrateKbps || 0) - (a.videoBitrateKbps || 0));
-      const escolhida = selectedQuality === 'auto' || selectedQuality === 'max'
-        ? qs[0]
-        : qs.find((q) => alturaDe(q) > 0 && alturaDe(q) <= parseInt(selectedQuality, 10))
-          || qs[qs.length - 1];
-      const videoCru = videoCruQualidade
-        // Automática/Máxima: o par que o servidor escolheu pontuando
-        // vídeo+áudio (directVideoUrl), não reordenar só por altura.
-        || ((selectedQuality === 'auto' || selectedQuality === 'max') && media.directVideoUrl
-          ? `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(nomeArquivoVideo(media.title))}`
-          : null)
-        || (escolhida
-          ? (escolhida.proxyUrl && !escolhida.proxyUrl.includes('/api/remux')
-              ? escolhida.proxyUrl
-              : `/api/proxy?url=${encodeURIComponent(escolhida.url)}&filename=${encodeURIComponent(nomeArquivoVideo(media.title))}`)
-          : media.proxyVideoUrl && !media.proxyVideoUrl.includes('/api/remux')
-            ? media.proxyVideoUrl
-            : `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(nomeArquivoVideo(media.title))}`);
-      const blob = await remuxarComAudioMelhor(videoCru, audioFontes);
-      const audioBlob = await sondarAudioMp4(blob);
-      const pisoAudio = media.audioMelhorBitrateKbps ? Math.min(96, media.audioMelhorBitrateKbps * 0.7) : 64;
-      if (audioBlob.kbps < pisoAudio) throw new Error('remux sem trilha de áudio válida');
-      // Contador: o clique no botão já contou (listener global); a
-      // âncora do helper é marcada manual pra não contar de novo.
-      dispararBlobArquivo(blob, nomeArquivoSeguro(media.title, 'mp4', '', 'video'));
-      dispararHumor('festa', 'Original com o melhor áudio baixando! 🎉', 3500);
-    } catch (e) {
-      console.warn('[DownHub][remux] remontagem falhou:', (e as any)?.etapa || '', e);
-      // Fallback honesto e ROTULADO: versão do servidor (remux com a
-      // faixa separada, ou o original com áudio embutido se o servidor
-      // também falhar). Nunca bloquear, nunca fingir o mesmo arquivo.
+      const { remuxarComAudioMelhor } = await import('./lib/remuxAudio');
+      const blob = await remuxarComAudioMelhor(bestVideoUrl, audioFonte);
+      const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = fallback;
-      a.dataset.contadorManual = '1'; // clique original já contou
-      a.download = nomeArquivoSeguro(media.title, extensaoDe(fallback, 'mp4'), 'original', 'video');
+      a.href = url;
+      a.download = `${(media.title || 'video').replace(/["\r\n/\\]/g, '_')}.mp4`;
       document.body.appendChild(a);
       a.click();
-      setTimeout(() => a.remove(), 4000);
-      dispararHumor('triste', 'Não deu pra remontar com o melhor áudio aqui — baixando a versão do servidor 😢', 6000);
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      dispararHumor('festa', 'Baixando seu vídeo MP4! 🎉', 3500);
+    } catch {
+      // Fallback honesto: baixa o arquivo direto, nunca bloqueia.
+      const a = document.createElement('a');
+      a.href = bestVideoUrl;
+      a.download = `${(media.title || 'video').replace(/["\r\n/\\]/g, '_')}.mp4`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      dispararHumor('festa', 'Baixando seu vídeo MP4! 🎉', 3500);
     } finally {
       setRemontandoAudio(false);
     }
   };
 
   // Max original available resolution
-  // "720p" é o menor lado: 576x1024 é 576p (antes a tela dizia
-  // "Original: 1024p" e oferecia chip 720p pro mesmo arquivo).
   const maxAvailableHeight = useMemo(() => {
     if (!media) return 0;
-    if (media.width && media.height) return Math.min(media.width, media.height);
-    if (videoDims?.width && videoDims?.height) return Math.min(videoDims.width, videoDims.height);
-    let maior = 0;
-    for (const q of qualidadesSemMarca(media.qualities)) {
-      const m = String(q.quality).match(/(\d{3,4})/);
-      if (m) maior = Math.max(maior, parseInt(m[1], 10));
+    if (media.height && media.height > 0) return media.height;
+    if (videoDims?.height && videoDims.height > 0) return videoDims.height;
+    if (media.qualities && media.qualities.length > 0) {
+      for (const q of media.qualities) {
+        const m = q.quality.match(/(\d{3,4})p?/);
+        if (m) return parseInt(m[1], 10);
+      }
     }
-    return maior; // 0 = desconhecida: nunca inventar
+    return 0; // desconhecida: nunca inventar 1080p
   }, [media, videoDims]);
 
   // Pre-download Info Card computed specs
@@ -1964,35 +2247,36 @@ export function App() {
 
     let resLabel = 'Original';
     let height = maxAvailableHeight;
-    const dims = media.width && media.height ? `${media.width}×${media.height}` : '';
 
-    if (selectedQuality === 'auto' || selectedQuality === 'max') {
-      resLabel = dims || (height ? `${height}p` : 'Original (resolução do arquivo)');
-    } else {
-      // Rótulo da qualidade que realmente baixa (a maior até o alvo),
-      // não do alvo: pedir 720p e receber 576x768 dizia "720p HD".
-      const target = parseInt(selectedQuality, 10);
-      const qs = qualidadesSemMarca(media.qualities)
-        .map((q) => ({ q, n: parseInt(String(q.quality).match(/\d+/)?.[0] || '0', 10) }))
-        .filter((x) => x.n > 0)
-        .sort((a, b) => b.n - a.n);
-      const escolhida = qs.find((x) => x.n <= target) || qs[qs.length - 1];
-      resLabel = escolhida ? escolhida.q.label : 'Original (resolução do arquivo)';
-      height = escolhida ? escolhida.n : height;
+    if (selectedQuality === 'auto') {
+      resLabel = height ? `${height}p (Melhor Automática)` : 'Original (resolução do arquivo)';
+    } else if (selectedQuality === 'max') {
+      resLabel = height ? `${height}p (Resolução Máxima Original)` : 'Original (resolução do arquivo)';
+    } else if (selectedQuality === '1080p') {
+      resLabel = '1080p Full HD';
+      height = Math.min(height, 1080);
+    } else if (selectedQuality === '720p') {
+      resLabel = '720p HD';
+      height = Math.min(height, 720);
+    } else if (selectedQuality === '480p') {
+      resLabel = '480p SD';
+      height = Math.min(height, 480);
+    } else if (selectedQuality === '360p') {
+      resLabel = '360p Econômica';
+      height = Math.min(height, 360);
     }
 
-    const fps = media.fps ? `${media.fps} FPS` : 'FPS original';
-    // Codec só o medido; desconhecido não vira "H.264 Universal".
-    const codec = media.vcodec ? media.vcodec.toUpperCase() : (media.format || 'Original');
-    const audioInfo = media.precisaMuxAudio
-      ? 'Vídeo original + melhor áudio'
-      : media.hasAudio === false ? 'Vídeo mudo (sem áudio)' : 'Áudio original';
+    const fps = media.fps ? `${media.fps} FPS` : 'Taxa Original Preservada';
+    const codec = media.vcodec ? `${media.vcodec.toUpperCase()} / H.264` : 'H.264 / MP4 Universal';
+    const audioInfo = media.hasAudio === false
+      ? 'Vídeo Mudo (Sem Áudio)'
+      : `Áudio Original (${selectedVolume}% de volume${selectedVolume !== '100' ? ' + Limiter Anti-Clipping' : ''})`;
 
     const sizeEstimate = media.filesizeText || 'tamanho medido no download';
 
-    const modeLabel = media.precisaMuxAudio
-      ? 'Vídeo original (sem re-encodar) + melhor áudio'
-      : 'Vídeo original, sem re-encodar';
+    const modeLabel = (selectedQuality === 'auto' || selectedQuality === 'max') && selectedVolume === '100'
+      ? 'Preservação Direta (Zero perda / Sem recodificação)'
+      : 'Conversão Otimizada FFmpeg (Lanczos + Preservação de FPS)';
 
     return {
       resLabel,
@@ -2003,15 +2287,11 @@ export function App() {
       sizeEstimate,
       modeLabel
     };
-  }, [media, selectedQuality, maxAvailableHeight]);
+  }, [media, selectedQuality, selectedVolume, maxAvailableHeight]);
 
   const topQualityLabel = useMemo(() => {
-    const qs = qualidadesSemMarca(media?.qualities);
-    if (qs.length === 0) return 'Original';
-    return [...qs].sort((a, b) =>
-      (parseInt(String(b.quality).match(/\d+/)?.[0] || '0', 10)
-        - parseInt(String(a.quality).match(/\d+/)?.[0] || '0', 10))
-      || (b.videoBitrateKbps || 0) - (a.videoBitrateKbps || 0))[0].label;
+    if (!media?.qualities || media.qualities.length === 0) return 'Melhor Qualidade';
+    return media.qualities[0].label;
   }, [media]);
 
   // Format seconds to mm:ss
@@ -2085,6 +2365,9 @@ export function App() {
         <div className="font-extrabold text-[1.2rem] tracking-tight flex items-center gap-2">
           <span>DownHub</span>
           <span className="text-[var(--peach)]">.</span>
+          <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--glass)] border border-[var(--line)] text-[var(--muted)] font-medium">
+            Fast Multimedia
+          </span>
         </div>
 
         <div className="flex items-center gap-2">
@@ -2168,7 +2451,7 @@ export function App() {
                         <span><b className="text-[var(--ok)] font-semibold">{redeDetectada}</b> reconhecido</span>
                       </>
                     ) : (
-                      <span>Compatível com TikTok, Instagram e outras redes</span>
+                      <span>Compatível com TikTok e Instagram</span>
                     )}
                   </div>
                 </div>
@@ -2187,9 +2470,9 @@ export function App() {
                         setMenuAberto(false);
                       }}
                       className="text-xs font-semibold px-3 py-1.5 rounded-full bg-white/5 border border-[var(--line)] text-[var(--muted)] cursor-pointer"
-                      title="YouTube intermitente — toque para ver o aviso do urso"
+                      title="YouTube indisponível no momento — toque para ver o aviso do urso"
                     >
-                      YouTube — pode falhar 🐻
+                      YouTube — indisponível 🐻
                     </button>
                   </div>
                 </div>
@@ -2209,28 +2492,28 @@ export function App() {
                   <ChevronDown className="w-4 h-4 text-[var(--muted)]" />
                 </button>
 
-                {/* VÍDEO DO APARELHO: devolve o original, sem melhoria */}
+                {/* MELHORAR VÍDEO DO APARELHO (NÚCLEO DE RESTAURAÇÃO) */}
                 <button
                   type="button"
                   onClick={() => {
                     setMenuAberto(false);
-                    arquivoLocalRef.current?.click();
+                    arquivoLocalMelhorarRef.current?.click();
                   }}
                   className="menu-linha"
                 >
-                  <Download className="w-4 h-4 text-[var(--peach)]" />
-                  <span className="flex-1 text-left">Baixar vídeo do aparelho (original)</span>
+                  <Sparkles className="w-4 h-4 text-[var(--peach)]" />
+                  <span className="flex-1 text-left">Melhorar / desborrar vídeo do aparelho</span>
                   <ArrowRight className="w-4 h-4 text-[var(--muted)]" />
                 </button>
                 <input
-                  ref={arquivoLocalRef}
+                  ref={arquivoLocalMelhorarRef}
                   type="file"
-                  accept="video/*,.mkv,.mov,.webm,.mp4,.m4v,.3gp"
+                  accept="video/*"
                   className="hidden"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     e.target.value = '';
-                    if (f) baixarArquivoLocalOriginal(f);
+                    if (f) melhorarArquivoLocal(f);
                   }}
                 />
 
@@ -2462,7 +2745,7 @@ export function App() {
             <div className="p-4 rounded-2xl bg-[var(--glass)] border border-[var(--line)] animate-entrance">
               <div className="flex items-center justify-between gap-2">
                 <label htmlFor="lote" className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
-                  Cole até 15 links, um por linha
+                  Cole até 15 links, um por linha (TikTok e Instagram)
                 </label>
                 <button
                   type="button"
@@ -2499,7 +2782,7 @@ export function App() {
                         <div className="text-[var(--muted)] truncate">{r.ok ? `${r.plataforma || 'Vídeo'} • pronto para baixar` : r.erro}</div>
                       </div>
                       {r.ok && r.downloadUrl ? (
-                        <a href={r.downloadUrl} download={nomeArquivoSeguro(r.titulo, extensaoDe(r.downloadUrl, 'mp4'), '', 'video')} className="flex-none px-3 py-2 rounded-xl bg-[var(--lilac)] text-[#14301f] font-bold flex items-center gap-1">
+                        <a href={r.downloadUrl} download className="flex-none px-3 py-2 rounded-xl bg-[var(--lilac)] text-[#14301f] font-bold flex items-center gap-1">
                           <Download className="w-3.5 h-3.5" /> Baixar
                         </a>
                       ) : (
@@ -2555,13 +2838,13 @@ export function App() {
                         <button
                           type="button"
                           aria-label="Foto anterior"
-                          onClick={() => { setFotoIndice((i) => (i - 1 + fotosPublicacao.length) % fotosPublicacao.length); limparVideoFoto(); }}
+                          onClick={() => { setFotoIndice((i) => (i - 1 + fotosPublicacao.length) % fotosPublicacao.length); setVideoFotoUrl(null); }}
                           className="absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/60 text-white grid place-items-center cursor-pointer"
                         >‹</button>
                         <button
                           type="button"
                           aria-label="Próxima foto"
-                          onClick={() => { setFotoIndice((i) => (i + 1) % fotosPublicacao.length); limparVideoFoto(); }}
+                          onClick={() => { setFotoIndice((i) => (i + 1) % fotosPublicacao.length); setVideoFotoUrl(null); }}
                           className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/60 text-white grid place-items-center cursor-pointer"
                         >›</button>
                         <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-black/60 text-white text-[11px] font-mono">
@@ -2624,13 +2907,12 @@ export function App() {
                     )}
 
                     {/* Sleek bottom controls bar */}
-                    <div className="absolute bottom-0 inset-x-0 p-3 bg-gradient-to-t from-black/90 via-black/50 to-transparent opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex flex-col gap-1.5 z-10">
+                    <div className="absolute bottom-0 inset-x-0 p-3 bg-gradient-to-t from-black/90 via-black/50 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col gap-1.5 z-10">
                       {/* Seek slider */}
                       <input
                         type="range"
                         min={0}
-                        max={duration || 0}
-                        disabled={!duration}
+                        max={duration || 100}
                         value={currentTime}
                         onChange={handleSeek}
                         className="w-full h-1 bg-white/20 accent-[var(--lilac)] rounded-lg cursor-pointer"
@@ -2716,6 +2998,12 @@ export function App() {
                   </span>
                 )}
 
+                {ratioConteudo && (
+                  <span className="px-2 py-0.5 res-badge-suave px-3 py-1 rounded-full text-xs font-mono">
+                    {ratioConteudo < 0.8 ? 'Vertical' : (ratioConteudo <= 1.2 ? 'Quadrado' : 'Horizontal')}
+                  </span>
+                )}
+
                 {media.duration > 0 && (
                   <span className="px-2 py-0.5 res-badge-suave px-3 py-1 rounded-full text-xs flex items-center gap-1.5 font-mono">
                     <Clock className="w-3 h-3" />
@@ -2730,7 +3018,7 @@ export function App() {
               </h2>
 
               <p className="text-sm text-[var(--muted)] mt-1">
-                {media.author || ''}
+                {[media.platformLabel, media.author].filter(Boolean).join(' • ')}
               </p>
               {media.musica && <p className="text-xs text-[var(--muted)] mt-0.5 truncate">🎵 {media.musica}</p>}
 
@@ -2753,7 +3041,7 @@ export function App() {
                     <Sparkles className="w-4 h-4" /> Qualidade do vídeo
                   </span>
                   {maxAvailableHeight > 0 && (
-                    <span className="text-xs text-[var(--muted)]">Original: <b className="text-[var(--ink)]">{media.width && media.height ? `${media.width}×${media.height}` : `${maxAvailableHeight}p`}</b></span>
+                    <span className="text-xs text-[var(--muted)]">Original: <b className="text-[var(--ink)]">{maxAvailableHeight}p</b></span>
                   )}
                 </div>
                 <div className="res-qualidade-fileira">
@@ -2801,7 +3089,7 @@ export function App() {
                           fotos + música; nenhum dos dois fica preso). */}
                       <a
                         href={musicaPublicacao}
-                        download={nomeArquivoSeguro(media.title, extensaoDe(musicaPublicacao, 'mp3'), '', 'musica')}
+                        download={`${(media.title || 'musica').replace(/["\r\n/\\]/g, '_')}.mp3`}
                         onClick={() => dispararHumor('festa', 'Baixando a música da publicação! 🎵', 3500)}
                         className="flex items-center justify-center gap-2 bg-white/10 hover:bg-white/15 border border-[var(--line)] text-[var(--ink)] p-3 rounded-2xl font-bold active:scale-[0.99]"
                       >
@@ -2840,14 +3128,14 @@ export function App() {
                                 if (!f) return;
                                 setAudioEnviado((ant) => { if (ant) URL.revokeObjectURL(ant.url); return { nome: f.name, url: URL.createObjectURL(f) }; });
                                 setFonteSom('enviado');
-                                limparVideoFoto();
+                                setVideoFotoUrl(null);
                                 e.target.value = '';
                               }}
                             />
                           </label>
                           <button
                             type="button"
-                            onClick={() => { URL.revokeObjectURL(audioEnviado.url); setAudioEnviado(null); setFonteSom(null); limparVideoFoto(); }}
+                            onClick={() => { URL.revokeObjectURL(audioEnviado.url); setAudioEnviado(null); setFonteSom(null); setVideoFotoUrl(null); }}
                             className="flex-1 py-2 px-3 rounded-xl text-xs font-semibold border bg-white/5 border-[var(--line)] text-[var(--ink)] hover:bg-white/10"
                           >
                             Remover
@@ -2866,7 +3154,7 @@ export function App() {
                             if (!f) return;
                             setAudioEnviado({ nome: f.name, url: URL.createObjectURL(f) });
                             setFonteSom('enviado');
-                            limparVideoFoto();
+                            setVideoFotoUrl(null);
                             e.target.value = '';
                           }}
                         />
@@ -2904,16 +3192,16 @@ export function App() {
 
                   <a
                     href={fotoAtual}
-                    download={nomeArquivoSeguro(media.title, extensaoDe(fotoAtual, 'jpg'), fotosPublicacao.length > 1 ? String(Math.min(fotoIndice, fotosPublicacao.length - 1) + 1) : '', 'foto')}
+                    download={`${(media.title || 'foto').replace(/["\r\n/\\]/g, '_')}.jpg`}
                     onClick={() => dispararHumor('festa', media.somenteCapa ? 'Baixando a capa JPG! 🖼️' : 'Baixando só a foto! 🖼️', 3500)}
                     className="order-2 flex items-center justify-between gap-3 bg-[#29243D] hover:bg-[#332C4D] border border-[var(--line)] text-[var(--ink)] p-4 rounded-2xl font-bold transition-all active:scale-[0.99]"
                   >
                     <div className="flex items-center gap-3">
                       <div className="w-8 h-8 rounded-full bg-white/10 grid place-items-center">🖼️</div>
                       <div>
-                        <div className="leading-tight">{media.somenteCapa ? 'Baixar capa' : 'Baixar só a foto'}</div>
+                        <div className="leading-tight">{media.somenteCapa ? 'Baixar capa JPG' : 'Baixar só a foto'}</div>
                         <div className="text-xs text-[var(--muted)] font-normal">
-                          {media.somenteCapa ? `Capa do reel • ${extensaoDe(fotoAtual, 'jpg').toUpperCase()}` : fotosPublicacao.length > 1 ? `Foto ${Math.min(fotoIndice, fotosPublicacao.length - 1) + 1} de ${fotosPublicacao.length} • ${extensaoDe(fotoAtual, 'jpg').toUpperCase()}` : `Imagem original • ${extensaoDe(fotoAtual, 'jpg').toUpperCase()}`}
+                          {media.somenteCapa ? 'Capa do reel • JPG' : fotosPublicacao.length > 1 ? `Foto ${Math.min(fotoIndice, fotosPublicacao.length - 1) + 1} de ${fotosPublicacao.length} • JPG` : 'Imagem original • JPG'}
                         </div>
                       </div>
                     </div>
@@ -2983,7 +3271,7 @@ export function App() {
                       <div className="text-left">
                         <div className="leading-tight">{construindoVideo ? `Montando vídeo das fotos… ${progressoVideoFoto}%` : rotuloVideoFoto}</div>
                         <div className="text-xs opacity-75 font-medium">
-                          {duracaoVideoFoto}s{fotosPublicacao.length > 1 ? ` • ${fotosPublicacao.length} fotos em sequência` : ''}{somVideoFoto ? ` com ${rotuloSomVideoFoto}${media.musicaTrechoPublico && somVideoFoto === musicaPublicacao ? ' (trecho pode não ser o exato)' : ''}` : ' • sem som'} • {estimativaVideoFoto}
+                          {duracaoVideoFoto}s{fotosPublicacao.length > 1 ? ` • ${fotosPublicacao.length} fotos em sequência` : ''}{musicaPublicacao ? (media.musicaTrechoPublico ? ' com a música achada pelo nome (trecho pode não ser o exato)' : ' com a música da publicação') : ' • sem som'} • {estimativaVideoFoto}
                         </div>
                       </div>
                     </div>
@@ -3001,7 +3289,7 @@ export function App() {
                       <video src={videoFotoUrl} controls playsInline className="w-full max-h-72 rounded-xl bg-black object-contain" />
                       <a
                         href={videoFotoUrl}
-                        download={nomeArquivoSeguro(media.title, videoFotoExt, 'video', 'foto')}
+                        download={`${(media.title || 'foto').replace(/["\r\n/\\]/g, '_')}.${videoFotoExt}`}
                         onClick={() => dispararHumor('festa', 'Baixando o vídeo construído! 🎬', 3500)}
                         className="flex items-center justify-center gap-2 bg-[var(--peach)] text-[#1c1815] p-3.5 rounded-2xl font-bold active:scale-[0.99]"
                       >
@@ -3026,7 +3314,7 @@ export function App() {
                       <a
                         key={`${foto}-${i}`}
                         href={foto}
-                        download={nomeArquivoSeguro(media.title, extensaoDe(foto, 'jpg'), String(i + 1), 'foto')}
+                        download={`${(media.title || 'foto').replace(/["\r\n/\\]/g, '_')}_${i + 1}.jpg`}
                         onClick={() => dispararHumor('festa', `Baixando a foto ${i + 1} do carrossel! 🖼️`, 3500)}
                         className="grid gap-1.5 p-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-[var(--line)] text-[var(--ink)] transition-colors"
                         aria-label={`Baixar foto ${i + 1} de ${fotosDoCarrossel.length}`}
@@ -3071,7 +3359,7 @@ export function App() {
               ) : (
                 <a
                   href={bestVideoUrl}
-                  download={nomeArquivoSeguro(media.title, extensaoDe(bestVideoUrl, 'mp4'), '', 'video')}
+                  download={`${(media.title || 'video').replace(/["\r\n/\\]/g, '_')}.mp4`}
                   onClick={baixarVideo}
                   className="res-primario flex items-center justify-between gap-3 font-bold transition-all active:scale-[0.99]"
                 >
@@ -3081,14 +3369,16 @@ export function App() {
                     </div>
                     <div>
                       <div className="text-[16px] leading-tight whitespace-nowrap">
-                        {remontandoAudio ? 'Preparando…' : 'Baixar Vídeo MP4'}
+                        {melhorando
+                          ? `Melhorando automaticamente… ${melhorando}% (tocar pra cancelar)`
+                          : remontandoAudio ? 'Preparando…' : 'Baixar Vídeo MP4'}
                       </div>
                       <div className="text-[13px] opacity-90 font-normal mt-0.5">
-                        {`${selectedQuality === 'auto'
-                          ? `Automática${maxAvailableHeight ? ` • ${maxAvailableHeight}p` : ''} • Original${media.precisaMuxAudio ? ' + melhor áudio' : ''}`
+                        {selectedQuality === 'auto'
+                          ? `Automática${maxAvailableHeight ? ` • ${maxAvailableHeight}p` : ''} • Melhoria automática${planoAparelho?.estimativa ? ` ${planoAparelho.estimativa}` : ''}`
                           : selectedQuality === 'max'
-                            ? `Máxima${maxAvailableHeight ? ` • ${maxAvailableHeight}p` : ''} • Original${media.precisaMuxAudio ? ' + melhor áudio' : ''}`
-                            : `${downloadSpecs?.resLabel || topQualityLabel} • Original${media.precisaMuxAudio ? ' + melhor áudio' : ''}`}${media.filesizeText ? ` • ${media.filesizeText}` : ''}${qualidadesSemMarca(media.qualities).length > 0 && qualidadesSemMarca(media.qualities).every(temMarca) ? " • com marca d'água (única opção)" : ''}`}
+                            ? `Máxima${maxAvailableHeight ? ` • ${maxAvailableHeight}p` : ''} • Melhoria automática${planoAparelho?.estimativa ? ` ${planoAparelho.estimativa}` : ''}`
+                            : `${selectedQuality.toUpperCase()} • ${downloadSpecs?.resLabel || topQualityLabel} • Original sem perda`}
                       </div>
                     </div>
                   </div>
@@ -3096,26 +3386,40 @@ export function App() {
                 </a>
               ))}
 
-              {media.mediaType !== 'image' && media.mediaType !== 'audio' && bestVideoUrl && !media.botChallenge
-                && (selectedQuality === 'auto' || selectedQuality === 'max') && (
-                <a
-                  href={bestVideoUrl}
-                  download={nomeArquivoSeguro(media.title, extensaoDe(bestVideoUrl, 'mp4'), 'original', 'video')}
-                  onClick={() => dispararHumor('festa', 'Baixando o original, sem melhoria! 🎉', 3500)}
-                  className="res-secundario flex items-center justify-between gap-3 text-[var(--ink)] font-bold transition-all active:scale-[0.99]"
-                >
-                  <span className="text-[15px] leading-tight">Baixar original sem melhoria</span>
-                  <span className="text-[13px] text-[var(--muted)] font-normal">
-                    {maxAvailableHeight ? `${maxAvailableHeight}p` : 'resolução do arquivo'}{media.filesizeText ? ` • ${media.filesizeText}` : ''} • na hora
-                  </span>
-                </a>
+              {media.mediaType !== 'image' && media.mediaType !== 'audio' && bestVideoUrl && !media.botChallenge && relatorioMelhoria && (
+                  <div className="p-3 rounded-xl bg-[rgba(143,227,192,0.08)] border border-[rgba(143,227,192,0.28)] text-xs text-[var(--ink)] leading-relaxed">
+                    <div className="font-bold text-[var(--ok)] mb-0.5">
+                      ✓ Melhoria aplicada ({relatorioMelhoria.motor === 'servidor' ? 'Núcleo FFmpeg' : 'Navegador'} • {relatorioMelhoria.modo})
+                    </div>
+                    {relatorioMelhoria.resumoAntes && (
+                      <div className="text-[var(--muted)]">Diagnóstico: {relatorioMelhoria.resumoAntes}</div>
+                    )}
+                    {typeof relatorioMelhoria.nitidezAntes === 'number' && typeof relatorioMelhoria.nitidezDepois === 'number' && (
+                      <div>
+                        Nitidez: <b>{relatorioMelhoria.nitidezAntes.toFixed(1)}</b> → <b>{relatorioMelhoria.nitidezDepois.toFixed(1)}</b>
+                        {typeof relatorioMelhoria.ganhoNitidezPct === 'number' && (
+                          <span className={relatorioMelhoria.ganhoNitidezPct >= 0 ? ' text-[var(--ok)] font-bold' : ''}>
+                            {' '}({relatorioMelhoria.ganhoNitidezPct >= 0 ? '+' : ''}{relatorioMelhoria.ganhoNitidezPct}%)
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    {relatorioMelhoria.larguraSaida && relatorioMelhoria.alturaSaida && (
+                      <div className="text-[var(--muted)]">
+                        Resolução: {relatorioMelhoria.larguraAntes}x{relatorioMelhoria.alturaAntes} → <b className="text-[var(--ink)]">{relatorioMelhoria.larguraSaida}x{relatorioMelhoria.alturaSaida}</b>
+                      </div>
+                    )}
+                    {relatorioMelhoria.etapas && relatorioMelhoria.etapas.length > 0 && (
+                      <div className="text-[var(--muted)] mt-0.5">Etapas: {relatorioMelhoria.etapas.join(' → ')}</div>
+                    )}
+                  </div>
               )}
 
               {/* Regra do Luis: o sistema nunca impede de baixar — nem que seja só a foto/capa */}
               {media.mediaType !== 'image' && (media.mediaType === 'audio' || !bestVideoUrl || media.botChallenge) && (media.proxyImageUrl || media.imageUrl || media.thumbnail) && (
                 <a
                   href={media.proxyImageUrl || media.imageUrl || `/api/proxy?url=${encodeURIComponent(media.thumbnail)}&filename=${encodeURIComponent((media.title || 'foto').replace(/["\r\n/\\]/g, '_') + '.jpg')}`}
-                  download={nomeArquivoSeguro(media.title, extensaoDe(media.proxyImageUrl || media.imageUrl || media.thumbnail, 'jpg'), '', 'foto')}
+                  download={`${(media.title || 'foto').replace(/["\r\n/\\]/g, '_')}.${(media.imageUrl || media.thumbnail || '').endsWith('.svg') ? 'svg' : 'jpg'}`}
                   onClick={() => dispararHumor('festa', media.mediaType === 'audio' ? 'Baixando a capa! 🎵' : 'Baixando a foto! 📸', 3500)}
                   className="flex items-center justify-between gap-3 bg-[var(--lilac)] hover:bg-[#c3e8ae] text-[#14301f] p-4 rounded-2xl font-bold transition-all shadow-md active:scale-[0.99]"
                 >
@@ -3135,7 +3439,7 @@ export function App() {
               {bestAudioUrl && !media.botChallenge && media.mediaType !== 'image' && (
                 <a
                   href={bestAudioUrl}
-                  download={nomeArquivoSeguro(media.title, extensaoDe(bestAudioUrl, media.mediaType === 'audio' ? 'm4a' : 'mp3'), '', 'audio')}
+                  download={`${(media.title || 'audio').replace(/["\r\n/\\]/g, '_')}.${media.mediaType === 'audio' ? 'm4a' : 'mp3'}`}
                   onClick={() => dispararHumor('festa', media.mediaType === 'audio' ? 'Baixando seu áudio! 🎧' : 'Baixando seu áudio MP3! 🎧', 3500)}
                   className="res-secundario flex items-center justify-between gap-3 text-[var(--ink)] font-bold transition-all active:scale-[0.99]"
                 >
@@ -3146,42 +3450,36 @@ export function App() {
                     <div>
                       <div className="text-[16px] leading-tight whitespace-nowrap">{media.mediaType === 'audio' ? 'Baixar o áudio' : 'Baixar Áudio MP3'}</div>
                       <div className="text-[13px] text-[var(--muted)] font-normal mt-0.5">
-                        {media.mediaType === 'audio'
-                          ? `Arquivo do ${media.platformLabel}${media.audioBitrateKbps ? ` • ${media.audioBitrateKbps} kbps` : ''}`
-                          : media.audioMelhorBitrateKbps ? `Melhor faixa • ${media.audioMelhorBitrateKbps} kbps medidos` : 'Melhor faixa de áudio'}
+                        {media.mediaType === 'audio' ? `Arquivo do ${media.platformLabel}` : `Melhor taxa • Volume ${selectedVolume}%`}
                       </div>
                     </div>
                   </div>
-                  <span className="res-pill res-pill-suave"><Download className="w-3.5 h-3.5" />{media.mediaType === 'audio' ? 'ÁUDIO' : 'MP3'}</span>
+                  <span className="res-pill res-pill-suave"><Download className="w-3.5 h-3.5" />MP3</span>
                 </a>
               )}
 
               {/* Secondary Available Qualities Toggle */}
-              {media.mediaType !== 'image' && media.mediaType !== 'audio'
-                && qualidadesSemMarca(media.qualities).length > 1 && !media.botChallenge && avancadoAberto && (
+              {media.qualities && media.qualities.length > 2 && !media.botChallenge && (avancadoAberto || media.mediaType === 'image' || media.mediaType === 'audio') && (
                 <div className="mt-1">
                   <button
                     type="button"
                     onClick={() => setShowAllQualities(!showAllQualities)}
                     className="w-full flex items-center justify-center gap-1.5 text-xs text-[var(--muted)] hover:text-white py-2"
                   >
-                    <span>{showAllQualities ? 'Ocultar outras qualidades' : `Ver todas as ${qualidadesSemMarca(media.qualities).length} resoluções disponíveis`}</span>
+                    <span>{showAllQualities ? 'Ocultar outras qualidades' : `Ver todas as ${media.qualities.length} resoluções disponíveis`}</span>
                     {showAllQualities ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                   </button>
 
                   {showAllQualities && (
                     <div className="grid gap-1.5 mt-2 pt-2 border-t border-[var(--line)]">
-                      {qualidadesSemMarca(media.qualities)
-                        .filter((q, i, arr) => arr.findIndex((o) => (o.proxyUrl || o.url) === (q.proxyUrl || q.url)) === i)
-                        .map((q, idx) => (
+                      {media.qualities.map((q, idx) => (
                         <a
                           key={`${q.quality}-${idx}`}
                           href={urlDownloadQualidade(media, q)}
-                          onClick={media.precisaMuxAudio ? (e) => void baixarVideo(e, q.proxyUrl && !q.proxyUrl.includes('/api/remux') ? q.proxyUrl : `/api/proxy?url=${encodeURIComponent(q.url)}&filename=${encodeURIComponent(nomeArquivoVideo(media.title))}`, urlDownloadQualidade(media, q)) : undefined}
-                          download={nomeArquivoSeguro(media.title, extensaoDe(q.proxyUrl || q.url, 'mp4'), q.quality, 'video')}
+                          download={`${(media.title || 'video').replace(/["\r\n/\\]/g, '_')}_${q.quality}.mp4`}
                           className="flex items-center justify-between p-3 rounded-xl bg-white/5 hover:bg-white/10 text-xs border border-[var(--line)] text-[var(--ink)] transition-colors"
                         >
-                          <span className="font-semibold">{q.label}{q.videoBitrateKbps ? ` • vídeo ${q.videoBitrateKbps} kbps` : ''}{q.audioBitrateKbps ? ` • áudio ${q.audioBitrateKbps} kbps` : ''}{q.size ? ` • ${q.size}` : ''}</span>
+                          <span className="font-semibold">{q.label}</span>
                           <span className="text-[var(--muted)] flex items-center gap-1">
                             <Download className="w-3 h-3" /> Baixar
                           </span>
@@ -3192,7 +3490,7 @@ export function App() {
                 </div>
               )}
 
-              {/* Configurações avançadas: volume, copiar
+              {/* Configurações avançadas (foto Gemini): volume, copiar
                   e favoritar moram aqui dentro. Sem Compartilhar. */}
               {!media.botChallenge && (bestVideoUrl || bestAudioUrl) && (
                 <div className="grid gap-3">
@@ -3205,7 +3503,7 @@ export function App() {
                     <Settings2 className="w-6 h-6 flex-none text-[var(--muted)]" />
                     <span className="flex-1 min-w-0">
                       <span className="block text-[16px] font-bold leading-tight whitespace-nowrap">Configurações avançadas</span>
-                      <span className="block text-[13px] text-[var(--muted)] mt-0.5">Volume, copiar link e favoritar</span>
+                      <span className="block text-[13px] text-[var(--muted)] mt-0.5">Opções e melhorias (Volume, Melhorar, Copiar link)</span>
                     </span>
                     {avancadoAberto ? <ChevronDown className="w-5 h-5 flex-none text-[var(--muted)]" /> : <ChevronRight className="w-5 h-5 flex-none text-[var(--muted)]" />}
                   </button>
@@ -3215,7 +3513,7 @@ export function App() {
                       <div>
                         <label className="text-xs font-bold uppercase tracking-wider text-[var(--muted)] flex items-center gap-1.5 mb-2">
                           <Volume2 className="w-3.5 h-3.5 text-[var(--peach)]" />
-                          <span>Volume do áudio baixado (MP3)</span>
+                          <span>Volume do Áudio</span>
                           <span className="normal-case tracking-normal font-medium">
                             {selectedVolume === '100' ? '· Original' : `· ${selectedVolume}%`}
                           </span>
@@ -3271,7 +3569,7 @@ export function App() {
       {/* ============================================================
          HISTORY DRAWER (painel deslizante, histórico/favoritos no localStorage)
          ============================================================ */}
-      <aside className={`painel-drawer ${historyOpen ? 'aberto' : ''}`} aria-label="Histórico de downloads" aria-hidden={!historyOpen} {...(!historyOpen ? { inert: true } as any : {})}>
+      <aside className={`painel-drawer ${historyOpen ? 'aberto' : ''}`} aria-label="Histórico de downloads">
         <header className="flex justify-between items-center mb-4 pb-2 border-b border-[var(--line)]">
           <div className="flex items-center gap-2">
             <h3 className="font-bold text-lg">{abaDrawer === 'favoritos' ? 'Favoritos' : 'Histórico de Downloads'}</h3>
@@ -3381,7 +3679,8 @@ export function App() {
 
                   <a
                     href={item.downloadUrl}
-                    download={nomeArquivoSeguro(item.title, extensaoDe(item.downloadUrl, 'mp4'), '', 'video')}
+                    download
+                    target="_blank"
                     rel="noopener noreferrer"
                     className="p-1.5 rounded-xl bg-[var(--lilac)] text-[#14301f] hover:bg-[#c3e8ae]"
                     title="Baixar novamente"
