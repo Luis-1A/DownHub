@@ -50,7 +50,7 @@ DownHub/
 │   ├── icons/          ícones do PWA e do urso
 │   ├── manifest.webmanifest, sw.js   PWA (instalar no aparelho)
 │   ├── robots.txt, sitemap.xml       busca
-│   └── assets/         imagens usadas pelo site
+│   └── (sem assets/: aistudio/ e urso-novo.webp apagados em 29/dez/2026)
 │       (public/ffmpeg/ é gerado no build e fica fora do git)
 │
 ├── scripts/            tarefas de manutenção/build
@@ -70,7 +70,7 @@ DownHub/
 - **Teste novo** entra em `testes/` com fixture em `testes/fixtures/<plataforma>/`.
 - **Segredo nunca:** só `.env.example` com nome da variável, sem valor.
 
-## Resíduos apagados (23/dez/2026, decisão do Luis)
+## Resíduos apagados (29/dez/2026, decisão do Luis)
 
 - `public/assets/aistudio/` (~1,7 MB), `public/assets/urso-novo.webp` e
   `metadata.json`: sem referência, apagados.
