@@ -13,7 +13,9 @@ export default async function handler(req: any, res: any) {
   }
 
   try {
-    const { url, format = 'video', quality = 'best' } = req.body || {};
+    // O App manda { url, mode }; clientes antigos mandam { format }.
+    // Aceitar os dois (antes mode:'audio' era ignorado em produção).
+    const { url, format, mode: reqMode } = req.body || {};
     if (!url || typeof url !== 'string' || !url.trim()) {
       return res.status(400).json({ success: false, error: 'Por favor, insira uma URL válida.' });
     }
@@ -23,7 +25,7 @@ export default async function handler(req: any, res: any) {
     // YouTube reativado (22/12/2026, pedido do Luis): yt-dlp sem cookies
     // com solver EJS; antibot vira fallback honesto no extrator.
 
-    const mode = format === 'audio' ? 'audio' : 'auto';
+    const mode = (reqMode === 'audio' || format === 'audio') ? 'audio' : 'auto';
 
     const media = await resolveMediaUrl(cleanUrl, mode);
     // Auditoria silenciosa da qualidade entregue (logs da Vercel)
@@ -35,9 +37,9 @@ export default async function handler(req: any, res: any) {
       });
     }
 
-    const safeTitle = (typeof media.title === 'string' && media.title.trim())
+    const safeTitle = ((typeof media.title === 'string' && media.title.trim())
       ? media.title.replace(/[/\\?%*:|"<>]/g, '_').trim()
-      : 'downhub_media';
+      : 'downhub_media').slice(0, 80).trim() || 'downhub_media';
 
     // URL interna (/api/stream do TikTok próprio/SoundCloud) já é a rota
     // de entrega: embrulhar no proxy quebraria (o proxy só aceita URL
@@ -59,24 +61,44 @@ export default async function handler(req: any, res: any) {
       ? urlEntrega(media.directVideoUrl, safeTitle + extVideo)
       : '';
     const proxyVideoUrl = media.precisaMuxAudio && media.directVideoUrl && media.audioUrl
+        && /^https?:\/\//.test(media.directVideoUrl) && /^https?:\/\//.test(media.audioUrl)
       ? montarUrlRemux(media.directVideoUrl, media.audioUrl, safeTitle + '.mp4')
       : streamUrl;
-    const extAudio = media.mediaType === 'audio'
-      ? `.${(media.format || 'M4A').toLowerCase()}`
-      : '.mp3';
+    // Extensão pelo arquivo real (mime_type da URL do CDN ou caminho),
+    // nunca .mp3 fixo pra faixa M4A/Opus nem vídeo disfarçado de MP3.
+    const extDaUrl = (u: string, padrao: string) => {
+      try {
+        const parsed = new URL(u, 'https://downhub.local');
+        const mime = (parsed.searchParams.get('mime_type') || '').toLowerCase();
+        const doMime: Record<string, string> = {
+          audio_mpeg: '.mp3', audio_mp4: '.m4a', audio_aac: '.aac',
+          audio_ogg: '.ogg', audio_webm: '.webm', audio_wav: '.wav',
+          image_jpeg: '.jpg', image_png: '.png', image_webp: '.webp',
+        };
+        if (doMime[mime]) return doMime[mime];
+        const m = parsed.pathname.match(/\.(mp3|m4a|aac|ogg|opus|wav|flac|jpg|jpeg|png|webp|avif|gif)$/i);
+        if (m) return '.' + m[1].toLowerCase().replace('jpeg', 'jpg');
+      } catch {}
+      return padrao;
+    };
+    const extAudio = media.audioUrl
+      ? extDaUrl(media.audioUrl, media.mediaType === 'audio' ? `.${(media.format || 'M4A').toLowerCase()}` : '.m4a')
+      : extVideo;
     const proxyAudioUrl = media.audioUrl
       ? urlEntrega(media.audioUrl, safeTitle + extAudio)
-      : media.directVideoUrl
-        ? `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(safeTitle + '.mp3')}&asAudio=true`
+      : (media.directVideoUrl && media.hasAudio)
+        // Sem faixa separada: entrega o arquivo original com a extensão
+        // real (o som vai embutido); renomear pra .mp3 era disfarce.
+        ? urlEntrega(media.directVideoUrl, safeTitle + extVideo)
         : '';
     // Post de foto: proxy da imagem (download e uso no canvas sem CORS)
     const proxyImageUrl = media.imageUrl
       ? (media.imageUrl.startsWith('http')
-          ? `/api/proxy?url=${encodeURIComponent(media.imageUrl)}&filename=${encodeURIComponent(safeTitle + '.jpg')}`
+          ? `/api/proxy?url=${encodeURIComponent(media.imageUrl)}&filename=${encodeURIComponent(safeTitle + extDaUrl(media.imageUrl, '.jpg'))}`
           : media.imageUrl)
       : '';
     const proxyImages = Array.isArray(media.images)
-      ? media.images.map((u: string, i: number) => u.startsWith('http') ? `/api/proxy?url=${encodeURIComponent(u)}&filename=${encodeURIComponent(safeTitle + `_${i + 1}.jpg`)}` : u)
+      ? media.images.map((u: string, i: number) => u.startsWith('http') ? `/api/proxy?url=${encodeURIComponent(u)}&filename=${encodeURIComponent(safeTitle + `_${i + 1}` + extDaUrl(u, '.jpg'))}` : u)
       : undefined;
 
     return res.status(200).json({
@@ -91,14 +113,20 @@ export default async function handler(req: any, res: any) {
         proxyImages,
         qualities: (media.qualities || []).map((q) => ({
           ...q,
-          proxyUrl: urlEntrega(
-            q.url,
-            `${safeTitle}_${q.quality}.${(q.format || (media.mediaType === 'audio' ? 'M4A' : 'MP4')).toLowerCase()}`
-          )
+          // Qualidade específica também sai com o melhor áudio quando o
+          // embutido é ruim (antes proxyUrl era o arquivo cru de 33 kbps;
+          // só o App corrigia por fora).
+          proxyUrl: (media.precisaMuxAudio && media.audioUrl && /^https?:\/\//.test(q.url) && !q.hasWatermark)
+            ? montarUrlRemux(q.url, media.audioUrl, `${safeTitle}_${q.quality}.mp4`)
+            : urlEntrega(
+                q.url,
+                `${safeTitle}_${q.quality}.${(q.format || (media.mediaType === 'audio' ? 'M4A' : 'MP4')).toLowerCase()}`
+              )
         }))
       }
     });
   } catch (err: any) {
-    return res.status(500).json({ success: false, error: err.message || 'Erro no servidor' });
+    console.error('[downhub] resolve erro:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Erro no servidor ao processar o link. Tente de novo.' });
   }
 }
