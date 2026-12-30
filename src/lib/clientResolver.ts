@@ -12,6 +12,7 @@ export interface ClientMediaQuality {
   proxyUrl?: string;
   format?: string;
   size?: string;
+  hasWatermark?: boolean;
 }
 
 export interface ClientExtractedMedia {
@@ -31,6 +32,11 @@ export interface ClientExtractedMedia {
   youtubeId?: string;
   embedUrl?: string;
   sourceUrl: string;
+  // Post de fotos (Photo Mode/carrossel): fotos na ordem + música
+  // separada. Sem isto o Photo Mode caía no wmplay/capa como "vídeo".
+  mediaType?: 'video' | 'image' | 'audio';
+  images?: string[];
+  isPhotoMode?: boolean;
 }
 
 const COBALT_ENDPOINTS = [
@@ -39,26 +45,32 @@ const COBALT_ENDPOINTS = [
   'https://api.cobalt.tools/'
 ];
 
+// Nenhum extrator pode prender o fallback pra sempre.
+const buscarComTeto = (url: string, init?: RequestInit, ms = 12_000) =>
+  fetch(url, { ...init, signal: AbortSignal.timeout(ms) });
+
 export function detectPlatformClient(rawUrl: string): { key: string; label: string } {
   try {
     const url = new URL(rawUrl);
     const host = url.hostname.toLowerCase();
 
-    if (host.includes('xvideos.com')) return { key: 'xvideos', label: 'XVideos' };
-    if (host.includes('redtube.com')) return { key: 'redtube', label: 'Redtube' };
-    if (host.includes('spankbang.com')) return { key: 'spankbang', label: 'SpankBang' };
-    if (host.includes('youporn.com')) return { key: 'youporn', label: 'YouPorn' };
-    if (host.includes('tiktok.com') || host.includes('douyin.com')) return { key: 'tiktok', label: 'TikTok' };
-    if (host.includes('youtube.com') || host.includes('youtu.be')) return { key: 'youtube', label: 'YouTube' };
-    if (host.includes('twitter.com') || host.includes('x.com')) return { key: 'twitter', label: 'X (Twitter)' };
-    if (host.includes('instagram.com')) return { key: 'instagram', label: 'Instagram' };
-    if (host.includes('reddit.com') || host.includes('redd.it')) return { key: 'reddit', label: 'Reddit' };
-    if (host.includes('facebook.com') || host.includes('fb.watch')) return { key: 'facebook', label: 'Facebook' };
-    if (host.includes('pinterest.com') || host.includes('pin.it')) return { key: 'pinterest', label: 'Pinterest' };
-    if (host.includes('twitch.tv')) return { key: 'twitch', label: 'Twitch' };
-    if (host.includes('vimeo.com')) return { key: 'vimeo', label: 'Vimeo' };
-    if (host.includes('soundcloud.com')) return { key: 'soundcloud', label: 'SoundCloud' };
-    if (/\.(mp4|webm|mkv|mov|mp3|m4a|wav)(\?|$)/i.test(url.pathname)) return { key: 'direct', label: 'Direct Media' };
+    const eh = (...dominios: string[]) =>
+      dominios.some((d) => host === d || host.endsWith(`.${d}`));
+    if (eh('xvideos.com')) return { key: 'xvideos', label: 'XVideos' };
+    if (eh('redtube.com')) return { key: 'redtube', label: 'Redtube' };
+    if (eh('spankbang.com')) return { key: 'spankbang', label: 'SpankBang' };
+    if (eh('youporn.com')) return { key: 'youporn', label: 'YouPorn' };
+    if (eh('tiktok.com', 'douyin.com')) return { key: 'tiktok', label: 'TikTok' };
+    if (eh('youtube.com', 'youtu.be')) return { key: 'youtube', label: 'YouTube' };
+    if (eh('twitter.com', 'x.com')) return { key: 'twitter', label: 'X (Twitter)' };
+    if (eh('instagram.com')) return { key: 'instagram', label: 'Instagram' };
+    if (eh('reddit.com', 'redd.it')) return { key: 'reddit', label: 'Reddit' };
+    if (eh('facebook.com', 'fb.watch', 'fb.com')) return { key: 'facebook', label: 'Facebook' };
+    if (eh('pinterest.com', 'pin.it')) return { key: 'pinterest', label: 'Pinterest' };
+    if (eh('twitch.tv')) return { key: 'twitch', label: 'Twitch' };
+    if (eh('vimeo.com')) return { key: 'vimeo', label: 'Vimeo' };
+    if (eh('soundcloud.com')) return { key: 'soundcloud', label: 'SoundCloud' };
+    if (/\.(mp4|webm|mkv|mov|m4v|3gp|mp3|m4a|aac|ogg|opus|wav|flac|jpg|jpeg|png|webp|gif|avif)(\?|$)/i.test(url.pathname)) return { key: 'direct', label: 'Direct Media' };
 
     return { key: 'web', label: 'Web Video' };
   } catch {
@@ -69,16 +81,44 @@ export function detectPlatformClient(rawUrl: string): { key: string; label: stri
 // 1. TikTok Client Resolver (TikWM has CORS enabled)
 async function resolveTikTokClient(url: string): Promise<ClientExtractedMedia | null> {
   try {
-    const res = await fetch(`https://www.tikwm.com/api/?url=${encodeURIComponent(url)}`);
+    const res = await buscarComTeto(`https://www.tikwm.com/api/?url=${encodeURIComponent(url)}`);
     if (!res.ok) return null;
     const json = (await res.json()) as any;
     if (json?.code === 0 && json?.data) {
       const d = json.data;
+      // Photo Mode: fotos + música separada, NÃO é vídeo. Antes as
+      // fotos eram ignoradas e o play/wmplay (slideshow com marca)
+      // ou a capa viravam o "vídeo" baixado.
+      const fotos: string[] = Array.isArray(d.images)
+        ? d.images.filter((u: any) => typeof u === 'string' && u) : [];
+      if (fotos.length > 0) {
+        return {
+          id: d.id || Date.now().toString(),
+          title: d.title || 'TikTok Foto',
+          author: d.author?.nickname || d.author?.unique_id || 'TikTok Creator',
+          duration: d.duration || 0,
+          thumbnail: d.cover || fotos[0],
+          platform: 'tiktok',
+          platformLabel: 'TikTok',
+          directVideoUrl: '',
+          audioUrl: d.music || undefined,
+          qualities: [],
+          mediaType: 'image',
+          images: fotos,
+          isPhotoMode: true,
+          sourceUrl: url
+        };
+      }
       const directVideo = d.hdplay || d.play || d.wmplay;
+      if (!directVideo) return null;
       const qualities: ClientMediaQuality[] = [];
       if (d.hdplay) qualities.push({ quality: '1080p', label: 'HD 1080p (Sem marca)', url: d.hdplay });
-      if (d.play) qualities.push({ quality: '720p', label: 'SD 720p (Sem marca)', url: d.play });
-      if (d.wmplay) qualities.push({ quality: 'watermark', label: 'Original com marca', url: d.wmplay });
+      if (d.play && d.play !== d.hdplay) qualities.push({ quality: '720p', label: 'SD 720p (Sem marca)', url: d.play });
+      // Com marca só entra se for a única opção — nunca vence limpa,
+      // nem na lista de qualidades.
+      if (d.wmplay && qualities.length === 0) {
+        qualities.push({ quality: 'watermark', label: 'Original com marca', url: d.wmplay, hasWatermark: true });
+      }
 
       return {
         id: d.id || Date.now().toString(),
@@ -90,7 +130,8 @@ async function resolveTikTokClient(url: string): Promise<ClientExtractedMedia | 
         platformLabel: 'TikTok',
         directVideoUrl: directVideo,
         audioUrl: d.music || undefined,
-        qualities: qualities.length > 0 ? qualities : [{ quality: 'hd', label: 'MP4 HD', url: directVideo }],
+        qualities,
+        mediaType: 'video',
         views: d.play_count ? `${Number(d.play_count).toLocaleString()} views` : undefined,
         sourceUrl: url
       };
@@ -108,10 +149,28 @@ async function resolveTwitterClient(url: string): Promise<ClientExtractedMedia |
     if (!match) return null;
     const tweetId = match[1];
 
-    const res = await fetch(`https://api.fxtwitter.com/status/${tweetId}`);
+    const res = await buscarComTeto(`https://api.fxtwitter.com/status/${tweetId}`);
     if (!res.ok) return null;
     const json = (await res.json()) as any;
     const tweet = json?.tweet;
+    const fotosTweet: string[] = Array.isArray(tweet?.media?.photos)
+      ? tweet.media.photos.map((f: any) => f?.url).filter(Boolean) : [];
+    if ((!tweet?.media?.videos || tweet.media.videos.length === 0) && fotosTweet.length > 0) {
+      return {
+        id: tweetId,
+        title: tweet.text || 'X / Twitter Foto',
+        author: tweet.author?.name ? `@${tweet.author.screen_name} (${tweet.author.name})` : 'Twitter User',
+        duration: 0,
+        thumbnail: fotosTweet[0],
+        platform: 'twitter',
+        platformLabel: 'X (Twitter)',
+        directVideoUrl: '',
+        qualities: [],
+        mediaType: 'image',
+        images: fotosTweet,
+        sourceUrl: url
+      };
+    }
     if (tweet?.media?.videos && tweet.media.videos.length > 0) {
       const vid = tweet.media.videos[0];
       const directUrl = vid.url;
@@ -131,6 +190,11 @@ async function resolveTwitterClient(url: string): Promise<ClientExtractedMedia |
         }
       }
 
+      // Maior bitrate primeiro, sem repetir a mesma URL.
+      const vistas = new Set<string>();
+      const ordenadas = qualities
+        .filter((q) => !vistas.has(q.url) && vistas.add(q.url))
+        .sort((a, b) => (parseInt(b.quality) || 0) - (parseInt(a.quality) || 0));
       return {
         id: tweetId,
         title: tweet.text || 'X / Twitter Video',
@@ -139,8 +203,10 @@ async function resolveTwitterClient(url: string): Promise<ClientExtractedMedia |
         thumbnail: vid.thumbnail_url || tweet.media?.photos?.[0]?.url || '',
         platform: 'twitter',
         platformLabel: 'X (Twitter)',
-        directVideoUrl: directUrl,
-        qualities: qualities.length > 0 ? qualities : [{ quality: 'hd', label: 'MP4 HD', url: directUrl }],
+        directVideoUrl: ordenadas[0]?.url || directUrl,
+        qualities: ordenadas.length > 0 ? ordenadas : [{ quality: 'hd', label: 'MP4 HD', url: directUrl }],
+        mediaType: 'video',
+        images: fotosTweet.length > 0 ? fotosTweet : undefined,
         views: tweet.views ? `${Number(tweet.views).toLocaleString()} views` : undefined,
         sourceUrl: url
       };
@@ -162,7 +228,7 @@ async function resolveYouTubeClient(url: string, mode: 'auto' | 'audio' = 'auto'
   let thumbnail = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 
   try {
-    const oembedRes = await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`);
+    const oembedRes = await buscarComTeto(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`);
     if (oembedRes.ok) {
       const data = (await oembedRes.json()) as any;
       if (data.title) title = data.title;
@@ -185,7 +251,7 @@ async function resolveYouTubeClient(url: string, mode: 'auto' | 'audio' = 'auto'
 
   for (const base of pipedInstances) {
     try {
-      const pRes = await fetch(`${base}/streams/${videoId}`);
+      const pRes = await buscarComTeto(`${base}/streams/${videoId}`);
       if (!pRes.ok) continue;
       const pData = (await pRes.json()) as any;
       if (pData.duration) duration = pData.duration;
@@ -193,7 +259,9 @@ async function resolveYouTubeClient(url: string, mode: 'auto' | 'audio' = 'auto'
       if (pData.uploader && author === 'YouTube Creator') author = pData.uploader;
 
       if (Array.isArray(pData.videoStreams)) {
-        const progressive = pData.videoStreams.filter((s: any) => !s.videoOnly && s.url && s.format === 'MP4');
+        const progressive = pData.videoStreams
+          .filter((s: any) => !s.videoOnly && s.url && s.format === 'MP4')
+          .sort((a: any, b: any) => (parseInt(b.quality) || 0) - (parseInt(a.quality) || 0));
         for (const s of progressive) {
           qualities.push({
             quality: s.quality || 'HD',
@@ -205,17 +273,23 @@ async function resolveYouTubeClient(url: string, mode: 'auto' | 'audio' = 'auto'
       }
 
       if (Array.isArray(pData.audioStreams) && pData.audioStreams.length > 0) {
-        audioUrl = pData.audioStreams[0].url;
+        const melhorAudio = [...pData.audioStreams]
+          .sort((a: any, b: any) => (b.bitrate || 0) - (a.bitrate || 0))[0];
+        audioUrl = melhorAudio.url;
+        // Extensão honesta: opus/webm rotulado mp3 não toca na galeria.
+        const extAudio = /opus|webm/i.test(melhorAudio.format || melhorAudio.mimeType || '') ? 'opus'
+          : /mp4|m4a/i.test(melhorAudio.format || melhorAudio.mimeType || '') ? 'm4a' : 'mp3';
         qualities.push({
-          quality: 'mp3',
-          label: 'Áudio MP3 / M4A',
+          quality: extAudio,
+          label: `Áudio ${extAudio.toUpperCase()}`,
           url: audioUrl,
-          format: 'mp3'
+          format: extAudio
         });
       }
 
-      if (qualities.length > 0) {
-        directVideoUrl = qualities[0].url;
+      const primeiroVideo = qualities.find((q) => q.format === 'mp4');
+      if (primeiroVideo) {
+        directVideoUrl = primeiroVideo.url;
         break;
       }
     } catch {}
@@ -261,7 +335,7 @@ async function resolveCobaltClient(url: string, mode: 'auto' | 'audio' = 'auto')
 
   for (const base of COBALT_ENDPOINTS) {
     try {
-      const res = await fetch(base, {
+      const res = await buscarComTeto(base, {
         method: 'POST',
         headers: {
           'Accept': 'application/json',
@@ -277,6 +351,49 @@ async function resolveCobaltClient(url: string, mode: 'auto' | 'audio' = 'auto')
 
       if (!res.ok) continue;
       const data = (await res.json()) as any;
+      // Carrossel: picker traz vários itens — antes caía em null e
+      // nenhuma foto/vídeo do post baixava por este caminho.
+      if (data?.status === 'picker' && Array.isArray(data.picker) && data.picker.length > 0) {
+        const fotos = data.picker.filter((i: any) => i?.type === 'photo' && i.url).map((i: any) => i.url);
+        const videos = data.picker.filter((i: any) => i?.type !== 'photo' && i?.url);
+        if (videos.length === 0 && fotos.length > 0) {
+          return {
+            id: Date.now().toString(),
+            title: `${platform.label} Foto`,
+            author: platform.label,
+            duration: 0,
+            thumbnail: fotos[0],
+            platform: platform.key,
+            platformLabel: platform.label,
+            directVideoUrl: '',
+            audioUrl: data.audio || undefined,
+            qualities: [],
+            mediaType: 'image',
+            images: fotos,
+            isPhotoMode: platform.key === 'tiktok',
+            sourceUrl: url
+          };
+        }
+        if (videos.length > 0) {
+          return {
+            id: Date.now().toString(),
+            title: `${platform.label} Media`,
+            author: platform.label,
+            duration: 0,
+            thumbnail: data.picker[0]?.thumb || fotos[0] || '',
+            platform: platform.key,
+            platformLabel: platform.label,
+            directVideoUrl: videos[0].url,
+            audioUrl: data.audio || undefined,
+            qualities: videos.map((v: any, i: number) => ({
+              quality: `video-${i + 1}`, label: `Vídeo ${i + 1} (MP4)`, url: v.url
+            })),
+            mediaType: 'video',
+            images: fotos.length > 0 ? fotos : undefined,
+            sourceUrl: url
+          };
+        }
+      }
       if (data && (data.status === 'tunnel' || data.status === 'redirect' || data.status === 'stream')) {
         const streamUrl = data.url;
         const title = data.filename?.replace(/\.[^.]+$/, '') || `${platform.label} Media`;
@@ -289,8 +406,11 @@ async function resolveCobaltClient(url: string, mode: 'auto' | 'audio' = 'auto')
           thumbnail: '',
           platform: platform.key,
           platformLabel: platform.label,
-          directVideoUrl: streamUrl,
+          // Áudio pedido não vira "vídeo": directVideoUrl vazio e o
+          // arquivo mora em audioUrl, rotulado como áudio.
+          directVideoUrl: mode === 'audio' ? '' : streamUrl,
           audioUrl: mode === 'audio' ? streamUrl : undefined,
+          mediaType: mode === 'audio' ? 'audio' : 'video',
           qualities: [
             { quality: 'max', label: mode === 'audio' ? 'Áudio MP3' : 'Melhor Qualidade (MP4)', url: streamUrl }
           ],
@@ -309,17 +429,22 @@ export async function resolveClientDirect(rawUrl: string, mode: 'auto' | 'audio'
 
   // Direct media link
   if (platform.key === 'direct') {
+    const caminho = (() => { try { return new URL(url).pathname; } catch { return url; } })();
+    const ehFoto = /\.(jpg|jpeg|png|webp|gif|avif)$/i.test(caminho);
+    const ehAudio = /\.(mp3|m4a|aac|ogg|opus|wav|flac)$/i.test(caminho);
     return {
       id: Date.now().toString(),
       title: 'Direct Media File',
       author: 'Direct Download',
       duration: 0,
-      thumbnail: '',
+      thumbnail: ehFoto ? url : '',
       platform: 'direct',
       platformLabel: 'Direct Link',
-      directVideoUrl: url,
-      audioUrl: /\.(mp3|m4a|wav|ogg)/i.test(url) ? url : undefined,
-      qualities: [{ quality: 'original', label: 'Original Media', url }],
+      directVideoUrl: ehFoto || ehAudio ? '' : url,
+      audioUrl: ehAudio ? url : undefined,
+      qualities: ehFoto || ehAudio ? [] : [{ quality: 'original', label: 'Original Media', url }],
+      mediaType: ehFoto ? 'image' : ehAudio ? 'audio' : 'video',
+      images: ehFoto ? [url] : undefined,
       sourceUrl: url
     };
   }

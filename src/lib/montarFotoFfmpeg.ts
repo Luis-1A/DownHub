@@ -25,16 +25,23 @@ type Entrada = {
 };
 
 let motor: any = null;
+let carregandoMotor: Promise<any> | null = null;
+let progressoAtual: Entrada['aoProgresso'];
 
 async function carregarMotor(aoProgresso?: Entrada['aoProgresso']) {
+  progressoAtual = aoProgresso;
   if (motor) return motor;
+  // Chamadas simultâneas dividem o mesmo carregamento (antes cada
+  // uma baixava/inicializava o motor de novo e disputava a memória).
+  if (carregandoMotor) return carregandoMotor;
+  carregandoMotor = (async () => {
   const [{ FFmpeg }, { toBlobURL }] = await Promise.all([
     import('@ffmpeg/ffmpeg'),
     import('@ffmpeg/util'),
   ]);
   const ff = new FFmpeg();
   ff.on('progress', ({ progress }: any) => {
-    aoProgresso?.(Math.min(99, Math.round(progress * 100)), 'montando');
+    progressoAtual?.(Math.min(99, Math.round(progress * 100)), 'montando');
   });
   // Core servido da propria origem (public/ffmpeg/), com
   // Cache-Control immutable no vercel.json: baixa 1x, depois cache.
@@ -47,10 +54,21 @@ async function carregarMotor(aoProgresso?: Entrada['aoProgresso']) {
   });
   motor = ff;
   return ff;
+  })();
+  try {
+    return await carregandoMotor;
+  } catch (err) {
+    carregandoMotor = null; // próxima tentativa pode tentar de novo
+    throw err;
+  }
 }
 
 export async function montarFotoFfmpeg(e: Entrada): Promise<Blob> {
+  if (!e.fotos || e.fotos.length === 0) throw new Error('sem-fotos');
   const ff = await carregarMotor(e.aoProgresso);
+  // libx264/yuv420p exige dimensão par: tier ímpar fazia o exec
+  // falhar inteiro em vez de montar 1px menor.
+  e = { ...e, largura: Math.max(2, e.largura - (e.largura % 2)), altura: Math.max(2, e.altura - (e.altura % 2)) };
   const dur = Math.max(1, Math.min(60, e.duracaoSeg));
   const porFoto = dur / Math.max(1, e.fotos.length);
 
@@ -77,7 +95,7 @@ export async function montarFotoFfmpeg(e: Entrada): Promise<Blob> {
     ...entradas,
     '-filter_complex', `${filtros};${concat}`,
     '-map', '[vout]',
-    ...(e.audio ? ['-map', `${n}:a`, '-af', `atrim=0:${dur},afade=t=out:st=${Math.max(0, dur - 1)}:d=1`, '-c:a', 'aac', '-b:a', '128k'] : []),
+    ...(e.audio ? ['-map', `${n}:a`, '-af', `atrim=0:${dur},afade=t=out:st=${Math.max(0, dur - 1)}:d=1`, '-ac', '2', '-ar', '48000', '-c:a', 'aac', '-b:a', '160k'] : []),
     '-t', String(dur),
     // Foto parada: x264 e barato (quadros repetidos), tune stillimage
     // + preset veryfast = qualidade melhor que encoder de hardware no
@@ -88,12 +106,24 @@ export async function montarFotoFfmpeg(e: Entrada): Promise<Blob> {
     'saida.mp4',
   ];
 
-  const codigo = await ff.exec(args);
-  if (codigo !== 0) throw new Error('ffmpeg-montagem-falhou');
-  const dados = await ff.readFile('saida.mp4');
-  // Limpeza da memoria virtual (aba nao acumula)
-  for (let i = 0; i < n; i++) await ff.deleteFile(`foto${i}.jpg`).catch(() => {});
-  if (e.audio) await ff.deleteFile('musica.audio').catch(() => {});
-  await ff.deleteFile('saida.mp4').catch(() => {});
-  return new Blob([dados as BlobPart], { type: 'video/mp4' });
+  try {
+    // Teto de tempo: motor travado não pode prender o botão pra
+    // sempre — estoura, cai pra próxima camada e a foto segue baixável.
+    const codigo = await Promise.race([
+      ff.exec(args),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('ffmpeg-tempo-esgotado')), 180_000)),
+    ]);
+    if (codigo !== 0) throw new Error('ffmpeg-montagem-falhou');
+    const dados = await ff.readFile('saida.mp4');
+    if (!dados || (dados as Uint8Array).length < 1024) throw new Error('ffmpeg-saida-vazia');
+    return new Blob([dados as BlobPart], { type: 'video/mp4' });
+  } finally {
+    // Limpeza da memoria virtual SEMPRE (antes só no sucesso: falha
+    // deixava fotos/saída velha acumulando e a próxima montagem
+    // herdava arquivo de outra publicação).
+    for (let i = 0; i < n; i++) await ff.deleteFile(`foto${i}.jpg`).catch(() => {});
+    if (e.audio) await ff.deleteFile('musica.audio').catch(() => {});
+    await ff.deleteFile('saida.mp4').catch(() => {});
+  }
 }

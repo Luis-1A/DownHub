@@ -11,7 +11,10 @@ const MOTOR_WASM = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
 
 export interface ResultadoFoto {
   blob: Blob;
-  modo: 'maxima' | 'filtro';
+  // 'original': a foto já é maior que o teto de saída — entrega o
+  // arquivo intacto, rotulado, em vez de uma versão menor fingindo
+  // ser "qualidade máxima".
+  modo: 'maxima' | 'filtro' | 'original';
 }
 
 async function sha256Hex(buf: ArrayBuffer): Promise<string> {
@@ -49,11 +52,13 @@ function canvasParaBlob(canvas: HTMLCanvasElement): Promise<Blob> {
 
 /** Filtro forte (reserva): amplia 2x, limpa e realça sem halo. */
 async function fotoFiltro(bitmap: ImageBitmap): Promise<Blob> {
-  const escala = Math.min(2, 2160 / Math.max(bitmap.width, bitmap.height));
+  const escala = Math.max(1, Math.min(2, 2160 / Math.max(bitmap.width, bitmap.height)));
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(bitmap.width * escala);
   canvas.height = Math.round(bitmap.height * escala);
   const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#ffffff'; // PNG transparente não vira fundo preto no JPG
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.filter = 'contrast(1.06) saturate(1.08)';
@@ -83,13 +88,29 @@ export async function melhorarFotoMaxima(
   foto: Blob,
   opcoes: { onProgress?: (pct: number) => void; signal?: AbortSignal } = {},
 ): Promise<ResultadoFoto> {
-  const bitmap = await createImageBitmap(foto);
+  let bitmap: ImageBitmap;
   try {
-    const ort: any = await import(/* @vite-ignore */ MOTOR_URL);
+    bitmap = await createImageBitmap(foto, { imageOrientation: 'from-image' } as any);
+  } catch {
+    bitmap = await createImageBitmap(foto);
+  }
+  // Foto já maior que o teto de saída (2160): qualquer caminho aqui
+  // entregaria MENOR que o original com nome de "máxima". Original
+  // intacto e rotulado vence.
+  if (Math.max(bitmap.width, bitmap.height) > 2160) {
+    bitmap.close?.();
+    return { blob: foto, modo: 'original' };
+  }
+  let sessao: any = null;
+  try {
+    const comTeto = <T,>(promessa: Promise<T>, ms: number): Promise<T> => Promise.race([
+      promessa,
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('tempo esgotado')), ms)),
+    ]);
+    const ort: any = await comTeto(import(/* @vite-ignore */ MOTOR_URL), 30_000);
     ort.env.wasm.wasmPaths = MOTOR_WASM;
     ort.env.wasm.numThreads = 1;
-    const modelo = await baixarModelo(opcoes.signal);
-    let sessao: any = null;
+    const modelo = await comTeto(baixarModelo(opcoes.signal), 60_000);
     for (const provedor of ['webgpu', 'wasm']) {
       try {
         sessao = await ort.InferenceSession.create(modelo, { executionProviders: [provedor] });
@@ -98,14 +119,18 @@ export async function melhorarFotoMaxima(
     }
     if (!sessao) throw new Error('sem motor neste aparelho');
 
-    // Entrada: teto de 720 no lado maior (metade da foto grande) —
-    // saída x4 reduzida pra no máximo 2160, maior e mais limpa.
-    const fatorEntrada = Math.min(1, 720 / Math.max(bitmap.width, bitmap.height));
+    // Entrada: teto de 540 no lado maior — saída x4 = no máximo 2160
+    // direto, sem alocar um quadro 2880x2880 (quase 130 MB de
+    // Float32) que derrubava a aba no Android antes de baixar.
+    const fatorEntrada = Math.min(1, 540 / Math.max(bitmap.width, bitmap.height));
     const largIn = Math.max(8, Math.round(bitmap.width * fatorEntrada));
     const altIn = Math.max(8, Math.round(bitmap.height * fatorEntrada));
     const entrada = document.createElement('canvas');
     entrada.width = largIn; entrada.height = altIn;
-    entrada.getContext('2d')!.drawImage(bitmap, 0, 0, largIn, altIn);
+    const ectx = entrada.getContext('2d')!;
+    ectx.fillStyle = '#ffffff';
+    ectx.fillRect(0, 0, largIn, altIn);
+    ectx.drawImage(bitmap, 0, 0, largIn, altIn);
     const pixels = entrada.getContext('2d')!.getImageData(0, 0, largIn, altIn).data;
 
     const TILE = 192;
@@ -167,7 +192,6 @@ export async function melhorarFotoMaxima(
         await new Promise((r) => setTimeout(r, 0)); // respira, UI livre
       }
     }
-    await sessao.release?.().catch(() => {});
 
     const canvas = document.createElement('canvas');
     canvas.width = largOut; canvas.height = altOut;
@@ -197,8 +221,14 @@ export async function melhorarFotoMaxima(
     return { blob: await canvasParaBlob(canvas), modo: 'maxima' };
   } catch (err: any) {
     if (err?.message === 'cancelado' || opcoes.signal?.aborted) throw err;
-    return { blob: await fotoFiltro(bitmap), modo: 'filtro' };
+    try {
+      return { blob: await fotoFiltro(bitmap), modo: 'filtro' };
+    } catch {
+      // Nem o filtro saiu: original intacto, rotulado — nunca trava.
+      return { blob: foto, modo: 'original' };
+    }
   } finally {
+    await sessao?.release?.().catch(() => {});
     bitmap.close?.();
   }
 }
