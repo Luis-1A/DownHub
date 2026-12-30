@@ -1777,29 +1777,6 @@ export function App() {
     return () => { vivo = false; };
   }, [media?.id]);
 
-  const lerRelatorioHeader = (resp: Response) => {
-    const raw = resp.headers.get('X-DownHub-Enhance-Stats');
-    if (!raw) return null;
-    try {
-      const parsed = JSON.parse(decodeURIComponent(raw));
-      return {
-        motor: 'servidor' as const,
-        modo: String(parsed.modo || modoMelhoria),
-        resumoAntes: typeof parsed.resumoAntes === 'string' ? parsed.resumoAntes : undefined,
-        nitidezAntes: typeof parsed.nitidezAntes === 'number' ? parsed.nitidezAntes : undefined,
-        nitidezDepois: typeof parsed.nitidezDepois === 'number' ? parsed.nitidezDepois : undefined,
-        ganhoNitidezPct: typeof parsed.ganhoNitidezPct === 'number' ? parsed.ganhoNitidezPct : undefined,
-        larguraAntes: typeof parsed.larguraAntes === 'number' ? parsed.larguraAntes : undefined,
-        alturaAntes: typeof parsed.alturaAntes === 'number' ? parsed.alturaAntes : undefined,
-        larguraSaida: typeof parsed.larguraSaida === 'number' ? parsed.larguraSaida : undefined,
-        alturaSaida: typeof parsed.alturaSaida === 'number' ? parsed.alturaSaida : undefined,
-        etapas: Array.isArray(parsed.etapas) ? parsed.etapas : undefined,
-      };
-    } catch {
-      return null;
-    }
-  };
-
   const dispararDownloadBlob = (blob: Blob, nomeBase: string, ext: string, sufixo = 'melhorado') => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1844,36 +1821,47 @@ export function App() {
     dispararHumor('pensando', `Analisando e melhorando "${file.name}"… ✨`);
     const baseNome = file.name.replace(/\.[^.]+$/, '') || 'video';
     try {
-      const resp = await fetch(`/api/enhance?mode=${encodeURIComponent(modoMelhoria)}&upscale=auto&filename=${encodeURIComponent(baseNome + '-melhorado.mp4')}`, {
-        method: 'POST',
-        headers: { 'Content-Type': file.type || 'video/mp4' },
-        body: file,
+      // Sem endpoint de melhoria no servidor (medido 30/12/2026:
+      // POST /api/enhance responde 405) — o motor real é o pipeline
+      // do navegador, o mesmo do download em Automática/Máxima.
+      const [{ enhanceVideoQuality }, { planejarMelhoria }] = await Promise.all([
+        import('./lib/enhanceVideoQuality'), import('./lib/melhorarQualidade')]);
+      const sondaArquivo = await sondarDimensoes(file);
+      const kbpsArquivo = sondaArquivo.dur > 0
+        ? Math.round((file.size * 8) / sondaArquivo.dur / 1000) : 0;
+      const plano = planejarMelhoria({
+        width: sondaArquivo.w, height: sondaArquivo.h,
+        videoKbps: kbpsArquivo, modo: modoMelhoria,
+      });
+      const r = await enhanceVideoQuality(file, {
+        denoiseStrength: plano.denoise,
+        deblockStrength: plano.deblock,
+        sharpenStrength: plano.sharpen,
+        deblurStrength: plano.deblur,
+        debandStrength: plano.deband,
+        microContrast: plano.micro,
+        upscaleFactor: plano.escala,
+        clarityStrength: plano.clarity,
+        onProgress: (pr: any) => setMelhorando(Math.min(99, Math.max(1, Math.round((pr.progress || 0) * 100)))),
         signal: controle.signal,
       });
-      if (!resp.ok) {
-        let msg = 'Não foi possível melhorar este vídeo no servidor.';
-        try {
-          const j = await resp.json();
-          if (j?.error) msg = j.error;
-        } catch {}
-        throw new Error(msg);
+      const blob = r.blob;
+      if (!r.enhanced || blob.size < 1024) {
+        throw new Error('Não deu pra melhorar neste navegador. Seu arquivo original continua no aparelho.');
       }
-      setMelhorando(85);
-      const stats = lerRelatorioHeader(resp);
-      const blob = await resp.blob();
-      if (blob.size < 1024) throw new Error('Vídeo melhorado saiu vazio.');
-      const sondaArquivo = await sondarDimensoes(file);
       const sondaSaidaLocal = await sondarDimensoes(blob);
       if (!dimensoesOk(sondaSaidaLocal, sondaArquivo.w, sondaArquivo.h)
         || !duracaoOk(sondaSaidaLocal.dur, sondaArquivo.dur)) {
         throw new Error('O vídeo melhorado saiu menor que o original, então não baixei como melhorado. Seu arquivo original continua no aparelho.');
       }
-      if (stats) setRelatorioMelhoria(stats);
+      setRelatorioMelhoria({
+        motor: 'navegador', modo: modoMelhoria,
+        larguraAntes: sondaArquivo.w, alturaAntes: sondaArquivo.h,
+        larguraSaida: sondaSaidaLocal.w, alturaSaida: sondaSaidaLocal.h,
+        etapas: ['WebCodecs', 'Deblock', 'Lanczos-2', 'Deblur + CAS'],
+      });
       dispararDownloadBlob(blob, baseNome, 'mp4', modoMelhoria === 'desborrado' ? 'desborrado' : 'melhorado');
-      const ganhoTxt = stats && typeof stats.ganhoNitidezPct === 'number' && stats.ganhoNitidezPct > 0
-        ? ` (nitidez +${stats.ganhoNitidezPct}%)`
-        : '';
-      dispararHumor('festa', `Vídeo melhorado baixando${ganhoTxt}! ✨`, 5000);
+      dispararHumor('festa', 'Vídeo melhorado baixando! ✨', 5000);
     } catch (err: any) {
       if (controle.signal.aborted) {
         dispararHumor('triste', 'Melhoria cancelada.', 3000);
@@ -1913,54 +1901,10 @@ export function App() {
           || (b.videoBitrateKbps || 0) - (a.videoBitrateKbps || 0));
       const fontePrincipal = qs[0]?.proxyUrl || qs[0]?.url || bestVideoUrl;
 
-      // 0) Núcleo FFmpeg no servidor (diagnostica desfoque real, aplica deblock +
-      //    denoise + Lanczos + desborrado multi-escala + CAS e verifica antes/depois).
-      const urlDiretaServidor = (qs[0]?.url && /^https?:\/\//i.test(qs[0].url))
-        ? qs[0].url
-        : (media.directVideoUrl && /^https?:\/\//i.test(media.directVideoUrl) ? media.directVideoUrl : '');
-      if (urlDiretaServidor && !controle.signal.aborted) {
-        try {
-          setMelhorando(15);
-          const respSrv = await fetch('/api/enhance', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              url: urlDiretaServidor,
-              mode: modoMelhoria,
-              upscale: 'auto',
-              filename: `${(media.title || 'video').replace(/["\r\n/\\]/g, '_')}-melhorado.mp4`,
-            }),
-            signal: controle.signal,
-          });
-          if (respSrv.ok) {
-            setMelhorando(90);
-            const stats = lerRelatorioHeader(respSrv);
-            const blobSrv = await respSrv.blob();
-            const sondaSrv = await sondarDimensoes(blobSrv);
-          if (blobSrv.size > 10_000
-            && dimensoesOk(sondaSrv, media.width || stats?.larguraAntes || 0, media.height || stats?.alturaAntes || 0)
-            && duracaoOk(sondaSrv.dur, media.duration || 0)) {
-              if (stats) setRelatorioMelhoria(stats);
-              baixarBlob(blobSrv, 'mp4', modoMelhoria === 'desborrado' ? 'desborrado' : 'melhorado');
-              const ganhoTxt = stats && typeof stats.ganhoNitidezPct === 'number' && stats.ganhoNitidezPct > 0
-                ? ` (nitidez +${stats.ganhoNitidezPct}%)`
-                : '';
-              dispararHumor('festa', `Vídeo melhorado baixando${ganhoTxt}! ✨`, 5000);
-              return;
-            }
-          }
-        } catch {
-          if (controle.signal.aborted) {
-            // Cancelou a melhoria: entrega o original, sem perda.
-            registrarDownloadGlobal();
-            dispararHumor('triste', 'Cancelado — baixando o original, sem perda 😢', 5000);
-            window.location.href = bestVideoUrl;
-            return;
-          }
-          // Cai pro pipeline local do navegador (WebCodecs / WebGL2)
-        }
-      }
-
+      // Motor de melhoria é o pipeline do navegador (WebCodecs /
+      // WebGL2 abaixo). Não há endpoint /api/enhance no servidor —
+      // a tentativa antiga sempre recebia 405 (medido 30/12/2026)
+      // e só atrasava o começo da melhoria de verdade.
       const [{ enhanceVideoQuality }, { planejarMelhoria }] = await Promise.all([
         import('./lib/enhanceVideoQuality'), import('./lib/melhorarQualidade')]);
       const planoBase = planejarMelhoria({
@@ -2275,7 +2219,7 @@ export function App() {
     const sizeEstimate = media.filesizeText || 'tamanho medido no download';
 
     const modeLabel = (selectedQuality === 'auto' || selectedQuality === 'max') && selectedVolume === '100'
-      ? 'Preservação Direta (Zero perda / Sem recodificação)'
+      ? 'Melhoria automática (limpa e realça; original sempre disponível)'
       : 'Conversão Otimizada FFmpeg (Lanczos + Preservação de FPS)';
 
     return {
