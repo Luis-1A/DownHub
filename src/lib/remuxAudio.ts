@@ -4,7 +4,7 @@
 // HEVC 1080x1920 com 50 kbps), mas a faixa de música separada vem a
 // 128 kbps. Trocar hdplay por play piora vídeo E áudio. O ganho real é
 // o melhor par: amostras de vídeo originais (sem recodificar) + áudio
-// separado recodificado em AAC 128 kbps via WebCodecs + mp4-muxer.
+// separado recodificado em AAC 160 kbps via WebCodecs + mp4-muxer.
 // Se qualquer etapa falhar, quem chama cai no download direto — o
 // sistema nunca impede de baixar.
 
@@ -217,7 +217,7 @@ export async function remuxarComAudioMelhor(
   const canais = Math.min(2, audioBuf.numberOfChannels);
   const sampleRate = audioBuf.sampleRate;
   const suporte = await W.AudioEncoder.isConfigSupported({
-    codec: 'mp4a.40.2', sampleRate, numberOfChannels: canais, bitrate: 128_000
+    codec: 'mp4a.40.2', sampleRate, numberOfChannels: canais, bitrate: 160_000
   }).catch(() => null);
   if (!suporte?.supported) throw new Error('AAC não suportado neste navegador');
 
@@ -262,7 +262,7 @@ export async function remuxarComAudioMelhor(
     error: (e: any) => { encoderErro = e; }
   });
   try {
-    encoder.configure({ codec: 'mp4a.40.2', sampleRate, numberOfChannels: canais, bitrate: 128_000 });
+    encoder.configure({ codec: 'mp4a.40.2', sampleRate, numberOfChannels: canais, bitrate: 160_000 });
     const canaisDados = Array.from({ length: canais }, (_, c) => audioBuf.getChannelData(c));
     const passo = 1024;
     for (let inicio = 0; inicio < totalFrames; inicio += passo) {

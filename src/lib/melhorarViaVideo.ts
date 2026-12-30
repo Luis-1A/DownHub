@@ -405,6 +405,9 @@ async function tentarAcelerado(
           ultimoMt = mt;
           const frame = new W.VideoFrame(canvas, {
             timestamp: ts, duration: Math.round(1_000_000 / fps),
+            // BT.709 limited: sem isso sai pc/sRGB e player Android
+            // lê errado (mancha verde, medido 30/12/2026).
+            colorSpace: { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false },
           });
           videoEncoder.encode(frame, { keyFrame: codificados % (fps * 2) === 0 });
           frame.close();

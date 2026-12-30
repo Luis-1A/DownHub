@@ -1961,10 +1961,21 @@ export async function enhanceVideoQuality(
 
           enhancer.process(inFrame);
 
+          // Cor: canvas é sRGB full-range; sem colorSpace o encoder
+          // carimba pc/sRGB e player Android lê como limited -> mancha
+          // verde/lavado (medido 30/12/2026, fonte tv/bt709 virou
+          // pc/iec61966). Declarar BT.709 limited faz o encoder
+          // converter RGB->YUV no range que todo player espera.
           const outFrame = new VideoFrame(enhancer.canvas, {
             timestamp: inFrame.timestamp,
             duration: inFrame.duration ?? defaultDurUs,
-          });
+            colorSpace: {
+              primaries: 'bt709',
+              transfer: 'bt709',
+              matrix: 'bt709',
+              fullRange: false,
+            },
+          } as VideoFrameInit);
           try {
             const isKey = processedFrames === 0 || processedFrames % keyframeInterval === 0;
             encoder!.encode(outFrame, { keyFrame: isKey });
