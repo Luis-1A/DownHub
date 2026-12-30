@@ -29,22 +29,13 @@ export default async function handler(req: any, res: any) {
     }
 
     const cleanUrls = urls.filter((u) => typeof u === 'string' && u.trim()).slice(0, 15);
-    // Concorrência limitada: 15 resolves pesados em paralelo estouram
-    // rate-limit (TikWM ~1 req/s) e o tempo da função; 3 por vez.
-    const results: PromiseSettledResult<any>[] = new Array(cleanUrls.length);
-    let proximo = 0;
-    await Promise.all(Array.from({ length: Math.min(3, cleanUrls.length) }, async () => {
-      while (proximo < cleanUrls.length) {
-        const i = proximo++;
-        try {
-          const item = await resolveMediaUrl(cleanUrls[i].trim());
-          if (!item) throw new Error('Não encontrado');
-          results[i] = { status: 'fulfilled', value: item };
-        } catch (reason) {
-          results[i] = { status: 'rejected', reason };
-        }
-      }
-    }));
+    const results = await Promise.allSettled(
+      cleanUrls.map(async (u) => {
+        const item = await resolveMediaUrl(u.trim());
+        if (!item) throw new Error('Não encontrado');
+        return item;
+      })
+    );
 
     const items = results.map((r, i) => {
       if (r.status === 'fulfilled') {
@@ -57,32 +48,19 @@ export default async function handler(req: any, res: any) {
         // lote ele cai no ramo de foto abaixo (primeira foto), com
         // todas as fotos e a música nos campos do item. Nada de URL
         // de slideshow — essa rota não existe em produção.
-        // URL interna (/api/stream) passa direto; embrulhar no proxy
-        // gerava /api/proxy?url=%2Fapi%2Fstream... que o proxy recusa.
-        const urlEntrega = (u: string, filename: string) =>
-          u.startsWith('/api/')
-            ? `${u}${u.includes('?') ? '&' : '?'}filename=${encodeURIComponent(filename)}&download=true`
-            : `/api/proxy?url=${encodeURIComponent(u)}&filename=${encodeURIComponent(filename)}&download=true`;
         let proxyVideoUrl: string | undefined;
-        if (media.precisaMuxAudio && media.directVideoUrl && media.audioUrl
-            && /^https?:\/\//.test(media.directVideoUrl)) {
+        if (media.precisaMuxAudio && media.directVideoUrl && media.audioUrl) {
           // Melhor vídeo + melhor áudio pelo remux do servidor.
           proxyVideoUrl = montarUrlRemux(media.directVideoUrl, media.audioUrl, safeTitle + '.mp4');
         } else if (media.directVideoUrl) {
           // Extensão real (WebM/OGV/AVI não saem disfarçados de .mp4).
           const ext = ['MP4', 'M4V', 'WEBM', 'OGV', 'MOV', 'MKV', 'AVI'].includes(media.format || '')
             ? `.${(media.format as string).toLowerCase()}` : '.mp4';
-          proxyVideoUrl = urlEntrega(media.directVideoUrl, safeTitle + ext);
+          proxyVideoUrl = `/api/proxy?url=${encodeURIComponent(media.directVideoUrl)}&filename=${encodeURIComponent(safeTitle + ext)}&download=true`;
         } else if (media.qualities && media.qualities.length > 0) {
-          // Melhor sem marca, não qualities[0] cego (nem sempre ordenado).
-          const limpas = media.qualities.filter((q: any) => !q.hasWatermark);
-          const ordenadas = [...(limpas.length ? limpas : media.qualities)].sort((a: any, b: any) =>
-            (parseInt(String(b.quality).match(/\d+/)?.[0] || '0', 10) - parseInt(String(a.quality).match(/\d+/)?.[0] || '0', 10))
-            || (b.videoBitrateKbps || 0) - (a.videoBitrateKbps || 0));
-          const melhorQ = ordenadas[0];
-          const extQ = ['MP4', 'M4V', 'WEBM', 'OGV', 'MOV', 'MKV', 'AVI'].includes(melhorQ.format || '')
-            ? `.${(melhorQ.format as string).toLowerCase()}` : '.mp4';
-          proxyVideoUrl = urlEntrega(melhorQ.url, safeTitle + extQ);
+          const extQ = ['MP4', 'M4V', 'WEBM', 'OGV', 'MOV', 'MKV', 'AVI'].includes(media.qualities[0].format || '')
+            ? `.${(media.qualities[0].format as string).toLowerCase()}` : '.mp4';
+          proxyVideoUrl = `/api/proxy?url=${encodeURIComponent(media.qualities[0].url)}&filename=${encodeURIComponent(safeTitle + extQ)}&download=true`;
         } else if (media.imageUrl || (media.images && media.images.length > 0)) {
           // Foto/carrossel sem vídeo: a foto baixa no lote também
           // (nunca impedir baixar, nem que seja só a foto/capa).
@@ -119,11 +97,7 @@ export default async function handler(req: any, res: any) {
             downloadVideoUrl: proxyVideoUrl,
             proxyImages,
             proxyAudioUrl,
-            downloadAudioUrl: proxyAudioUrl,
-            qualities: (media.qualities || []).map((q: any) => ({
-              ...q,
-              proxyUrl: urlEntrega(q.url, `${safeTitle}_${q.quality}.${(q.format || 'MP4').toLowerCase()}`),
-            })),
+            downloadAudioUrl: proxyAudioUrl
           }
         };
       } else {
@@ -138,7 +112,6 @@ export default async function handler(req: any, res: any) {
 
     res.json({ success: true, items });
   } catch (err: any) {
-    console.error('[downhub] batch erro:', err?.message || err);
-    res.status(500).json({ success: false, error: 'Erro no servidor ao processar o lote.' });
+    res.status(500).json({ success: false, error: err.message });
   }
 }
