@@ -55,7 +55,7 @@ export interface EnhanceVideoOptions {
   targetBitrate?: number;
   /** Preferência de aceleração de hardware no WebCodecs. Padrão: 'prefer-hardware' */
   hardwareAcceleration?: HardwareAcceleration;
-  /** Teto de ETA (s) antes de desistir por lentidão. Padrão: 300 */
+  /** Teto de ETA (s) antes de desistir por lentidão. Padrão: 600 */
   limiteEtaSeg?: number;
 }
 
@@ -1158,9 +1158,7 @@ export async function enhanceVideoQuality(
 
               // Peso maior para diferença de luminância + componente cromático
               float dyLuma = luma(diff);
-              // Peso de chroma maior: com 0,28 o bilateral misturava
-              // através de borda de letra colorida e apagava a cor.
-              float dist2 = dyLuma * dyLuma * 0.5 + dot(diff, diff) * 0.5;
+              float dist2 = dyLuma * dyLuma * 0.72 + dot(diff, diff) * 0.28;
 
               float ws = exp(-float(dx * dx + dy * dy) * invTwoSigmaS2);
               float wr = exp(-dist2 * invTwoSigmaR2);
@@ -1174,16 +1172,8 @@ export async function enhanceVideoQuality(
           vec3 denoised = accum / max(wSum, 1e-5);
           // Mistura forte só em área plana (bloco some); em detalhe,
           // teto baixo pra nunca plastificar pele/texto.
-          // Gradiente largo: interior de traço de letra parece plano
-          // no 3x3, mas a ±3 texels está o fundo — não suavizar ali.
-          float gradAmplo = max(
-            max(abs(luma(texture(uTex, vUv + vec2(0.0, -3.0 * uTexelSize.y)).rgb) - yc),
-                abs(luma(texture(uTex, vUv + vec2(0.0,  3.0 * uTexelSize.y)).rgb) - yc)),
-            max(abs(luma(texture(uTex, vUv + vec2( 3.0 * uTexelSize.x, 0.0)).rgb) - yc),
-                abs(luma(texture(uTex, vUv + vec2(-3.0 * uTexelSize.x, 0.0)).rgb) - yc))
-          );
           float mixAmt = clamp(uDenoise * 0.55 + uDeblock * 0.55 * flatFactor, 0.0, 0.85)
-            * mix(0.45, 1.0, flatFactor) * (1.0 - smoothstep(0.18, 0.42, max(localGrad, gradAmplo * 0.85)));
+            * mix(0.45, 1.0, flatFactor) * (1.0 - smoothstep(0.18, 0.42, localGrad));
           fragColor = vec4(mix(center, denoised, mixAmt), 1.0);
         }
       `;
@@ -1249,7 +1239,7 @@ export async function enhanceVideoQuality(
           vec3 lanczosCol = sum / max(wTotal, 1e-5);
           // Anti-ringing clamp suave baseado na vizinhança 2x2 central
           vec3 clampedCol = clamp(lanczosCol, minN, maxN);
-          vec3 finalCol = mix(lanczosCol, clampedCol, 0.85);
+          vec3 finalCol = mix(lanczosCol, clampedCol, 0.72);
           fragColor = vec4(clamp(finalCol, 0.0, 1.0), 1.0);
         }
       `;
@@ -1311,20 +1301,7 @@ export async function enhanceVideoQuality(
           sharpened = clamp(c + vec3(ganhoLuma), minRGB * 0.985, maxRGB * 1.015 + 0.002);
 
           // Em vídeos borrados, reduz o limiar da máscara para recuperar bordas suaves
-          float contrastSpan = luma(maxRGB - minRGB);
-          // Proteção de texto pela vizinhança LARGA: o interior do
-          // traço da letra tem contraste 3x3 baixo (parece área
-          // plana) e recebia deblur/clarity/deband cheios, que
-          // enxergam o fundo branco a ±4px e esvaziavam a letra
-          // (preto virava contorno oco, caso 576x576 a 349 kbps).
-          vec3 nW = texture(uTex, vUv + vec2(0.0, -4.0 * uDstTexelSize.y)).rgb;
-          vec3 sW = texture(uTex, vUv + vec2(0.0,  4.0 * uDstTexelSize.y)).rgb;
-          vec3 eW = texture(uTex, vUv + vec2( 4.0 * uDstTexelSize.x, 0.0)).rgb;
-          vec3 wW = texture(uTex, vUv + vec2(-4.0 * uDstTexelSize.x, 0.0)).rgb;
-          vec3 maxW = max(c, max(max(nW, sW), max(eW, wW)));
-          vec3 minW = min(c, min(min(nW, sW), min(eW, wW)));
-          float faixaAmpla = luma(maxW - minW);
-          float protecaoTexto = 1.0 - smoothstep(0.18, 0.42, max(contrastSpan, faixaAmpla * 0.85));
+          float contrastSpan = luma(maxRGB - minRGB); float protecaoTexto = 1.0 - smoothstep(0.18, 0.42, contrastSpan);
           float maskLo = mix(0.008, 0.003, clamp(uDeblur, 0.0, 1.0));
           float maskHi = mix(0.045, 0.025, clamp(uDeblur, 0.0, 1.0));
           float detailMask = smoothstep(maskLo, maskHi, contrastSpan) * protecaoTexto;
@@ -1349,11 +1326,8 @@ export async function enhanceVideoQuality(
             float boost = (0.20 * tanh(dMid * 6.5) + 0.14 * tanh(dWide * 5.0)) * uDeblur * protecaoTexto;
             float antiHalo = mix(0.65, 1.0, detailMask);
             vec3 deblurred = col + boost * antiHalo;
-            // Faixa inclui o centro: sem isso o clamp podia levantar
-            // um centro escuro cercado de vizinhos claros (letra
-            // fina) até o mínimo dos vizinhos — letra oca.
-            vec3 faixaLarga = max(c, max(max(max(n2, s2), max(e2, w2)), max(max(n4, s4), max(e4, w4))));
-            vec3 minLargo = min(c, min(min(min(n2, s2), min(e2, w2)), min(min(n4, s4), min(e4, w4))));
+            vec3 faixaLarga = max(max(max(n2, s2), max(e2, w2)), max(max(n4, s4), max(e4, w4)));
+            vec3 minLargo = min(min(min(n2, s2), min(e2, w2)), min(min(n4, s4), min(e4, w4)));
             vec3 margem = (faixaLarga - minLargo) * 0.18 + 0.015;
             col = clamp(deblurred, minLargo - margem, faixaLarga + margem);
           }
@@ -1387,7 +1361,7 @@ export async function enhanceVideoQuality(
           float plana = 1.0 - detailMask;
           if (uDeband > 0.01) {
             vec3 mediaViz = (n + s + e + w) * 0.25;
-            col = mix(col, mediaViz, plana * protecaoTexto * clamp(uDeband, 0.0, 1.0) * 0.18);
+            col = mix(col, mediaViz, plana * clamp(uDeband, 0.0, 1.0) * 0.18);
           }
           // Lift de sombra leve + grão triangular fino anti-banding
           float yFinal = luma(col);
@@ -1443,15 +1417,6 @@ export async function enhanceVideoQuality(
         bindAttrib(prog3);
 
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-        // Conversão de cor do VideoFrame (YUV BT.709/601 limited ou
-        // full) pra RGB do canvas é do navegador; declarar o padrão
-        // evita driver que interpreta o frame cru e esverdeia.
-        try {
-          gl.pixelStorei(
-            (gl as any).UNPACK_COLORSPACE_CONVERSION_WEBGL,
-            (gl as any).BROWSER_DEFAULT_WEBGL,
-          );
-        } catch { /* padrão do navegador já é esse */ }
         gl.disable(gl.BLEND);
         gl.disable(gl.DEPTH_TEST);
 
@@ -1520,7 +1485,6 @@ export async function enhanceVideoQuality(
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
           },
           dispose(): void {
-            try { gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* */ }
             if (fbo1) gl.deleteFramebuffer(fbo1);
             if (fbo2) gl.deleteFramebuffer(fbo2);
             if (texSrc) gl.deleteTexture(texSrc);
@@ -1553,8 +1517,7 @@ export async function enhanceVideoQuality(
     const ctx2d = canvas2d.getContext('2d', {
       alpha: false,
       willReadFrequently: true,
-      colorSpace: 'srgb',
-    } as CanvasRenderingContext2DSettings) as OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
+    }) as OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
 
     if (!ctx2d) return null;
     ctx2d.imageSmoothingEnabled = true;
@@ -1645,37 +1608,6 @@ export async function enhanceVideoQuality(
     return fallbackResult('Container sem trilha de vídeo MP4 compatível');
   }
 
-  // HDR/BT.2020: o colr era lido e nunca usado. Passar PQ/HLG pelo
-  // canvas sRGB e carimbar BT.709 limited lava a cor (e pode
-  // esverdear) sem tone mapping de verdade. Melhor entregar o
-  // original rotulado do que um "melhorado" com a cor destruída.
-  if (videoTrack.colorPrimaries === 9
-    || videoTrack.transferCharacteristics === 16
-    || videoTrack.transferCharacteristics === 18) {
-    return fallbackResult('Vídeo HDR/BT.2020 mantido original pra não lavar a cor', {
-      inputWidth: videoTrack.width,
-      inputHeight: videoTrack.height,
-      fps: videoTrack.fps,
-      totalFrames: videoTrack.samples.length,
-      inputBitrateBps: videoTrack.bitrateBps,
-      inputCodec: videoTrack.codec,
-    });
-  }
-
-  // Memória: entrada inteira em ArrayBuffer + saída inteira no muxer
-  // em memória + Blob. Arquivo gigante estoura a aba no celular e
-  // leva o download junto; original rotulado é o caminho seguro.
-  if (originalBlob.size > 400_000_000) {
-    return fallbackResult('Arquivo grande demais pra melhorar no aparelho', {
-      inputWidth: videoTrack.width,
-      inputHeight: videoTrack.height,
-      fps: videoTrack.fps,
-      totalFrames: videoTrack.samples.length,
-      inputBitrateBps: videoTrack.bitrateBps,
-      inputCodec: videoTrack.codec,
-    });
-  }
-
   // Se houver áudio que não seja AAC/Opus compatível com mp4-muxer, evita perder áudio no download
   const audioTrack = demuxed.audio;
   if (audioTrack && audioTrack.muxerCodec === null) {
@@ -1743,12 +1675,10 @@ export async function enhanceVideoQuality(
   const isMediumBitrate = effectiveBpp >= 0.055 && effectiveBpp < 0.12;
 
   const maiorLado = Math.max(videoTrack.width, videoTrack.height);
-  const autoUpscale = maiorLado <= 1280 ? 1.25 : 1.0;
+  const autoUpscale = maiorLado <= 1024 ? 1.25 : maiorLado <= 1280 ? 1.5 : 1.0;
 
   const desiredScale = options.upscaleFactor ?? autoUpscale;
-  // Antes: maxDim = max(largura, altura, 2560) — o teto nunca era
-  // menor que a fonte nem que 2560, ou seja, não teto nenhum.
-  const maxDim = options.maxOutputDimension ?? 2560;
+  const maxDim = Math.max(videoTrack.width, videoTrack.height, options.maxOutputDimension ?? 2560);
 
   const denoiseStrength =
     options.denoiseStrength ?? (isLowBitrate ? 0.32 : isMediumBitrate ? 0.26 : 0.14);
@@ -1792,40 +1722,18 @@ export async function enhanceVideoQuality(
   let dstHeight = videoTrack.height;
   let outputBitrate = 8_000_000;
 
-  const dimsTentadas = new Set<string>();
   for (const scale of scaleCandidates) {
-    if (signal?.aborted) break;
-    // Teto de pixels de saída (~2,6 Mpx): upscale não pode transformar
-    // o quadro em algo que a GPU/encoder do celular não segura.
-    // Nunca reduz abaixo de 1x (saída menor que a fonte é rejeitada
-    // por quem chama; aqui só limita o quanto amplia).
-    const tetoPixels = Math.sqrt(2_600_000 / Math.max(1, videoTrack.width * videoTrack.height));
-    const rawScaleCap = Math.max(
-      Math.min(1, scale),
-      Math.min(
-        scale,
-        maxDim / Math.max(videoTrack.width, videoTrack.height),
-        tetoPixels,
-      ),
+    const rawScaleCap = Math.min(
+      scale,
+      maxDim / Math.max(videoTrack.width, videoTrack.height),
     );
     const candW = toEven(videoTrack.width * rawScaleCap);
     const candH = toEven(videoTrack.height * rawScaleCap);
-    const chaveDims = candW + 'x' + candH;
-    if (dimsTentadas.has(chaveDims)) continue;
-    dimsTentadas.add(chaveDims);
 
-    // Bitrate de saída ~0,095 bpp, ancorado na fonte: fonte já rica
-    // (ex.: 15 Mbps) reencodada a 5,9 Mbps saía pior e só era
-    // rejeitada depois do processamento inteiro. Piso de 4 Mbps
-    // também caiu: 720x1280 de fonte a 229 kbps não precisa de
-    // 4 Mbps (arquivo 17x a fonte sem ganho visual).
+    // Bitrate de saída generoso (~0.095 bpp) para não introduzir novos artefatos
     const calcBitrate = Math.min(
-      20_000_000,
-      Math.max(
-        1_800_000,
-        Math.round(candW * candH * videoTrack.fps * 0.095),
-        Math.round(videoTrack.bitrateBps * 1.25),
-      ),
+      24_000_000,
+      Math.max(4_000_000, Math.round(candW * candH * videoTrack.fps * 0.095)),
     );
     const candBitrate = options.targetBitrate ?? calcBitrate;
 
@@ -1969,16 +1877,7 @@ export async function enhanceVideoQuality(
         resolve();
         return;
       }
-      // Decoder que para de entregar quadro sem disparar erro
-      // pendurava a melhoria (e o download) pra sempre.
-      const timer = setTimeout(() => {
-        if (decodedQueue.length === 0 && !decodingDone && fatalError === null && !signal?.aborted) {
-          fatalError = new Error('decoder parou de entregar quadros na melhoria');
-        }
-        wakeConsumer = null;
-        resolve();
-      }, 20_000);
-      wakeConsumer = () => { clearTimeout(timer); resolve(); };
+      wakeConsumer = resolve;
     });
 
   const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -2062,21 +1961,10 @@ export async function enhanceVideoQuality(
 
           enhancer.process(inFrame);
 
-          // Cor: canvas é sRGB full-range; sem colorSpace o encoder
-          // carimba pc/sRGB e player Android lê como limited -> mancha
-          // verde/lavado (medido 30/12/2026, fonte tv/bt709 virou
-          // pc/iec61966). Declarar BT.709 limited faz o encoder
-          // converter RGB->YUV no range que todo player espera.
           const outFrame = new VideoFrame(enhancer.canvas, {
             timestamp: inFrame.timestamp,
             duration: inFrame.duration ?? defaultDurUs,
-            colorSpace: {
-              primaries: 'bt709',
-              transfer: 'bt709',
-              matrix: 'bt709',
-              fullRange: false,
-            },
-          } as VideoFrameInit);
+          });
           try {
             const isKey = processedFrames === 0 || processedFrames % keyframeInterval === 0;
             encoder!.encode(outFrame, { keyFrame: isKey });
@@ -2096,11 +1984,7 @@ export async function enhanceVideoQuality(
             // Guarda de velocidade: aparelho sem aceleração levaria
             // dezenas de minutos; desiste cedo pro próximo caminho
             // (player do aparelho/original) em vez de travar a pessoa.
-            // Teto padrão 300s (antes 600) e a guarda vale até metade
-            // dos quadros: aparelho que esquenta e desacelera depois
-            // de 10% escapava da guarda e prendia a pessoa por
-            // dezenas de minutos.
-            if (elapsedSec > 6 && eta !== null && eta > (options.limiteEtaSeg ?? 300) && processedFrames < totalFrames * 0.5) {
+            if (elapsedSec > 8 && eta !== null && eta > (options.limiteEtaSeg ?? 600) && processedFrames < totalFrames * 0.1) {
               fatalError = new Error('melhoria lenta demais neste aparelho');
               notifyConsumer();
             }
@@ -2146,21 +2030,8 @@ export async function enhanceVideoQuality(
       );
     }
 
-    const comTimeout = async (p: Promise<void>, ms: number, rotulo: string): Promise<void> => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        await Promise.race([
-          p,
-          new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(new Error(rotulo)), ms);
-          }),
-        ]);
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
-    };
     if (!signal?.aborted && fatalError === null && decoder.state === 'configured') {
-      await comTimeout(decoder.flush(), 30_000, 'decoder travou ao finalizar a melhoria');
+      await decoder.flush();
     }
     decodingDone = true;
     notifyConsumer();
@@ -2190,7 +2061,7 @@ export async function enhanceVideoQuality(
     });
 
     if (encoder.state === 'configured') {
-      await comTimeout(encoder.flush(), 30_000, 'encoder travou ao finalizar a melhoria');
+      await encoder.flush();
     }
 
     // Drena eventuais chunks de áudio restantes após o último frame de vídeo
@@ -2221,11 +2092,7 @@ export async function enhanceVideoQuality(
         fps: Math.round(videoTrack.fps * 100) / 100,
         totalFrames,
         inputBitrateBps: videoTrack.bitrateBps,
-        // Medido do arquivo real (inclui áudio), não o alvo pedido
-        // ao encoder — VBR pode entregar bem abaixo do alvo.
-        outputBitrateBps: videoTrack.durationUs > 0
-          ? Math.round((enhancedBlob.size * 8) / (videoTrack.durationUs / 1_000_000))
-          : outputBitrate,
+        outputBitrateBps: outputBitrate,
         inputCodec: videoTrack.codec,
         outputCodec: chosenEncoderConfig.codec,
         renderer: enhancer.mode,

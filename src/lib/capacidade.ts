@@ -15,18 +15,7 @@ export interface Capacidade {
   movel: boolean;
 }
 
-// Cache da sessão: detectar + benchmark a cada mídia nova gastava GPU,
-// criava contexto WebGL2 atrás de contexto e podia derrubar o contexto
-// da melhoria. O aparelho não muda no meio da sessão.
-let capacidadeCache: Promise<Capacidade> | null = null;
-let benchmarkCache: Promise<number | null> | null = null;
-
-export function detectarCapacidade(): Promise<Capacidade> {
-  if (!capacidadeCache) capacidadeCache = detectarCapacidadeReal();
-  return capacidadeCache;
-}
-
-async function detectarCapacidadeReal(): Promise<Capacidade> {
+export async function detectarCapacidade(): Promise<Capacidade> {
   const nav = navigator as any;
   let webgpu = false;
   let shaderF16 = false;
@@ -36,13 +25,7 @@ async function detectarCapacidadeReal(): Promise<Capacidade> {
     shaderF16 = Boolean(adapter?.features?.has('shader-f16'));
   } catch { /* sem WebGPU */ }
   let webgl2 = false;
-  try {
-    const sonda = document.createElement('canvas').getContext('webgl2');
-    webgl2 = Boolean(sonda);
-    // Sonda não pode ficar viva: contexto vazado conta pro limite do
-    // navegador e o contexto perdido pode ser o da melhoria.
-    sonda?.getExtension('WEBGL_lose_context')?.loseContext();
-  } catch { /* */ }
+  try { webgl2 = Boolean(document.createElement('canvas').getContext('webgl2')); } catch { /* */ }
   return {
     webgpu,
     shaderF16,
@@ -61,13 +44,7 @@ async function detectarCapacidadeReal(): Promise<Capacidade> {
  * Serve pra estimar tempo e escolher o modo sem chutar pelo nome
  * do aparelho. Cancelável entre as rodadas.
  */
-export function benchmarkShader(signal?: AbortSignal): Promise<number | null> {
-  if (signal?.aborted) return Promise.resolve(null);
-  if (!benchmarkCache) benchmarkCache = benchmarkShaderReal(signal);
-  return benchmarkCache;
-}
-
-async function benchmarkShaderReal(signal?: AbortSignal): Promise<number | null> {
+export async function benchmarkShader(signal?: AbortSignal): Promise<number | null> {
   try {
     const canvas = document.createElement('canvas');
     canvas.width = 720; canvas.height = 1280;
@@ -141,31 +118,20 @@ export async function planejarDispositivo(
   const cap = await detectarCapacidade();
   const msQuadro = cap.webgl2 ? await benchmarkShader(signal) : null;
   const dur = video.duracaoSeg || 0;
-  const fps = video.fps && video.fps > 0 ? video.fps : 30;
   // Caminho do vídeo roda acelerado (~2x) só em vídeo pequeno; 1080p+
   // vai em tempo real pra não pular quadro e sair travando (e pode
   // repetir mais lento se cair quadro). Estimativa honesta disso.
-  // Pixels de SAÍDA (upscale típico 1,25x) e fps entram na conta:
-  // 60fps tem o dobro de quadros de 30fps na mesma duração, e a
-  // estimativa antiga ignorava os dois.
-  const pixels = (video.largura || 0) * (video.altura || 0) * 1.5625;
+  const pixels = (video.largura || 0) * (video.altura || 0);
   const fatorBase = msQuadro !== null && msQuadro < 8 ? 0.35
     : msQuadro !== null && msQuadro < 16 ? 0.5 : 0.85;
-  const fator = (pixels > 1_300_000 ? Math.max(fatorBase, 1.05) : fatorBase)
-    * Math.min(2, Math.max(0.5, fps / 30));
+  const fator = pixels > 1_300_000 ? Math.max(fatorBase, 1.05) : fatorBase;
   const estimativaVideoSeg = dur > 0
     ? Math.round(dur * fator + 4)
     : null;
   const poucaMemoria = cap.memoriaGB !== null && cap.memoriaGB < 4;
-  // O pipeline de vídeo usa WebGL2 + WebCodecs, nunca WebGPU: exigir
-  // WebGPU pra 'forte' rebaixava aparelho bom sem WebGPU. E o
-  // benchmark (seno/cosseno sem amostrar textura) não representa o
-  // shader real: aparelho com memória e núcleos de sobra (ex.:
-  // 8 GB / 8 núcleos) nunca cai em 'fraco' só por ms/quadro alto.
-  const hardwareBom = (cap.memoriaGB === null || cap.memoriaGB >= 4) && cap.nucleos >= 6;
   let tier: Tier = 'fraco';
-  if (cap.webcodecs && cap.webgl2 && !poucaMemoria && msQuadro !== null && msQuadro < 8) tier = 'forte';
-  else if (cap.webgl2 && !poucaMemoria && (msQuadro === null || msQuadro < 20 || hardwareBom)) tier = 'medio';
+  if (cap.webgpu && cap.webcodecs && !poucaMemoria && msQuadro !== null && msQuadro < 8) tier = 'forte';
+  else if ((cap.webgpu || cap.webgl2) && !poucaMemoria && (msQuadro === null || msQuadro < 20)) tier = 'medio';
   const rotulo = tier === 'forte' ? 'aparelho forte' : tier === 'medio' ? 'aparelho médio' : 'aparelho fraco';
   return {
     tier,

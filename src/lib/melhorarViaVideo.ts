@@ -76,9 +76,7 @@ uniform float uTemporal;  // 0..0.2 (0 = desligado/1º quadro)
 uniform float uClarity;   // 0..0.25
 in vec2 vUv;
 out vec4 fragColor;
-// BT.709, igual ao outro caminho: 601 aqui mudava a leitura de
-// luma/máscaras entre os dois motores.
-float luma(vec3 c){ return dot(c, vec3(0.2126,0.7152,0.0722)); }
+float luma(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }
 void main(){
   vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
   vec3 center = texture(uTex, uv).rgb;
@@ -107,16 +105,6 @@ void main(){
   // Área plana recebe mais limpeza (é onde o bloco aparece);
   // borda forte recebe pouca (não apagar detalhe real).
   float faixa = luma(maximo - minimo); float protecaoTexto = 1.0 - smoothstep(0.18, 0.42, faixa);
-  // Vizinhança larga (±3 texels): interior do traço da letra parece
-  // área plana no 3x3 e recebia o filtro cheio, que esvaziava a
-  // letra e franjavava a borda de verde/ciano (caso 576x576).
-  vec3 nW = texture(uTex, uv + vec2(0.0, -3.0 * uTexel.y)).rgb;
-  vec3 sW = texture(uTex, uv + vec2(0.0,  3.0 * uTexel.y)).rgb;
-  vec3 eW = texture(uTex, uv + vec2( 3.0 * uTexel.x, 0.0)).rgb;
-  vec3 wW = texture(uTex, uv + vec2(-3.0 * uTexel.x, 0.0)).rgb;
-  vec3 maxW = max(center, max(max(nW, sW), max(eW, wW)));
-  vec3 minW = min(center, min(min(nW, sW), min(eW, wW)));
-  protecaoTexto = min(protecaoTexto, 1.0 - smoothstep(0.18, 0.42, luma(maxW - minW) * 0.85));
   float plana = 1.0 - smoothstep(0.02, 0.16, faixa);
   vec3 base = mix(center, suave, clamp(uDenoise,0.0,1.0) * mix(0.3, 1.0, plana) * protecaoTexto);
   // Deblock na grade de 8px do codec: suaviza mais só na fronteira do
@@ -124,7 +112,7 @@ void main(){
   vec2 celula = mod(uv * uSrcSize, 8.0);
   float distGrade = min(min(celula.x, 8.0 - celula.x), min(celula.y, 8.0 - celula.y));
   float fronteira = 1.0 - smoothstep(0.0, 1.2, distGrade);
-  base = mix(base, suave, clamp(uDeblock,0.0,1.0) * 0.55 * fronteira * plana * protecaoTexto);
+  base = mix(base, suave, clamp(uDeblock,0.0,1.0) * 0.55 * fronteira * plana);
   // Denoise temporal conservador: mistura o quadro anterior só onde
   // quase não houve movimento; movimento de verdade zera a mistura
   // (sem fantasma). Mata a cintilação de bloco entre quadros.
@@ -153,21 +141,13 @@ void main(){
   nitido += vec3(clarityDelta);
   vec3 margem = (maximo - minimo) * mix(0.10, 0.20, clamp(uDeblur, 0.0, 1.0)) + 0.006;
   nitido = clamp(nitido, minimo - margem, maximo + margem);
-  // Ganho quase só de luma: clamp por canal deslocava o matiz na
-  // borda (franja verde/ciano em pele/contorno). Chroma do ganho
-  // entra amortecida, a cor original manda.
-  vec3 ganho = nitido - base;
-  nitido = base + vec3(luma(ganho)) + (ganho - vec3(luma(ganho))) * 0.35;
   float detLo = mix(0.006, 0.002, clamp(uDeblur, 0.0, 1.0));
   float detHi = mix(0.05, 0.028, clamp(uDeblur, 0.0, 1.0));
   float detalhe = smoothstep(detLo, detHi, faixa);
   vec3 col = mix(base, nitido, detalhe);
-  // S-curve de contraste só na luma (por canal ela deslocava o
-  // matiz e apagava cor de letra/borda).
+  // S-curve de contraste (sobe meio-tom, protege preto/branco).
   float forca = uMicro * 0.8;
-  float y0 = luma(col);
-  float y1 = mix(y0, y0*y0*(3.0-2.0*y0), clamp(forca,0.0,0.25));
-  col *= y1 / max(y0, 1e-4);
+  col = mix(col, col*col*(3.0-2.0*col), clamp(forca,0.0,0.25));
   // Vibrância: cor apagada ganha mais que cor já forte.
   float l = luma(col);
   float satAtual = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));
@@ -176,7 +156,7 @@ void main(){
   col = l + (col - l) * vib;
   // Deband só quando uDeband > 0 (não borrar vídeos desfocados).
   if (uDeband > 0.01) {
-    col = mix(col, blur, plana * protecaoTexto * clamp(uDeband, 0.0, 1.0) * 0.18);
+    col = mix(col, blur, plana * clamp(uDeband, 0.0, 1.0) * 0.18);
   }
   // sem lift: levantar a sombra lavava o texto escuro
   float r1 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898,78.233))) * 43758.5453);
@@ -188,7 +168,6 @@ void main(){
 
 interface RenderizadorGL {
   desenhar: () => void;
-  liberar: () => void;
   canvas: HTMLCanvasElement;
 }
 
@@ -264,11 +243,6 @@ function criarRenderizadorGL(
     gl.uniform1f(uTemporal, 0); // 1º quadro não tem anterior válido
     return {
       canvas,
-      liberar: () => {
-        // Sem liberar, cada melhoria vazava um contexto WebGL2 até o
-        // navegador derrubar o mais antigo (podia ser o em uso).
-        try { gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* */ }
-      },
       desenhar: () => {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -319,11 +293,7 @@ async function validarSaida(blob: Blob, largura: number, altura: number, duracao
 // (Antes: até 16 Mbps em 1080x1920 — pico de VBR + quadro caído na
 // captura = vídeo travando no aparelho.)
 function bitrateSaida(largura: number, altura: number, fps: number): number {
-  // 0,095 bpp, igual ao caminho WebCodecs. Antes: 0,13 bpp com piso
-  // de 4 Mbps — 720x1280 saía a 4 Mbps e 1080x1440 a 6,1 Mbps pra
-  // fonte de 229/531 kbps: arquivo gigante sem ganho, mais memória
-  // e mais chance de a galeria engasgar no pico de VBR.
-  return Math.round(Math.min(9_000_000, Math.max(1_800_000, largura * altura * fps * 0.095)));
+  return Math.round(Math.min(9_000_000, Math.max(4_000_000, largura * altura * fps * 0.13)));
 }
 
 // Caminho rápido: playback acelerado + WebCodecs com timestamps reais.
@@ -351,19 +321,10 @@ async function tentarAcelerado(
   const fps = Math.min(60, Math.max(12, Math.round(op.fps || 30)));
   const duracao = video.duration;
   if (!isFinite(duracao) || duracao < 4) return null; // curto: tempo real já é rápido
-  // Fonte abaixo de 12fps (slideshow/mangá parado): a conta de
-  // cadência trataria o intervalo legítimo entre quadros como
-  // quadro perdido e rejeitaria em todas as taxas. Tempo real
-  // (MediaRecorder) é o caminho honesto pra esse caso.
-  if (op.fps && op.fps < 12) return null;
 
   // Áudio primeiro (falha rápido, antes de gastar tempo com vídeo):
   // decodifica o áudio original e exige encoder AAC se houver áudio.
   let audioBuf: AudioBuffer | null = null;
-  // decodeAudioData materializa o PCM inteiro (e uma cópia do
-  // arquivo): vídeo longo estoura a memória da aba no celular.
-  // Acima disso, quem captura o áudio é o caminho em tempo real.
-  if (op.temAudio && !op.audioSeparado && duracao > 240) return null;
   if (op.temAudio && !op.audioSeparado) {
     if (!W.AudioEncoder || !W.AudioData) return null;
     try {
@@ -423,27 +384,13 @@ async function tentarAcelerado(
     video.muted = true;
     video.playbackRate = taxa;
     video.currentTime = 0;
-    await Promise.race([
-      video.play(),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('vídeo não começou a tocar na melhoria')), 10_000)),
-    ]);
+    await video.play();
     await new Promise<void>((resolve, reject) => {
       let paradoDesde = performance.now();
       let ultimoTempo = -1;
-      // Vigia fora do tick: se o requestVideoFrameCallback parar de
-      // disparar (aba oculta, pausa do backpressure), a checagem
-      // dentro do tick nunca roda e a melhoria pendura pra sempre.
-      const vigia = setInterval(() => {
-        if (performance.now() - paradoDesde > 15_000) {
-          clearInterval(vigia);
-          reject(new Error('vídeo travou na melhoria'));
-        }
-      }, 1000);
-      const encerrar = (fn: () => void) => { clearInterval(vigia); fn(); };
       const tick = (_agora?: number, meta?: any) => {
-        if (op.signal?.aborted) { video.pause(); return encerrar(() => reject(new Error('cancelado'))); }
-        if (erroEncode) return encerrar(() => reject(erroEncode));
+        if (op.signal?.aborted) { video.pause(); return reject(new Error('cancelado')); }
+        if (erroEncode) return reject(erroEncode);
         const mt = meta?.mediaTime ?? video.currentTime;
         desenhar();
         const ts = Math.round(mt * 1_000_000);
@@ -458,9 +405,6 @@ async function tentarAcelerado(
           ultimoMt = mt;
           const frame = new W.VideoFrame(canvas, {
             timestamp: ts, duration: Math.round(1_000_000 / fps),
-            // BT.709 limited: sem isso sai pc/sRGB e player Android
-            // lê errado (mancha verde, medido 30/12/2026).
-            colorSpace: { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false },
           });
           videoEncoder.encode(frame, { keyFrame: codificados % (fps * 2) === 0 });
           frame.close();
@@ -471,9 +415,9 @@ async function tentarAcelerado(
         if (mt !== ultimoTempo) { ultimoTempo = mt; paradoDesde = performance.now(); }
         // Queda de quadros cedo = aparelho não segura a taxa: aborta e
         // quem chama tenta mais lento em vez de entregar picotado.
-        if (mt > 2 && perdidos > Math.max(8, mt * fps * 0.05)) { abortar = true; return encerrar(resolve); }
-        if (video.ended || mt >= duracao - 0.05) return encerrar(resolve);
-        if (performance.now() - paradoDesde > 15_000) return encerrar(() => reject(new Error('vídeo travou na melhoria')));
+        if (mt > 2 && perdidos > Math.max(8, mt * fps * 0.05)) { abortar = true; return resolve(); }
+        if (video.ended || mt >= duracao - 0.05) return resolve();
+        if (performance.now() - paradoDesde > 15_000) return reject(new Error('vídeo travou na melhoria'));
         const agendar = () => {
           const rvfc = (video as any).requestVideoFrameCallback;
           if (rvfc) rvfc.call(video, tick); else requestAnimationFrame(() => tick());
@@ -481,16 +425,9 @@ async function tentarAcelerado(
         // Backpressure com verificação de abort/erro (evita loop infinito).
         if (videoEncoder.encodeQueueSize > 4) {
           video.pause();
-          const esperaDesde = performance.now();
           const esperar = () => {
-            if (op.signal?.aborted) return encerrar(() => reject(new Error('cancelado')));
-            if (erroEncode) return encerrar(() => reject(erroEncode));
-            // Encoder que nunca drena não pode segurar o download:
-            // 15s de fila cheia = desiste deste caminho.
-            if (performance.now() - esperaDesde > 15_000) {
-              return encerrar(() => reject(new Error('encoder travou na melhoria')));
-            }
-            paradoDesde = performance.now(); // pausa do backpressure não é travamento
+            if (op.signal?.aborted) return reject(new Error('cancelado'));
+            if (erroEncode) return reject(erroEncode);
             if (videoEncoder.state !== 'configured' || videoEncoder.encodeQueueSize <= 2) {
               video.play().catch(() => {});
               agendar();
@@ -562,7 +499,7 @@ async function tentarAcelerado(
 
   muxer.finalize();
   const blob = new Blob([(muxer.target as any).buffer], { type: 'video/mp4' });
-  if (blob.size < 20_000) return null;
+  if (blob.size < 100_000) return null;
   await validarSaida(blob, outW, outH, duracao, fonte); op.onProgress?.(99);
   return { blob, ext: 'mp4' };
 }
@@ -578,7 +515,6 @@ export async function melhorarViaElementoVideo(
   video.playsInline = true;
   video.muted = true; // autoplay garantido; áudio vai pelo WebAudio abaixo
   video.preload = 'auto';
-  let glRef: RenderizadorGL | null = null;
   try {
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('vídeo não carregou')), 20_000);
@@ -592,13 +528,12 @@ export async function melhorarViaElementoVideo(
     // Upscale com teto de pixels: 1.5x em vídeo ~1.2 Mpx (1620x1650),
     // menos em vídeo maior, pra GPU do celular segurar tempo real.
     const pixels = W * H;
-    const tetoEscala = pixels <= 1_300_000 ? 1.25 : pixels <= 2_200_000 ? 1.125 : 1;
-    const escala = Math.max(1, Math.min(op.escala ?? 1.25, tetoEscala));
+    const tetoEscala = pixels <= 1_300_000 ? 1.5 : pixels <= 2_200_000 ? 1.25 : 1;
+    const escala = Math.max(1, Math.min(op.escala ?? 1.5, tetoEscala));
     const outW = Math.round(W * escala) & ~1;
     const outH = Math.round(H * escala) & ~1;
 
     const gl = criarRenderizadorGL(video, outW, outH, op);
-    glRef = gl;
     let canvas: HTMLCanvasElement;
     let desenhar: () => void;
     if (gl) {
@@ -648,10 +583,7 @@ export async function melhorarViaElementoVideo(
     // melhorado sai travando. Grande vai em tempo real; se mesmo assim
     // cair quadro, tenta 0,5x (timestamps reais preservam duração/fps).
     const fpsFonte0 = Math.min(60, Math.max(12, Math.round(op.fps || 30)));
-    // 2x só em vídeo realmente pequeno: 720x1280 a 2x já derrubava
-    // quadro no aparelho médio e a tentativa inteira era refeita a
-    // 1x (tempo dobrado). 576x1024 segue a 2x.
-    let taxa = fpsFonte0 <= 30 && pixels <= 700_000 ? 2 : 1;
+    let taxa = fpsFonte0 <= 30 && pixels <= 1_300_000 ? 2 : 1;
     for (;;) {
       const tentativa = await tentarAcelerado(fonte, video, canvas, desenhar, outW, outH, op, taxa)
         .catch((e) => { if (op.signal?.aborted) throw e; return null; });
@@ -730,7 +662,7 @@ export async function melhorarViaElementoVideo(
       });
       video.pause();
       if (recorder.state !== 'inactive') recorder.stop(); await terminado; const blob = new Blob(pedacos, { type: mime || 'video/webm' });
-      if (blob.size < 20_000) throw new Error('gravação da melhoria saiu vazia');
+      if (blob.size < 100_000) throw new Error('gravação da melhoria saiu vazia');
       await validarSaida(blob, outW, outH, video.duration, fonte); op.onProgress?.(99);
       return { blob, ext: ext as 'mp4' | 'webm' };
     } finally {
@@ -740,7 +672,6 @@ export async function melhorarViaElementoVideo(
       if (audioCtx) audioCtx.close().catch(() => {});
     }
   } finally {
-    try { glRef?.liberar(); } catch { /* */ }
     video.removeAttribute('src');
     URL.revokeObjectURL(url);
   }

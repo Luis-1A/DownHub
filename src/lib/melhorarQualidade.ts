@@ -106,12 +106,10 @@ export function planejarMelhoria(v: {
   const modo: ModoMelhoria = v.modo || 'auto';
 
   const maiorLado = Math.max(width, height);
-  // Monotônica: antes 720x1280 ganhava 1,5x (1080x1920, 2,25x os
-  // pixels, tempo e memória) enquanto 576x1024 ganhava 1,25x e
-  // 1080x1440 nada. Acima de 1024 no maior lado, 1,25x é o teto.
   const escalaBase = maiorLado === 0 ? 1.25
     : maiorLado <= 640 ? 1.5
-    : maiorLado <= 1280 ? 1.25
+    : maiorLado <= 1024 ? 1.25
+    : maiorLado <= 1280 ? 1.5
     : 1;
 
   let bpp = 0;
@@ -136,7 +134,7 @@ export function planejarMelhoria(v: {
   const tabela: Record<Severidade, number[]> = {
     nenhuma: [0.14, 0.14, 0.38, 0.06, 1, 0.03, 0.06, 0.18, 0],
     leve:    [0.24, 0.32, 0.50, 0.09, escalaBase, 0.05, 0.10, 0.34, 0.08],
-    media:   [0.30, 0.44, 0.52, 0.10, escalaBase, 0.06, 0.12, 0.48, 0.08],
+    media:   [0.30, 0.44, 0.52, 0.10, escalaBase, 0.06, 0.12, 0.48, 0.16],
     grave:   [0.24, 0.36, 0.28, 0.05, Math.min(escalaBase, 1.25), 0.04, 0.07, 0.30, 0.12],
   };
 
@@ -190,47 +188,8 @@ export function planejarMelhoria(v: {
     deblur: Math.max(0, Math.min(severidade === 'grave' ? 0.45 : 1, deblur)),
     deband: Math.max(0, Math.min(severidade === 'grave' ? 0.10 : 1, deband)),
     micro: Math.max(0, Math.min(severidade === 'grave' ? 0.07 : 0.35, micro)),
-    // Fonte média/grave não amplia 1,5x: em fonte fraca quadrada
-    // (576x576 a 349 kbps) o upscale grande + deblur esvaziou a
-    // letra e gerou franja verde/ciano nas bordas (caso real
-    // 30/12/2026). 1,25x é o teto quando o bpp já é baixo.
-    escala: severidade === 'media' || severidade === 'grave' ? Math.min(escala, 1.25) : escala,
+    escala: severidade === 'grave' ? Math.min(escala, 1.25) : escala,
     temporal: Math.max(0, Math.min(0.2, temporal)),
     clarity: Math.max(0, Math.min(severidade === 'grave' ? 0.10 : 0.25, clarity)),
   };
-}
-
-/**
- * Piso de bitrate (kbps) pra saída poder ser chamada de melhorada.
- * O piso antigo era só pela altura (720p=1400, 1080p+=2200 kbps):
- * fonte estática/grave (ex.: 576x1024 a 229 kbps, mangá 1080x1440 a
- * 531 kbps) saía visualmente limpa abaixo do piso e era rejeitada,
- * entregando o original depois de gastar o processamento inteiro;
- * e vídeo largo e baixo passava com bpp miserável. O piso certo é
- * por densidade de bits da SAÍDA, ancorado na densidade efetiva da
- * fonte: reencodar em H.264 precisa de bpp comparável ao da fonte
- * (já corrigido pela eficiência do codec), com chão pra fonte grave
- * e teto pra fonte já rica não exigir arquivo gigante.
- */
-export function pisoBitrateKbps(v: {
-  larguraSaida: number;
-  alturaSaida: number;
-  fps?: number;
-  fonteKbps?: number;
-  fonteLargura?: number;
-  fonteAltura?: number;
-  codec?: string;
-}): number {
-  const fps = Math.min(60, Math.max(12, v.fps || 30));
-  const pixelsSaida = Math.max(1, v.larguraSaida * v.alturaSaida);
-  let bppFonteEfetivo = 0;
-  if (v.fonteKbps && v.fonteLargura && v.fonteAltura) {
-    const codecKey = (v.codec || '').toLowerCase().split('.')[0];
-    const eficiencia = EFICIENCIA[codecKey] ?? EFICIENCIA[(v.codec || '').toLowerCase()] ?? 1;
-    bppFonteEfetivo = (v.fonteKbps * 1000 * eficiencia) / (v.fonteLargura * v.fonteAltura * fps);
-  }
-  const bppPiso = Math.min(0.07, Math.max(0.028, bppFonteEfetivo * 0.9));
-  const porDensidade = (pixelsSaida * fps * bppPiso) / 1000;
-  const porFonte = (v.fonteKbps || 0) * 1.15;
-  return Math.round(Math.max(porDensidade, Math.min(porFonte, porDensidade * 1.6)));
 }

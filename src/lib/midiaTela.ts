@@ -36,7 +36,6 @@ export interface MidiaTela {
   audioUrl?: string;
   proxyAudioUrl?: string;
   downloadAudioUrl?: string;
-  thumbnail?: string;
 }
 
 const limpas = (lista?: string[]): string[] =>
@@ -46,21 +45,15 @@ const limpas = (lista?: string[]): string[] =>
 export function fotosDaPublicacao(media: MidiaTela | null | undefined): string[] {
   if (!media) return [];
   const viaProxy = limpas(media.proxyImages);
+  if (viaProxy.length > 0) return viaProxy;
   const diretas = limpas(media.images);
-  // A lista MAIS LONGA vence: proxyImages parcial (1 foto) não pode
-  // encolher um carrossel de 10 fotos que veio em images[] — o vídeo
-  // da foto tem que levar TODAS, em sequência. Empate: proxy (sem CORS).
-  if (viaProxy.length > 0 && viaProxy.length >= diretas.length) return viaProxy;
-  if (diretas.length > 0) return diretas;
+  // Lista com várias fotos vence o proxy da primeira: sem isso o
+  // carrossel encolhia pra uma foto só quando o servidor local não
+  // mandava proxyImages.
+  if (diretas.length > 1) return diretas;
   if (media.proxyImageUrl) return [media.proxyImageUrl];
+  if (diretas.length > 0) return diretas;
   if (media.imageUrl) return [media.imageUrl];
-  // Último recurso, nunca bloquear: post de foto que só trouxe a capa
-  // (thumbnail) ainda baixa a capa, rotulada como capa na tela. Só pra
-  // foto principal/Photo Mode — capa de vídeo não vira "foto do post"
-  // (fotosAoLadoDoVideo continua exigindo a lista explícita).
-  if ((media.mediaType === 'image' || ehPhotoModeTikTok(media)) && media.thumbnail) {
-    return [media.thumbnail];
-  }
   return [];
 }
 
@@ -88,10 +81,7 @@ export function ehFotoPrincipal(media: MidiaTela | null | undefined): boolean {
   if (media.mediaType === 'image') return true;
   // Photo Mode do TikTok é foto principal mesmo se uma resposta
   // antiga vier sem mediaType.
-  // Photo Mode é foto mesmo se a resposta antiga marcar mediaType
-  // 'video' (slideshow): sem isto as fotos ficavam sem botão nenhum
-  // (bestVideoUrl vazio + seção de foto fechada) e só a capa baixava.
-  return ehPhotoModeTikTok(media);
+  return ehPhotoModeTikTok(media) && media.mediaType !== 'video';
 }
 
 /**
@@ -105,8 +95,8 @@ export function fotosAoLadoDoVideo(media: MidiaTela | null | undefined): string[
   const temVideo = media.mediaType === 'video' || Boolean(media.directVideoUrl);
   if (!temVideo) return [];
   const viaProxy = limpas(media.proxyImages);
-  const diretas = limpas(media.images);
-  return viaProxy.length >= diretas.length ? viaProxy : diretas;
+  if (viaProxy.length > 0) return viaProxy;
+  return limpas(media.images);
 }
 
 /**
@@ -116,14 +106,8 @@ export function fotosAoLadoDoVideo(media: MidiaTela | null | undefined): string[
  * não é "música da publicação" e não pode virar player/aviso.
  */
 export function musicaDaPublicacao(media: MidiaTela | null | undefined): string {
-  if (!media) return '';
-  if (media.audioUrl) return media.proxyAudioUrl || media.downloadAudioUrl || media.audioUrl;
-  // Foto principal não tem vídeo de onde extrair áudio: se veio
-  // proxy/download de áudio, é a música da publicação mesmo sem
-  // audioUrl — antes ela sumia e ainda aparecia o aviso falso de
-  // "a música não veio junto".
-  if (ehFotoPrincipal(media)) return media.proxyAudioUrl || media.downloadAudioUrl || '';
-  return '';
+  if (!media?.audioUrl) return '';
+  return media.proxyAudioUrl || media.downloadAudioUrl || media.audioUrl;
 }
 
 /**
@@ -198,14 +182,8 @@ export function canonicalizarUrlHistorico(rawUrl: string): string {
   const igAudio = caminho.match(/^\/(?:reel|reels)\/audio\/(\d+)$/i);
   if (host === 'instagram.com' && igAudio) caminho = `/reels/audio/${igAudio[1]}`;
   // Instagram: /reel/<code>, /reels/<code>, /p/<code> e /tv/<code> são o mesmo post.
-  const ig = caminho.match(/^(?:\/[^/]+)?\/(?:reel|reels|p|tv)\/([^/]+)$/);
+  const ig = caminho.match(/^\/(?:reel|reels|p|tv)\/([^/]+)$/);
   if (host === 'instagram.com' && ig) caminho = `/p/${ig[1]}`;
-  // X: /usuario/status/<id> e /i/status/<id> são o mesmo post.
-  const x = caminho.match(/^\/[^/]+\/status\/(\d+)$/);
-  if (host === 'x.com' && x) caminho = `/status/${x[1]}`;
-  // TikTok: /@usuario/video/<id> e /@usuario/photo/<id> pelo id.
-  const tt = caminho.match(/^\/@[^/]+\/(?:video|photo)\/(\d+)$/);
-  if (host.endsWith('tiktok.com') && tt) caminho = `/video/${tt[1]}`;
   // Threads: /t/<code> e /@usuario/post/<code> são o mesmo post.
   const th = caminho.match(/^(?:\/t\/([^/]+)|\/@[^/]+\/post\/([^/]+))$/);
   if (host === 'threads.com' && th) caminho = `/post/${th[1] || th[2]}`;
