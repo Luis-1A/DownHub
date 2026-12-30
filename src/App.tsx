@@ -1937,6 +1937,17 @@ export function App() {
       if (!resp.ok) throw new Error('download falhou');
       const original = await resp.blob();
 
+      // Melhor áudio baixado+decodificado ANTES da melhoria (rodada 3):
+      // pós-remux falhava no fetch/decode depois do processamento
+      // longo e caía no original sem melhoria.
+      const audioMelhorPromise: Promise<AudioBuffer | null> =
+        media.precisaMuxAudio && (media.proxyAudioUrl || media.audioUrl)
+          ? import('./lib/remuxAudio')
+              .then(({ baixarEDecodificarAudioMelhor }) =>
+                baixarEDecodificarAudioMelhor([media.proxyAudioUrl || '', media.audioUrl || '']))
+              .catch((e) => { console.warn('[DownHub] melhor áudio não decodificou:', e); return null; })
+          : Promise.resolve(null);
+
       const alturaSaida = Math.round((media.height || 720) * plano.escala);
       const pisoKbps = Math.max(
         (media.videoBitrateKbps || 0) * 1.15,
@@ -1968,6 +1979,9 @@ export function App() {
         || (media.hasAudio === undefined && Boolean(media.precisaMuxAudio || media.audioUrl));
 
       let blobFinal: Blob | null = null;
+      // Painel só afirma melhoria depois da entrega final (rodada 3:
+      // painel dizia 720x1280 enquanto o fallback entregou original).
+      let relatorioPendente: any = null;
       let extFinal = 'mp4';
 
       // 1) WebCodecs frame a frame com desborrado multi-escala
@@ -1976,7 +1990,7 @@ export function App() {
         const r1 = await enhanceVideoQuality(original, opcoes).catch(() => null);
         if (r1?.enhanced && await validarBitrate(r1.blob)) {
           blobFinal = r1.blob;
-          setRelatorioMelhoria({
+          relatorioPendente = ({
             motor: 'navegador',
             modo: modoMelhoria,
             larguraAntes: r1.stats.inputWidth,
@@ -2011,7 +2025,7 @@ export function App() {
           if (await validarBitrate(r2.blob)) {
             blobFinal = r2.blob;
             extFinal = r2.ext;
-            setRelatorioMelhoria({
+            relatorioPendente = ({
               motor: 'navegador',
               modo: modoMelhoria,
               etapas: ['WebGL2', 'Deblock', 'Deblur + CAS'],
@@ -2036,6 +2050,7 @@ export function App() {
       }
 
       if (!blobFinal) {
+        setRelatorioMelhoria(null);
         baixarBlob(original, 'mp4', 'original');
         dispararHumor('triste', controle.signal.aborted
           ? 'Cancelado — baixando o original, sem perda 😢'
@@ -2055,40 +2070,47 @@ export function App() {
         && audioMelhorKbps > Math.max(64, audioEmbutidoKbps * 1.5));
       if (media.precisaMuxAudio && extFinal === 'mp4') {
         let remuxOk = false;
-        const fontesAudio = [media.proxyAudioUrl, media.audioUrl].filter(Boolean) as string[];
-        for (const audioFonte of fontesAudio) {
-          if (remuxOk) break;
-          try {
-            const { remuxarComAudioMelhor } = await import('./lib/remuxAudio');
-            const urlTmp = URL.createObjectURL(blobFinal);
-            try {
-              const remontado = await Promise.race([
-                remuxarComAudioMelhor(urlTmp, audioFonte),
-                new Promise<never>((_, reject) => setTimeout(() => reject(new Error('remux timeout')), 45000)),
-              ]);
-              const sondaRemux = await sondarBlob(remontado);
-              if (sondaRemux.dur > 0 && durFonteReal > 0
-                  && Math.abs(sondaRemux.dur - durFonteReal) <= Math.max(1, durFonteReal * 0.05)
-                  && dimensoesOk(sondaRemux, sondaFonte.w || media.width || 0, sondaFonte.h || media.height || 0)) {
-                blobFinal = remontado;
-                remuxOk = true;
-              }
-            } finally { URL.revokeObjectURL(urlTmp); }
-          } catch { /* tenta a próxima fonte de áudio */ }
+        try {
+          const { remuxarBlobComAudioBuffer, baixarEDecodificarAudioMelhor } =
+            await import('./lib/remuxAudio');
+          const audioBuf = (await audioMelhorPromise)
+            || await baixarEDecodificarAudioMelhor(
+                 [media.audioUrl || '', media.proxyAudioUrl || '']).catch(() => null);
+          if (!audioBuf) throw new Error('melhor áudio indisponível');
+          const remontado = await Promise.race([
+            remuxarBlobComAudioBuffer(blobFinal, audioBuf),
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error('remux timeout')), 60000)),
+          ]);
+          const sondaRemux = await sondarBlob(remontado);
+          if (sondaRemux.dur > 0 && durFonteReal > 0
+              && Math.abs(sondaRemux.dur - durFonteReal) <= Math.max(1.5, durFonteReal * 0.05)
+              && dimensoesOk(sondaRemux, sondaFonte.w || media.width || 0, sondaFonte.h || media.height || 0)) {
+            blobFinal = remontado;
+            remuxOk = true;
+            if (relatorioPendente) {
+              relatorioPendente = { ...relatorioPendente,
+                etapas: [...(relatorioPendente.etapas || []), 'Melhor áudio AAC 160 kbps'] };
+            }
+          } else {
+            console.warn('[DownHub] remux não validou:', sondaRemux, 'fonte', durFonteReal);
+          }
+        } catch (e) {
+          console.warn('[DownHub] remux do melhor áudio falhou:', e);
         }
         if (!remuxOk && remuxObrigatorio) {
-          // bestVideoUrl já é o remux do servidor com o melhor áudio;
-          // 'original' aqui é a faixa crua com áudio fraco, não serve.
           let blobOriginal = original;
           try {
             const rOrig = await fetch(bestVideoUrl);
             if (rOrig.ok) blobOriginal = await rOrig.blob();
           } catch { /* fica a faixa crua, nunca bloquear */ }
+          setRelatorioMelhoria(null);
           baixarBlob(blobOriginal, 'mp4', 'original');
           dispararHumor('triste', 'Não deu pra juntar o melhor áudio — baixando o original com o áudio certo, sem melhoria 😢', 5000);
           return;
         }
       }
+      if (relatorioPendente) setRelatorioMelhoria(relatorioPendente);
       baixarBlob(blobFinal, extFinal);
       dispararHumor('festa', 'Vídeo melhorado baixando! ✨', 4000);
     } catch {
