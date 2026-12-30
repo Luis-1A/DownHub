@@ -221,7 +221,7 @@
 .urso .sombra { transform-origin: 200px 380px; animation: dh-sombra var(--respiro) var(--suave) infinite; }
 .urso .pata-esq { transform-origin: 148px 362px; animation: w-pe 3.8s var(--suave) infinite; }
 .urso .pata-dir { transform-origin: 252px 362px; animation: w-pe 3.8s var(--suave) .5s infinite; }
-.urso .sobr { transform-box: fill-box; transform-origin: 50% 50%; opacity: 0; transition: transform 0.25s, opacity 0.25s; }
+.urso .sobr { transform-box: fill-box; transform-origin: 50% 50%; opacity: 1; transition: transform 0.25s, opacity 0.25s; }
 .urso .bochecha { transition: opacity 0.25s; }
 .urso .olho { transition: opacity 0.18s; }
 
@@ -393,7 +393,7 @@
 .urso[data-humor="sono"] .cabeca { transform: rotate(-7deg) translateY(4px); }
 .urso[data-humor="sono"] .palpebra { animation: none; translate: 0 62px; }
 .urso[data-humor="sono"] .olho-sono { opacity: 1; }
-.urso[data-humor="sono"] .sobr { transform: translateY(2px); opacity: 0; }
+.urso[data-humor="sono"] .sobr { transform: translateY(2px); opacity: 1; }
 .urso[data-humor="sono"] .boca-sorriso { opacity: 0; }
 .urso[data-humor="sono"] .boca-o { opacity: 1; transform: scale(0.72); }
 .urso[data-humor="sono"] .bochecha { opacity: 0.35; }
@@ -754,3 +754,43 @@ body.madrugada-noite .resultado-card{margin-inline:-14px;
 .res-pill-suave{background:rgba(255,255,255,.09);color:var(--muted)}
 .res-avancado{width:100%;display:flex;align-items:center;gap:14px;text-align:left;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.13);border-radius:18px;padding:16px;color:var(--ink);cursor:pointer}
 .res-avancado:hover{background:rgba(255,255,255,.06)}
+
+
+/* ============================================================
+   MESVERSÁRIO (dia 27): chapéu vermelho + cenário de festa.
+   Só visual, atrás do urso; fora do dia 27 nada disto existe.
+   ============================================================ */
+.palco-festa { padding-top: 72px; }
+.palco-festa::before, .palco-festa::after { display: none; }
+.festa-cenario {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+  width: min(100vw, 640px);
+  height: auto;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 28px;
+}
+.palco-festa .urso-botao, .palco-festa .balao { position: relative; z-index: 1; }
+.urso .chapeu-aniversario {
+  transform-box: view-box;
+  transform-origin: 200px 70px;
+  animation: chapeu-balanca 3.8s ease-in-out .15s infinite;
+}
+@keyframes chapeu-balanca { 0%, 100% { transform: rotate(1.1deg); } 50% { transform: rotate(-1.1deg); } }
+.festa-cenario .bandeirinhas { transform-box: fill-box; transform-origin: 50% 0; animation: bandeira-onda 4.8s ease-in-out infinite; }
+.festa-cenario .bandeirinhas.b2 { animation-delay: -2.4s; }
+@keyframes bandeira-onda { 0%, 100% { transform: rotate(.55deg); } 50% { transform: rotate(-.55deg); } }
+.festa-cenario .balao-festa { transform-box: fill-box; transform-origin: 50% 100%; animation: balao-balanca ease-in-out infinite alternate; }
+@keyframes balao-balanca { from { transform: rotate(-2.1deg) translateY(0); } to { transform: rotate(2.1deg) translateY(-7px); } }
+.festa-cenario .confete { animation: confete-cai linear infinite; opacity: .9; }
+@keyframes confete-cai { from { transform: translateY(0); } to { transform: translateY(620px); } }
+.festa-cenario .confete-giro { transform-box: fill-box; transform-origin: center; animation: confete-gira ease-in-out infinite alternate; }
+@keyframes confete-gira { from { transform: rotate(-70deg) translateX(-7px); } to { transform: rotate(80deg) translateX(7px); } }
+.festa-cenario .chama { transform-box: fill-box; transform-origin: 50% 100%; animation: chama-treme .5s ease-in-out infinite alternate; }
+@keyframes chama-treme { from { transform: scale(1, 1) rotate(-2deg); } to { transform: scale(.94, 1.1) rotate(2.4deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .festa-cenario *, .urso .chapeu-aniversario { animation: none !important; }
+}

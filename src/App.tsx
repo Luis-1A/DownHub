@@ -43,6 +43,9 @@ import { registrarDownloadGlobal, falaFechamentoCiclo } from './lib/contadorDown
 // Teddy (código do repo do Luis, components/teddy-screen): só a cena da
 // madrugada entra, lazy — fora das 23h-05h57 nem carrega.
 const MadrugadaScene = lazy(() => import('./components/teddy-screen/MadrugadaScene'));
+// Mesversário (dia 27): chapéu + cenário de festa + frase. Só visual.
+import { mesversarioDe } from './lib/mesversario';
+import { CenarioFesta, ChapeuAniversario } from './components/MesversarioFesta';
 
 // Platform recognition map
 const REDES: Record<string, string> = {
@@ -290,15 +293,17 @@ function UrsoMascote({
   formato,
   historyOpen,
   periodo,
+  mesversario = false,
 }: {
   humor: string;
   formato: 'mp4' | 'mp3';
   historyOpen: boolean;
   periodo: ReturnType<typeof periodoDoDia>;
+  mesversario?: boolean;
 }) {
   return (
     <svg
-      className={`urso ${formato === 'mp3' || periodo === 'tarde' ? 'fones' : ''} ${historyOpen || periodo === 'manha' ? 'oculos' : ''}`}
+      className={`urso ${mesversario ? 'mesversario' : ''} ${!mesversario && (formato === 'mp3' || periodo === 'tarde') ? 'fones' : ''} ${!mesversario && (historyOpen || periodo === 'manha') ? 'oculos' : ''}`}
       data-humor={humor}
       viewBox="0 0 400 400"
       aria-hidden="true"
@@ -446,6 +451,7 @@ function UrsoMascote({
     <text className="nota n1" x="316" y="70" fontSize="26" fill="#ffb347" fontFamily="sans-serif">♪</text>
     <text className="nota n2" x="46" y="80" fontSize="20" fill="#ffb347" fontFamily="sans-serif">♫</text>
   </g>
+      {mesversario && <ChapeuAniversario />}
     </svg>
   );
 }
@@ -560,7 +566,16 @@ export function App() {
     // Virada de período com o urso parado: assume o humor novo
     setHumor((atual) => (atual === 'normal' || atual === 'feliz' || atual === 'sono' ? humorBase : atual) as typeof atual);
   }, [humorBase]);
-  const [balaoFala, setBalaoFala] = useState<string | null>(() => (ehMadrugadaTeddy() ? null : FALA_PERIODO[periodoDoDia()]));
+  const [mesversario, setMesversario] = useState(() => mesversarioDe());
+  useEffect(() => {
+    const t = setInterval(() => setMesversario(mesversarioDe()), 60000);
+    return () => clearInterval(t);
+  }, []);
+  const [balaoFala, setBalaoFala] = useState<string | null>(() => {
+    if (ehMadrugadaTeddy()) return null;
+    const mv = mesversarioDe();
+    return mv ? mv.frase : FALA_PERIODO[periodoDoDia()];
+  });
   const [teddy, setTeddy] = useState<'dormindo' | 'acordando' | 'acordado'>(() => (ehMadrugadaTeddy() ? 'dormindo' : 'acordado'));
   const [teddyWakeId, setTeddyWakeId] = useState(0);
   // Cenário de noite do site inteiro enquanto é madrugada (23h-05h57),
@@ -592,6 +607,12 @@ export function App() {
     document.body.classList.toggle('madrugada-noite', noiteMadrugada);
     return () => document.body.classList.remove('madrugada-noite');
   }, [noiteMadrugada]);
+  // Festa só fora da madrugada: dia 27 de madrugada a cama fica normal.
+  const festaMesversario = !!mesversario && !noiteMadrugada && teddy === 'acordado';
+  useEffect(() => {
+    if (festaMesversario && mesversario) setBalaoFala(mesversario.frase);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [festaMesversario]);
   const teddyRef = useRef(teddy);
   teddyRef.current = teddy;
   const speechIdRef = useRef(0);
@@ -2552,7 +2573,8 @@ export function App() {
       {/* MAIN CONTAINER */}
       <main className="w-full max-w-[620px] mx-auto px-5 pt-8 pb-16 flex-1 flex flex-col justify-start">
         {/* MASCOTE URSO + BALÃO DE FALA */}
-        <div className="palco">
+        <div className={`palco ${festaMesversario ? 'palco-festa' : ''}`}>
+          {festaMesversario && <CenarioFesta />}
           <button
             type="button"
             onClick={handleUrsoClick}
@@ -2561,7 +2583,7 @@ export function App() {
             title="Toque no urso para fazer carinho!"
           >
             {teddy === 'acordado' ? (
-              <UrsoMascote humor={humor} formato={formato} historyOpen={historyOpen} periodo={periodo} />
+              <UrsoMascote humor={humor} formato={formato} historyOpen={historyOpen} periodo={periodo} mesversario={festaMesversario} />
             ) : (
               <span className="teddy-palco">
                 <Suspense fallback={<UrsoMascote humor="sono" formato="mp4" historyOpen={false} periodo="madrugada" />}>
