@@ -250,14 +250,7 @@
 @keyframes w-cachecol { 0%, 100% { rotate: 0deg; } 50% { rotate: .8deg; } }
 @keyframes w-cachecol-voa { 0%, 100% { rotate: 0deg; } 30% { rotate: 3deg; } 60% { rotate: -2deg; } }
 
-/* brilhinhos, coraçãozinhos e notinhas (com fone) */
-.urso .brilho { transform-box: fill-box; transform-origin: center; animation: w-brilha 2.6s ease-in-out infinite; }
-.urso .b2 { animation-delay: .7s; }
-.urso .b3 { animation-delay: 1.3s; }
-@keyframes w-brilha { 0%, 100% { scale: .6; opacity: .25; rotate: 0deg; } 50% { scale: 1.15; opacity: 1; rotate: 20deg; } }
-.urso .coracao { transform-box: fill-box; transform-origin: center; animation: w-coracao 4.5s ease-in-out infinite; }
-.urso .c2 { animation-delay: 2s; }
-@keyframes w-coracao { 0%, 100% { translate: 0 0; scale: .85; opacity: .5; } 50% { translate: 0 -14px; scale: 1.1; opacity: 1; } }
+/* notinhas (com fone) */
 .urso .nota { opacity: 0; }
 .urso.fones .nota { animation: w-nota 2.8s ease-in-out infinite; }
 .urso.fones .n2 { animation-delay: 1.4s; }
@@ -285,7 +278,6 @@
 .urso .boca-o,
 .urso .boca-reta,
 .urso .lagrima,
-.urso .fx,
 .urso .sinal,
 .urso .zzz,
 .urso .zzz-solo {
@@ -313,7 +305,7 @@
 .urso[data-humor="feliz"] .boca-aberta { opacity: 1; }
 .urso[data-humor="feliz"] .bochecha { opacity: 0.85; }
 
-/* festa: salta, olhos fechados de alegria, brilhos */
+/* festa: salta, olhos fechados de alegria */
 .urso[data-humor="festa"] { animation: salta 0.5s ease-in-out infinite alternate; }
 @keyframes salta { from { transform: translateY(0); } to { transform: translateY(-14px); } }
 .urso[data-humor="festa"] .olho,
@@ -328,12 +320,6 @@
 .urso[data-humor="cocegas"] .boca-aberta { opacity: 1; }
 .urso[data-humor="festa"] .bochecha,
 .urso[data-humor="cocegas"] .bochecha { opacity: 0.9; }
-.urso[data-humor="festa"] .fx { animation: sobe 1.2s ease-out infinite var(--d, 0s); }
-@keyframes sobe {
-  0% { opacity: 0; transform: translateY(18px) scale(0.5); }
-  30% { opacity: 1; }
-  100% { opacity: 0; transform: translateY(-32px) scale(1.15); }
-}
 
 /* cócegas: treme rindo */
 .urso[data-humor="cocegas"] { animation: treme 0.12s linear infinite alternate; }
@@ -406,7 +392,7 @@
 /* sono: olhos fechados, cabeça pendendo, zzz */
 .urso[data-humor="sono"] .cabeca { transform: rotate(-7deg) translateY(4px); }
 .urso[data-humor="sono"] .palpebra { animation: none; translate: 0 62px; }
-.urso[data-humor="sono"] .olho-sono { opacity: 1; }
+.urso[data-humor="sono"] .olho-sono { opacity: 0; }
 .urso[data-humor="sono"] .sobr { transform: translateY(2px); opacity: 0; }
 .urso[data-humor="sono"] .boca-sorriso { opacity: 0; }
 .urso[data-humor="sono"] .boca-o { opacity: 1; transform: scale(0.72); }

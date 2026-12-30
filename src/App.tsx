@@ -258,7 +258,7 @@ const urlDownloadQualidade = (m: ExtractedMedia, q: MediaQuality): string => {
 // Visual aprovado pelo Luis em 14/12/2026: urso fofo liso sem relevo, sem
 // língua, cachecol de mel com franjas, almofadinhas e garrinhas. Animações
 // da prévia aprovada (respiração, piscada, aceno, pulinho, dancinha,
-// pezinhos, farejo, brilhinhos/corações, notinhas com fone, física de queda
+// pezinhos, farejo, notinhas com fone, física de queda
 // do fone/óculos) + reações do data-humor do dispararHumor(). As pupilas
 // (.pupila) seguem o ponteiro pelo olharPara(). Fone bonito cobrindo as
 // orelhas no formato mp3; óculos presos na cabeça com o histórico aberto.
@@ -344,10 +344,10 @@ function UrsoMascote({
 <ellipse cx="158" cy="131" rx="27" ry="31" fill="#8a5637" opacity=".35"/>
 <ellipse cx="158" cy="130" rx="23" ry="27" fill="url(#urso6-branco)"/>
 <g id="urso6-pupila-esq" className="pupila pupila-esq">
-<ellipse cx="160" cy="134" rx="16.5" ry="19.5" fill="url(#urso6-iris)"/>
-<ellipse cx="160" cy="133" rx="8.5" ry="11" fill="#1c0e08"/>
-<path d="M149 143Q160 153 171 143Q160 148 149 143Z" fill="#f0b47e" opacity=".75"/>
-<ellipse cx="166" cy="125" rx="6.5" ry="7.5" fill="#fff"/><circle cx="153" cy="142" r="3" fill="#fff"/><circle cx="169" cy="138" r="1.4" fill="#fff"/>
+<ellipse cx="158" cy="134" rx="16.5" ry="19.5" fill="url(#urso6-iris)"/>
+<ellipse cx="158" cy="133" rx="8.5" ry="11" fill="#1c0e08"/>
+<path d="M147 143Q158 153 169 143Q158 148 147 143Z" fill="#f0b47e" opacity=".75"/>
+<ellipse cx="164" cy="125" rx="6.5" ry="7.5" fill="#fff"/><circle cx="151" cy="142" r="3" fill="#fff"/><circle cx="167" cy="138" r="1.4" fill="#fff"/>
 </g>
 <path d="M135 126Q139 103 158 103Q177 103 181 126" fill="none" stroke="#4a2a1b" strokeWidth="3.5" strokeLinecap="round"/>
 <g clipPath="url(#urso6-clip-olho-esq)"><g id="urso6-palpebra-esq" className="palpebra palpebra-esq" transform="translate(0 -70)">
@@ -358,10 +358,10 @@ function UrsoMascote({
 <ellipse cx="242" cy="131" rx="27" ry="31" fill="#8a5637" opacity=".35"/>
 <ellipse cx="242" cy="130" rx="23" ry="27" fill="url(#urso6-branco)"/>
 <g id="urso6-pupila-dir" className="pupila pupila-dir">
-<ellipse cx="240" cy="134" rx="16.5" ry="19.5" fill="url(#urso6-iris)"/>
-<ellipse cx="240" cy="133" rx="8.5" ry="11" fill="#1c0e08"/>
-<path d="M229 143Q240 153 251 143Q240 148 229 143Z" fill="#f0b47e" opacity=".75"/>
-<ellipse cx="246" cy="125" rx="6.5" ry="7.5" fill="#fff"/><circle cx="233" cy="142" r="3" fill="#fff"/><circle cx="249" cy="138" r="1.4" fill="#fff"/>
+<ellipse cx="242" cy="134" rx="16.5" ry="19.5" fill="url(#urso6-iris)"/>
+<ellipse cx="242" cy="133" rx="8.5" ry="11" fill="#1c0e08"/>
+<path d="M231 143Q242 153 253 143Q242 148 231 143Z" fill="#f0b47e" opacity=".75"/>
+<ellipse cx="248" cy="125" rx="6.5" ry="7.5" fill="#fff"/><circle cx="235" cy="142" r="3" fill="#fff"/><circle cx="251" cy="138" r="1.4" fill="#fff"/>
 </g>
 <path d="M219 126Q223 103 242 103Q261 103 265 126" fill="none" stroke="#4a2a1b" strokeWidth="3.5" strokeLinecap="round"/>
 <g clipPath="url(#urso6-clip-olho-dir)"><g id="urso6-palpebra-dir" className="palpebra palpebra-dir" transform="translate(0 -70)">
@@ -437,21 +437,12 @@ function UrsoMascote({
   <text id="urso6-zzz" className="zzz-solo" x="300" y="70" fontSize="30" fontWeight="bold" fill="#cfe8ff" fontFamily="sans-serif">z z z</text>
 
   
-      <g transform="translate(36 96)"><path className="fx" style={{ '--d': '0s' } as React.CSSProperties} d="M0 -14 Q3 -3 14 0 Q3 3 0 14 Q-3 3 -14 0 Q-3 -3 0 -14 Z" fill="#ffbd59" /></g>
-      <g transform="translate(362 84) scale(0.85)"><path className="fx" style={{ '--d': '0.35s' } as React.CSSProperties} d="M0 -14 Q3 -3 14 0 Q3 3 0 14 Q-3 3 -14 0 Q-3 -3 0 -14 Z" fill="#a8d98f" /></g>
-      <g transform="translate(70 36) scale(0.75)"><path className="fx" style={{ '--d': '0.7s' } as React.CSSProperties} d="M0 -14 Q3 -3 14 0 Q3 3 0 14 Q-3 3 -14 0 Q-3 -3 0 -14 Z" fill="#ff9db0" /></g>
-      <g transform="translate(330 36) scale(0.8)"><path className="fx" style={{ '--d': '1.05s' } as React.CSSProperties} d="M0 -14 Q3 -3 14 0 Q3 3 0 14 Q-3 3 -14 0 Q-3 -3 0 -14 Z" fill="#8fd3ff" /></g>
       <text className="sinal sinal-confuso" x="338" y="96" fill="#ffd166" fontSize="36" fontWeight="800">?</text>
       <text className="sinal sinal-surpreso" x="340" y="96" fill="#ff8fa3" fontSize="36" fontWeight="800">!</text>
       <text className="zzz" x="332" y="104" fill="#9fd8ff" fontSize="20" fontWeight="800">z</text>
       <text className="zzz zzz-2" x="350" y="82" fill="#9fd8ff" fontSize="25" fontWeight="800">z</text>
       <text className="zzz zzz-3" x="368" y="56" fill="#9fd8ff" fontSize="31" fontWeight="800">z</text>
-      <g id="urso6-brilhos" className="brilhos" pointerEvents="none">
-    <path className="brilho b1" d="M52 120l4 10 10 4-10 4-4 10-4-10-10-4 10-4Z" fill="#ffd166"/>
-    <path className="brilho b2" d="M348 90l3 8 8 3-8 3-3 8-3-8-8-3 8-3Z" fill="#ffd166"/>
-    <path className="brilho b3" d="M330 210l3 7 7 3-7 3-3 7-3-7-7-3 7-3Z" fill="#ff9aa5"/>
-    <path className="coracao c1" d="M60 220q-8-12 2-16q6-2 8 4q2-6 8-4q10 4 2 16l-10 9Z" fill="#ff7b8c"/>
-    <path className="coracao c2" d="M336 300q-6-9 1-12q5-2 6 3q1-5 6-3q7 3 1 12l-7 7Z" fill="#ff7b8c"/>
+      <g id="urso6-notas" pointerEvents="none">
     <text className="nota n1" x="316" y="70" fontSize="26" fill="#ffb347" fontFamily="sans-serif">♪</text>
     <text className="nota n2" x="46" y="80" fontSize="20" fill="#ffb347" fontFamily="sans-serif">♫</text>
   </g>
