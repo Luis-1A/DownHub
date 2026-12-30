@@ -392,7 +392,7 @@
 /* sono: olhos fechados, cabeça pendendo, zzz */
 .urso[data-humor="sono"] .cabeca { transform: rotate(-7deg) translateY(4px); }
 .urso[data-humor="sono"] .palpebra { animation: none; translate: 0 62px; }
-.urso[data-humor="sono"] .olho-sono { opacity: 0; }
+.urso[data-humor="sono"] .olho-sono { opacity: 1; }
 .urso[data-humor="sono"] .sobr { transform: translateY(2px); opacity: 0; }
 .urso[data-humor="sono"] .boca-sorriso { opacity: 0; }
 .urso[data-humor="sono"] .boca-o { opacity: 1; transform: scale(0.72); }
