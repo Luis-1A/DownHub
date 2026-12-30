@@ -533,6 +533,12 @@ export function App() {
   const [duration, setDuration] = useState(0);
   const [videoDims, setVideoDims] = useState<{ width: number; height: number } | null>(null);
   const [aspectRatio, setAspectRatio] = useState<number | null>(null); // width / height
+  // Barras pretas embutidas no arquivo (ex.: edit horizontal dentro de
+  // 1080x1920): fração útil do quadro pra prévia mostrar só o conteúdo.
+  // O download continua o arquivo original, sem corte.
+  const [recorteConteudo, setRecorteConteudo] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const amostrasBarrasRef = useRef<Array<{ x: number; y: number; w: number; h: number } | null>>([]);
+  const ultimaAmostraRef = useRef(0);
 
   // Bear interactive emotional state & speech management
   const [periodo, setPeriodo] = useState(periodoDoDia);
@@ -1084,6 +1090,8 @@ export function App() {
     setMedia(null);
     setVideoDims(null);
     setAspectRatio(null);
+    setRecorteConteudo(null);
+    amostrasBarrasRef.current = [];
     setFotoIndice(0);
     setVideoFotoUrl(null);
     setErroVideoFoto(null);
@@ -1196,6 +1204,70 @@ export function App() {
       setAspectRatio(ratio);
     }
     setDuration(v.duration || 0);
+  };
+
+  // Detecta letterbox/pillarbox embutido amostrando quadros reais.
+  // Só aceita barras pretas simétricas e grandes, confirmadas em
+  // amostras repetidas — cena escura isolada não vira recorte.
+  const detectarBarras = (v: HTMLVideoElement) => {
+    if (!v.videoWidth || !v.videoHeight || v.readyState < 2) return;
+    if (amostrasBarrasRef.current.length >= 6) return;
+    const agora = performance.now();
+    if (agora - ultimaAmostraRef.current < 700) return;
+    ultimaAmostraRef.current = agora;
+    try {
+      const W = 72;
+      const H = Math.max(24, Math.round(W * v.videoHeight / v.videoWidth));
+      const canvas = document.createElement('canvas');
+      canvas.width = W; canvas.height = H;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return;
+      ctx.drawImage(v, 0, 0, W, H);
+      const px = ctx.getImageData(0, 0, W, H).data;
+      const escuro = (i: number) => px[i] < 20 && px[i + 1] < 20 && px[i + 2] < 20;
+      const linhaPreta = (y: number) => {
+        let n = 0;
+        for (let x = 0; x < W; x++) if (escuro((y * W + x) * 4)) n++;
+        return n / W >= 0.98;
+      };
+      const colunaPreta = (x: number) => {
+        let n = 0;
+        for (let y = 0; y < H; y++) if (escuro((y * W + x) * 4)) n++;
+        return n / H >= 0.98;
+      };
+      let topo = 0; while (topo < H && linhaPreta(topo)) topo++;
+      let base = 0; while (base < H - topo && linhaPreta(H - 1 - base)) base++;
+      let esq = 0; while (esq < W && colunaPreta(esq)) esq++;
+      let dir = 0; while (dir < W - esq && colunaPreta(W - 1 - dir)) dir++;
+      let recorte: { x: number; y: number; w: number; h: number } | null = null;
+      const simetrico = (a: number, b: number, total: number) => Math.abs(a - b) / total <= 0.06;
+      if (topo / H >= 0.08 && base / H >= 0.08 && simetrico(topo, base, H) && (H - topo - base) / H >= 0.3) {
+        recorte = { x: 0, y: topo / H, w: 1, h: (H - topo - base) / H };
+      } else if (esq / W >= 0.08 && dir / W >= 0.08 && simetrico(esq, dir, W) && (W - esq - dir) / W >= 0.3) {
+        recorte = { x: esq / W, y: 0, w: (W - esq - dir) / W, h: 1 };
+      }
+      amostrasBarrasRef.current.push(recorte);
+      // Sem play só há o quadro parado: confirma com uma segunda
+      // amostra dele pra prévia já abrir sem as barras.
+      if (amostrasBarrasRef.current.length <= 2 && amostrasBarrasRef.current.filter(Boolean).length < 2) {
+        const fonte = v.currentSrc;
+        setTimeout(() => {
+          if (v.isConnected && v.currentSrc === fonte) {
+            ultimaAmostraRef.current = 0;
+            detectarBarras(v);
+          }
+        }, 900);
+      }
+      const validas = amostrasBarrasRef.current.filter(Boolean) as Array<{ x: number; y: number; w: number; h: number }>;
+      // 2 amostras concordando já bastam; sem barras, nada muda.
+      if (validas.length >= 2) {
+        const a = validas[validas.length - 2], b = validas[validas.length - 1];
+        if (Math.abs(a.y - b.y) < 0.04 && Math.abs(a.h - b.h) < 0.04 && Math.abs(a.x - b.x) < 0.04 && Math.abs(a.w - b.w) < 0.04) {
+          setRecorteConteudo(b);
+          amostrasBarrasRef.current = new Array(6).fill(b);
+        }
+      }
+    } catch { /* quadro de outra origem sem CORS: mantém proporção do arquivo */ }
   };
 
   // Video playback controls with interruption-safe promise handling
@@ -2213,17 +2285,18 @@ export function App() {
   // estreito no centro, horizontal ocupa a largura, quadrado fica
   // quadrado — nunca quadro largo com faixas pretas dos lados.
   // A largura é limitada pela altura máxima pra caber na tela.
+  const ratioConteudo = aspectRatio && recorteConteudo
+    ? aspectRatio * recorteConteudo.w / recorteConteudo.h
+    : aspectRatio;
   const playerStyle = useMemo(() => {
-    const ratio = aspectRatio && aspectRatio > 0 ? aspectRatio : 16 / 9;
+    const ratio = ratioConteudo && ratioConteudo > 0 ? ratioConteudo : 16 / 9;
     const alturaMax = 'min(68dvh, 640px)';
     return {
       width: `min(100%, calc(${alturaMax} * ${ratio}))`,
-      aspectRatio: videoDims?.width && videoDims?.height
-        ? `${videoDims.width} / ${videoDims.height}`
-        : `${ratio}`,
+      aspectRatio: `${ratio}`,
       margin: '0 auto',
     };
-  }, [aspectRatio, videoDims]);
+  }, [ratioConteudo]);
 
   return (
     <div className={`min-h-screen text-[var(--ink)] flex flex-col justify-between selection:bg-[var(--lilac)] selection:text-[#10201b] ${noiteMadrugada ? 'madrugada-noite' : ''}`}>
@@ -2775,14 +2848,28 @@ export function App() {
                       src={media.streamUrl || media.proxyVideoUrl || media.directVideoUrl}
                       poster={media.thumbnail}
                       onLoadedMetadata={handleVideoMetadata}
+                      onLoadedData={(e) => detectarBarras(e.currentTarget)}
+                      onCanPlay={(e) => detectarBarras(e.currentTarget)}
+                      onSeeked={(e) => detectarBarras(e.currentTarget)}
                       onPlay={() => setIsPlaying(true)}
                       onPause={() => setIsPlaying(false)}
                       onTimeUpdate={() => {
-                        if (videoRef.current) setCurrentTime(videoRef.current.currentTime);
+                        if (videoRef.current) {
+                          setCurrentTime(videoRef.current.currentTime);
+                          detectarBarras(videoRef.current);
+                        }
                       }}
                       onEnded={() => setIsPlaying(false)}
                       playsInline
-                      className="w-full h-full object-contain cursor-pointer"
+                      className="object-contain cursor-pointer"
+                      style={recorteConteudo ? {
+                        position: 'absolute',
+                        width: `${100 / recorteConteudo.w}%`,
+                        height: `${100 / recorteConteudo.h}%`,
+                        left: `${-100 * recorteConteudo.x / recorteConteudo.w}%`,
+                        top: `${-100 * recorteConteudo.y / recorteConteudo.h}%`,
+                        maxWidth: 'none',
+                      } : { width: '100%', height: '100%' }}
                       onClick={togglePlay}
                     />
 
@@ -2889,9 +2976,9 @@ export function App() {
                   </span>
                 )}
 
-                {aspectRatio && (
+                {ratioConteudo && (
                   <span className="px-2 py-0.5 res-badge-suave px-3 py-1 rounded-full text-xs font-mono">
-                    {aspectRatio < 0.8 ? 'Vertical' : (aspectRatio <= 1.2 ? 'Quadrado' : 'Horizontal')}
+                    {ratioConteudo < 0.8 ? 'Vertical' : (ratioConteudo <= 1.2 ? 'Quadrado' : 'Horizontal')}
                   </span>
                 )}
 
