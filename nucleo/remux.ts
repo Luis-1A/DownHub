@@ -260,45 +260,14 @@ function caixaStsc(chunks: Chunk[]): Buffer {
 }
 
 const CONTAINERES = new Set(['trak', 'mdia', 'minf', 'stbl', 'edts', 'dinf']);
-interface CorteTrilha { tamanhos: number[]; duracoesSec: number[]; duracaoSec: number; timescale: number; movieTimescale: number }
-function reconstruirTrak(buf: Buffer, trak: Caixa, trackId: number, chunks: Chunk[], corte?: CorteTrilha): Buffer {
+function reconstruirTrak(buf: Buffer, trak: Caixa, trackId: number, chunks: Chunk[]): Buffer {
   const rec = (c: Caixa): Buffer => {
     if (c.tipo === 'stco' || c.tipo === 'co64') return caixaStco(chunks.map((ch) => ch.offsetSaida || 0));
     if (c.tipo === 'stsc') return caixaStsc(chunks);
-    // Auditoria área 3: áudio MP4/M4A mais longo que o vídeo era cortado
-    // nas amostras, mas stsz/stts/mdhd/tkhd copiados declaravam a faixa
-    // inteira — player lia além do mdat / duração errada. Com corte,
-    // as tabelas são reconstruídas a partir das amostras que ficaram.
-    if (corte && c.tipo === 'stsz') {
-      return caixa('stsz', u32(0), u32(0), u32(corte.tamanhos.length), ...corte.tamanhos.map(u32));
-    }
-    if (corte && c.tipo === 'stts') {
-      const regras: { count: number; delta: number }[] = [];
-      for (const d of corte.duracoesSec) {
-        const delta = Math.max(1, Math.round(d * corte.timescale));
-        if (regras.length && regras[regras.length - 1].delta === delta) regras[regras.length - 1].count++;
-        else regras.push({ count: 1, delta });
-      }
-      return caixa('stts', u32(0), u32(regras.length),
-        ...regras.flatMap((r) => [u32(r.count), u32(r.delta)]));
-    }
-    if (corte && c.tipo === 'mdhd') {
-      const copia = Buffer.from(buf.subarray(c.inicio, c.fim));
-      const versao = copia[8];
-      const ticks = Math.round(corte.duracaoSec * corte.timescale);
-      if (versao === 1) copia.writeBigUInt64BE(BigInt(ticks), 8 + 24);
-      else copia.writeUInt32BE(ticks >>> 0, 8 + 16);
-      return copia;
-    }
     if (c.tipo === 'tkhd') {
       const copia = Buffer.from(buf.subarray(c.inicio, c.fim));
       const versao = copia[8];
       copia.writeUInt32BE(trackId, versao === 1 ? 8 + 20 : 8 + 12);
-      if (corte) {
-        const ticks = Math.round(corte.duracaoSec * corte.movieTimescale);
-        if (versao === 1) copia.writeBigUInt64BE(BigInt(ticks), 8 + 28);
-        else copia.writeUInt32BE(ticks >>> 0, 8 + 20);
-      }
       return copia;
     }
     if (CONTAINERES.has(c.tipo)) {
@@ -391,13 +360,11 @@ export function remuxarVideoComAudio(videoBuf: Buffer, audioBuf: Buffer): Result
   const durVideo = trilhaVideo.duracaoSec;
   if (!(durVideo > 0)) throw new Error('duração do vídeo desconhecida');
   // Mesmo corte: áudio mais curto que o vídeo além de 1,5s é outra edição.
-  if (trilhaAudio.duracaoSec < durVideo - Math.min(1.5, Math.max(0.35, durVideo * 0.08))) {
+  if (trilhaAudio.duracaoSec < durVideo - 1.5) {
     throw new Error(`durações incompatíveis: vídeo ${durVideo.toFixed(1)}s, áudio ${trilhaAudio.duracaoSec.toFixed(1)}s`);
   }
   // Áudio mais longo (música inteira): corta nas amostras até o fim do vídeo.
-  let audioCortado = false;
   if (trilhaAudio.duracaoSec > durVideo + 1.5) {
-    audioCortado = true;
     let tempo = 0;
     let corte = trilhaAudio.tamanhos.length;
     for (let i = 0; i < trilhaAudio.tamanhos.length; i++) {
@@ -416,15 +383,10 @@ export function remuxarVideoComAudio(videoBuf: Buffer, audioBuf: Buffer): Result
 
   const bytesAudio = trilhaAudio.tamanhos.reduce((a, b) => a + b, 0);
   const kbpsSeparado = Math.round((bytesAudio * 8) / trilhaAudio.duracaoSec / 1000);
-  // Melhor faixa obrigatória: remonta sempre que a separada é de fato
-  // melhor que a embutida. O limiar antigo (≥96 kbps e ≥1,4x) entregava
-  // 33 kbps tendo 90 kbps na mão. Só recusa sem ganho real (a cópia de
-  // bytes não melhora nada e o MP3-em-MP4 tem custo de compatibilidade).
-  if (kbpsEmbutido && kbpsSeparado <= kbpsEmbutido * 1.1) {
-    throw new Error(`sem ganho: embutido ${kbpsEmbutido} kbps, separado ${kbpsSeparado} kbps`);
-  }
-  if (!kbpsEmbutido && kbpsSeparado < 32) {
-    throw new Error(`áudio separado fraco demais (${kbpsSeparado} kbps)`);
+  // Só remonta com ganho claro: faixa boa e bem acima do embutido.
+  if (kbpsSeparado < 96) throw new Error(`áudio separado fraco demais (${kbpsSeparado} kbps)`);
+  if (kbpsEmbutido && kbpsSeparado < kbpsEmbutido * 1.4) {
+    throw new Error(`ganho pequeno: embutido ${kbpsEmbutido} kbps, separado ${kbpsSeparado} kbps`);
   }
 
   const chunksVideo = agruparChunks(trilhaVideo, 0);
@@ -456,9 +418,7 @@ export function remuxarVideoComAudio(videoBuf: Buffer, audioBuf: Buffer): Result
     const trakVideo = reconstruirTrak(videoBuf, trilhaVideo.trak!, 1, chunksVideo);
     const trakAudio = audioMp3
       ? trakMp3(audioMp3, 2, movieTimescale, chunksAudio)
-      : reconstruirTrak(audioBuf, trilhaAudio.trak!, 2, chunksAudio,
-          audioCortado ? { tamanhos: trilhaAudio.tamanhos, duracoesSec: trilhaAudio.duracoesSec,
-            duracaoSec: trilhaAudio.duracaoSec, timescale: trilhaAudio.timescale, movieTimescale } : undefined);
+      : reconstruirTrak(audioBuf, trilhaAudio.trak!, 2, chunksAudio);
     return caixa('moov', mvhd, trakVideo, trakAudio);
   };
 
@@ -515,30 +475,15 @@ function urlPermitida(raw: string): URL | null {
 }
 
 async function baixar(url: URL, maxBytes: number): Promise<Buffer> {
-  // Redirect manual validado salto a salto (antes redirect:'follow'
-  // saía da allowlist pra qualquer host que o CDN apontasse).
-  let atual = url;
-  let res: Response | null = null;
-  for (let salto = 0; salto <= 5; salto++) {
-    if (!urlPermitida(atual.toString())) throw new Error('redirect fora da lista permitida');
-    const r = await fetch(atual, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-        'Accept-Encoding': 'identity',
-        Referer: /instagram|fbcdn/.test(atual.hostname) ? 'https://www.instagram.com/' : 'https://www.tiktok.com/'
-      },
-      redirect: 'manual',
-      signal: AbortSignal.timeout(55_000)
-    });
-    if (r.status >= 300 && r.status < 400 && r.headers.get('location')) {
-      await r.body?.cancel().catch(() => {});
-      atual = new URL(r.headers.get('location') as string, atual);
-      continue;
-    }
-    res = r;
-    break;
-  }
-  if (!res) throw new Error('redirect demais no download');
+  const res = await fetch(url, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+      'Accept-Encoding': 'identity',
+      Referer: /instagram|fbcdn/.test(url.hostname) ? 'https://www.instagram.com/' : 'https://www.tiktok.com/'
+    },
+    redirect: 'follow',
+    signal: AbortSignal.timeout(55_000)
+  });
   if (!res.ok || !res.body) throw new Error(`download falhou (${res.status})`);
   const total = Number(res.headers.get('content-length') || 0);
   if (total > maxBytes) throw new Error('arquivo grande demais pra remontar');
@@ -579,27 +524,13 @@ export default async function handler(req: any, res: any) {
   const filename = (q('filename') || 'downhub_video.mp4').replace(/["\r\n/\\]/g, '_');
   const isDownload = q('download') === 'true' || q('download') === '1';
 
-  const enviar = async (buffer: Buffer, remuxado: boolean, motivo?: string) => {
-    // Tipo real pelos magic bytes: fallback com capa JPEG não sai
-    // disfarçado de video/mp4.
-    const ehJpeg = buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8;
-    const ehPng = buffer.length >= 4 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
-    const ehWebp = buffer.length >= 12 && buffer.toString('latin1', 0, 4) === 'RIFF' && buffer.toString('latin1', 8, 12) === 'WEBP';
-    const ehWebm = buffer.length >= 4 && buffer[0] === 0x1a && buffer[1] === 0x45 && buffer[2] === 0xdf && buffer[3] === 0xa3;
-    let nomeFinal = filename;
-    let tipoFinal = 'video/mp4';
-    if (ehJpeg || ehPng || ehWebp || ehWebm) {
-      const extReal = ehJpeg ? '.jpg' : ehPng ? '.png' : ehWebp ? '.webp' : '.webm';
-      tipoFinal = ehJpeg ? 'image/jpeg' : ehPng ? 'image/png' : ehWebp ? 'image/webp' : 'video/webm';
-      nomeFinal = /\.[a-z0-9]{2,5}$/i.test(nomeFinal)
-        ? nomeFinal.replace(/\.[a-z0-9]{2,5}$/i, extReal) : nomeFinal + extReal;
-    }
-    res.setHeader('Content-Type', tipoFinal);
+  const enviar = (buffer: Buffer, remuxado: boolean, motivo?: string) => {
+    res.setHeader('Content-Type', 'video/mp4');
     res.setHeader('Accept-Ranges', 'bytes');
     const motivoAscii = motivo?.normalize('NFD').replace(/[^\x20-\x7e]/g, '');
     res.setHeader('X-DownHub-Remux', remuxado ? '1' : `fallback${motivoAscii ? `: ${motivoAscii}` : ''}`);
     res.setHeader('Content-Disposition',
-      isDownload ? `attachment; filename="${encodeURIComponent(nomeFinal)}"; filename*=UTF-8''${encodeURIComponent(nomeFinal)}` : 'inline');
+      isDownload ? `attachment; filename="${encodeURIComponent(filename)}"` : 'inline');
     const range = req.headers?.range as string | undefined;
     const m = range?.match(/^bytes=(\d*)-(\d*)$/);
     if (m && (m[1] || m[2])) {
@@ -622,45 +553,33 @@ export default async function handler(req: any, res: any) {
     let pos = 0;
     const passo = 256 * 1024;
     while (pos < buffer.length) {
-      if (!res.write(buffer.subarray(pos, Math.min(pos + passo, buffer.length)))) {
-        await new Promise((r) => res.once('drain', r));
-      }
+      res.write(buffer.subarray(pos, Math.min(pos + passo, buffer.length)));
       pos += passo;
     }
     return res.end();
   };
 
   let videoBuf: Buffer | null = null;
-  let erroVideo: any = null;
   try {
     const [videoRes, audioRes] = await Promise.allSettled([
       baixar(videoUrl, 160 * 1024 * 1024),
       baixar(audioUrl, 40 * 1024 * 1024)
     ]);
     if (videoRes.status === 'fulfilled') videoBuf = videoRes.value;
-    if (videoRes.status !== 'fulfilled') { erroVideo = videoRes.reason; throw videoRes.reason; }
+    if (videoRes.status !== 'fulfilled') throw videoRes.reason;
     if (audioRes.status !== 'fulfilled') throw audioRes.reason;
     const audioBuf = audioRes.value;
     const resultado = remuxarVideoComAudio(videoRes.value, audioBuf);
     console.log('[downhub] remux', `${resultado.audioKbpsAntes ?? '?'}->${resultado.audioKbpsDepois} kbps`,
       `${(resultado.buffer.length / 1048576).toFixed(1)} MB`);
-    return await enviar(resultado.buffer, true);
+    return enviar(resultado.buffer, true);
   } catch (err: any) {
     const motivo = String(err?.message || err).slice(0, 120);
     console.warn('[downhub] remux fallback:', motivo);
     try {
-      // Vídeo já falhou por timeout/tamanho: baixar de novo somava
-      // outro ciclo de 55s e a função morria sem entregar nada.
-      // Direto pro redirect (original rotulado pelo header).
-      if (!videoBuf && erroVideo) {
-        res.setHeader('X-DownHub-Remux', 'fallback: redirect');
-        if (!res.headersSent) return res.redirect(302, videoUrl.toString());
-        return res.end();
-      }
       if (!videoBuf) videoBuf = await baixar(videoUrl, 160 * 1024 * 1024);
-      return await enviar(videoBuf, false, motivo);
-    } catch (e: any) {
-      console.warn('[downhub] remux fallback redirect:', e?.message || e);
+      return enviar(videoBuf, false, motivo);
+    } catch {
       if (!res.headersSent) return res.redirect(302, videoUrl.toString());
     }
   }

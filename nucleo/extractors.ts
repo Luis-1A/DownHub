@@ -266,23 +266,9 @@ export interface MediaQuality {
   url: string;
   format?: string;
   size?: string;
-  width?: number;
-  height?: number;
-  hasAudio?: boolean;
   audioBitrateKbps?: number;
   videoBitrateKbps?: number;
   hasWatermark?: boolean;
-}
-
-// Rótulo honesto de qualidade: "720p" é o MENOR lado (720x1280 vertical
-// é 720p; 576x1024 é 576p, nunca "1024p" nem "SD 720p"). O label traz
-// as dimensões medidas quando existem.
-export function rotuloQualidade(width?: number, height?: number, sufixo = ''): { quality: string; label: string } {
-  if (width && height) {
-    const menor = Math.min(width, height);
-    return { quality: `${menor}p`, label: `${width}×${height}${sufixo}` };
-  }
-  return { quality: 'original', label: `Original${sufixo}` };
 }
 
 // Sonda leve de MP4: lê o moov via Range e mede de verdade as trilhas.
@@ -823,12 +809,7 @@ export async function tryTikTokTikWM(url: string): Promise<ExtractedMedia | null
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
         },
         signal: AbortSignal.timeout(20000)
-      }).catch((e: any) => {
-        // Timeout de 20s não se repete: 3 tentativas somavam 62s e a
-        // função morria antes do fallback. Retry só pra rate-limit.
-        if (e?.name === 'TimeoutError' || e?.name === 'AbortError') throw e;
-        return null;
-      });
+      }).catch(() => null);
       if (!res || !res.ok) continue;
       json = await res.json().catch(() => null);
       if (json?.code === 0) break;
@@ -932,7 +913,7 @@ export async function tryTikTokTikWM(url: string): Promise<ExtractedMedia | null
       // Pontua pelo áudio EFETIVO: se a faixa separada é boa, o mux
       // entrega esse áudio, então o HD não é punido pelo AAC embutido.
       const audioEfetivo = (c: typeof validos[number]) =>
-        audioMelhorBitrateKbps && audioMelhorBitrateKbps >= 48
+        audioMelhorBitrateKbps && audioMelhorBitrateKbps >= 96
           ? Math.max(c.sonda?.audioBitrateKbps || 0, audioMelhorBitrateKbps)
           : c.sonda?.audioBitrateKbps;
       const pontos = (c: typeof validos[number]) =>
@@ -956,39 +937,28 @@ export async function tryTikTokTikWM(url: string): Promise<ExtractedMedia | null
       const audioEmbutidoKbps = escolhido.sonda?.audioBitrateKbps;
       // Só remonta se o ganho for claro: faixa separada boa e embutido ruim.
       const duracaoFaixaSeparada = d.music_info?.duration || 0;
-      // Melhor faixa obrigatória: qualquer ganho real manda remontar
-      // (antes: ≥96 kbps e ≥1,4x deixava 33 kbps com 90 na mão).
       const precisaMuxAudio = Boolean(
-        audioSeparado && audioMelhorBitrateKbps && audioMelhorBitrateKbps >= 48 &&
-        (!audioEmbutidoKbps || audioMelhorBitrateKbps > audioEmbutidoKbps * 1.1) &&
+        audioSeparado && audioMelhorBitrateKbps && audioMelhorBitrateKbps >= 96 &&
+        (!audioEmbutidoKbps || audioMelhorBitrateKbps >= audioEmbutidoKbps * 1.4) &&
         // Só muxa o mesmo corte: faixa mais curta que o vídeo além de
         // 1,5s é outra edição e dessincronizaria. Faixa mais longa é o
         // começo da música e é cortada na duração do vídeo no remux.
         !(duracaoFaixaSeparada > 0 && duracaoFaixaSeparada < d.duration - 1.5)
       );
 
-      // Rótulo pelas dimensões medidas, não pelo nome do campo:
-      // play 576x1024 saía "1024p / SD 720p" e hdplay 1080x1440
-      // saía "1440p / HD 1080p" (medido nos links de 30/12/2026).
-      // qualities traz TODOS os candidatos sem marca (o veto de áudio
-      // decide só o padrão; a opção maior continua baixável rotulada).
-      const qualities: MediaQuality[] = [...disputantes]
-        .sort((a, b) => pontos(b) - pontos(a))
-        .map((c) => {
-          const rotulo = c.nome === 'wmplay'
-            ? { quality: 'watermark', label: 'Original com marca' }
-            : rotuloQualidade(c.sonda?.width, c.sonda?.height, ' (Sem marca)');
-          return {
-            ...rotulo,
-            url: c.url,
-            width: c.sonda?.width,
-            height: c.sonda?.height,
-            hasAudio: c.sonda ? c.sonda.temAudio : undefined,
-            audioBitrateKbps: c.sonda?.audioBitrateKbps,
-            videoBitrateKbps: c.sonda?.videoBitrateKbps,
-            hasWatermark: c.nome === 'wmplay'
-          };
-        });
+      const rotulos: Record<string, { quality: string; label: string }> = {
+        hdplay: { quality: '1080p', label: 'HD 1080p (Sem marca)' },
+        play: { quality: '720p', label: 'SD 720p (Sem marca)' },
+        wmplay: { quality: 'watermark', label: 'Original com marca' }
+      };
+      const qualities: MediaQuality[] = ordenados.map((c) => ({
+        ...rotulos[c.nome],
+        quality: c.sonda?.height ? `${c.sonda.height}p` : rotulos[c.nome].quality,
+        url: c.url,
+        audioBitrateKbps: c.sonda?.audioBitrateKbps,
+        videoBitrateKbps: c.sonda?.videoBitrateKbps,
+        hasWatermark: c.nome === 'wmplay'
+      }));
 
       return {
         id: d.id || Date.now().toString(),
@@ -1473,13 +1443,8 @@ export async function tryInstagramEmbed(
     // via embed própria entregou, em vez das probes de terceiros.
     const registrarEntrega = (tipoMidia: string) =>
       console.log('[downhub] instagram embed entregou', tipoMidia, shortcode);
-    const musicaEmbed = media.clips_music_attribution_info?.song_name
-      ? `${media.clips_music_attribution_info.song_name}${media.clips_music_attribution_info.artist_name ? ` — ${media.clips_music_attribution_info.artist_name}` : ''}`
-      : media.music_info?.title || undefined;
     if (filhos.length > 1) {
-      // display_url de filho-vídeo é capa, não foto do carrossel.
       const imagens = filhos
-        .filter((n: any) => !n.is_video)
         .map((n: any) => urlCdnInstagram(n.display_url))
         .filter(Boolean);
       const filhoVideo = filhos.find((n: any) => n.is_video && urlCdnInstagram(n.video_url));
@@ -1494,9 +1459,8 @@ export async function tryInstagramEmbed(
           isPhotoMode: imagens.length > 1, photoCount: imagens.length,
           qualities: videoUrl ? [{ quality: 'original', label: 'Original', url: videoUrl, format: 'MP4' }] : [],
           description: descricao,
-          musica: musicaEmbed,
           sourceUrl: url,
-          note: `Carrossel com ${filhos.length} itens: baixe as fotos uma a uma ou monte um vídeo delas.`
+          note: `Carrossel com ${imagens.length} itens: baixe as fotos uma a uma ou monte um vídeo delas.`
         };
         if (videoUrl) {
           const sonda = await sondarFn(videoUrl).catch(() => null);
@@ -1522,13 +1486,8 @@ export async function tryInstagramEmbed(
         platform: 'instagram', platformLabel: 'Instagram',
         directVideoUrl: videoUrl, mediaType: 'video',
         qualities: [{
-          ...rotuloQualidade(sonda?.width || media.dimensions?.width, sonda?.height || media.dimensions?.height),
-          url: videoUrl, format: 'MP4',
-          width: sonda?.width || media.dimensions?.width,
-          height: sonda?.height || media.dimensions?.height,
-          hasAudio: sonda ? sonda.temAudio : undefined,
-          audioBitrateKbps: sonda?.audioBitrateKbps,
-          videoBitrateKbps: sonda?.videoBitrateKbps
+          quality: sonda?.height ? `${sonda.height}p` : 'original', label: 'Original', url: videoUrl, format: 'MP4',
+          audioBitrateKbps: sonda?.audioBitrateKbps
         }],
         width: sonda?.width || media.dimensions?.width,
         height: sonda?.height || media.dimensions?.height,
@@ -1550,7 +1509,7 @@ export async function tryInstagramEmbed(
         id: shortcode, title: legenda || 'Instagram Foto', author: autor, duration: 0,
         thumbnail: capa, platform: 'instagram', platformLabel: 'Instagram',
         directVideoUrl: '', mediaType: 'image', imageUrl: capa, images: [capa],
-        qualities: [], description: descricao, musica: musicaEmbed, sourceUrl: url,
+        qualities: [], description: descricao, sourceUrl: url,
         note: 'Publicação de foto: baixe só a foto ou construa um vídeo dela no tempo que você escolher. A música da publicação não veio junto (o Instagram não entrega o áudio da foto sem login), então o vídeo é montado sem som.'
       };
     }
@@ -1634,15 +1593,7 @@ async function montarVideoIg(url: string, shortcode: string, versoes: any[], met
       duration: Math.round(sonda?.duration || 0), thumbnail: meta.capa || '',
       platform: 'instagram', platformLabel: 'Instagram',
       directVideoUrl: c.url, mediaType: 'video',
-      qualities: candidatas.map((v: any) => ({
-        ...rotuloQualidade(v.w || undefined, v.h || undefined),
-        url: v.url, format: 'MP4', width: v.w || undefined, height: v.h || undefined,
-        ...(v.url === c.url ? {
-          hasAudio: sonda ? sonda.temAudio : undefined,
-          audioBitrateKbps: sonda?.audioBitrateKbps,
-          videoBitrateKbps: sonda?.videoBitrateKbps,
-        } : {}),
-      })),
+      qualities: candidatas.map((v: any) => ({ quality: v.h ? `${v.h}p` : 'original', label: 'Original', url: v.url, format: 'MP4' })),
       width: sonda?.width || c.w || undefined, height: sonda?.height || c.h || undefined,
       hasAudio: sonda ? sonda.temAudio : undefined,
       audioBitrateKbps: sonda?.audioBitrateKbps, audioMelhorBitrateKbps: sonda?.audioBitrateKbps,
@@ -1835,7 +1786,7 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
         };
       }
     }
-  } catch (e: any) { console.warn('[downhub] ig probe ultra falhou:', e?.name || e?.message || e); }
+  } catch {}
   return null;
   };
 
@@ -1883,7 +1834,7 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
         }
       }
     }
-  } catch (e: any) { console.warn('[downhub] ig probe snapsave falhou:', e?.name || e?.message || e); }
+  } catch {}
   return null;
   };
 
@@ -1980,14 +1931,10 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
         const ordered = sized.map((s) => s.m);
         const top = ordered[0];
         const qualities: MediaQuality[] = sized.map((s, idx) => ({
-          ...(s.sonda?.width && s.sonda?.height
-            ? rotuloQualidade(s.sonda.width, s.sonda.height)
-            : { quality: `item_${idx + 1}`, label: `Mídia ${idx + 1}` }),
+          quality: s.sonda?.height ? `${s.sonda.height}p` : `item_${idx + 1}`,
+          label: `Mídia ${idx + 1} (Alta Definição)`,
           url: s.m.url,
-          width: s.sonda?.width, height: s.sonda?.height,
-          hasAudio: s.sonda ? s.sonda.temAudio : undefined,
-          audioBitrateKbps: s.sonda?.audioBitrateKbps,
-          videoBitrateKbps: s.sonda?.videoBitrateKbps
+          audioBitrateKbps: s.sonda?.audioBitrateKbps
         }));
 
         return {
@@ -2245,11 +2192,9 @@ export async function tryCobalt(url: string, mode: 'auto' | 'audio' = 'auto'): P
       },
       body: JSON.stringify({
         url,
-        // Sem teto de 1080: fonte 4K entregava 1080 rotulada "Melhor".
-        // audioFormat 'best' = arquivo original, sem reencode pra MP3.
-        videoQuality: '2160',
+        videoQuality: '1080',
         downloadMode: mode === 'audio' ? 'audio' : 'auto',
-        audioFormat: 'best'
+        audioFormat: 'mp3'
       }),
       signal: AbortSignal.timeout(4000)
     });
@@ -2277,7 +2222,7 @@ export async function tryCobalt(url: string, mode: 'auto' | 'audio' = 'auto'): P
         directVideoUrl: streamUrl,
         audioUrl: mode === 'audio' ? streamUrl : undefined,
         qualities: [
-          { quality: 'original', label: mode === 'audio' ? 'Áudio original' : 'Original (MP4)', url: streamUrl }
+          { quality: 'max', label: mode === 'audio' ? 'Áudio MP3' : 'Melhor Qualidade (MP4)', url: streamUrl }
         ],
         sourceUrl: url
       };
@@ -2308,16 +2253,6 @@ export async function tryYouTube(url: string, mode: 'auto' | 'audio' = 'auto'): 
     let ytdl = await tryYtDlp(url);
     if (!ytdl) ytdl = await tryYtDlp(url); // antibot intermitente: 1 retry
     if (ytdl) {
-      // Modo áudio de verdade: antes devolvia o vídeo mesmo assim.
-      if (mode === 'audio' && ytdl.audioUrl) {
-        return {
-          ...ytdl, platform: 'youtube', platformLabel: 'YouTube',
-          youtubeId: videoId, mediaType: 'audio' as const,
-          directVideoUrl: '', imageUrl: ytdl.thumbnail || undefined,
-          qualities: [{ quality: 'original', label: 'Áudio original', url: ytdl.audioUrl }],
-          embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}`
-        };
-      }
       return {
         ...ytdl,
         platform: 'youtube',
@@ -2383,10 +2318,6 @@ export async function tryYouTube(url: string, mode: 'auto' | 'audio' = 'auto'): 
     platform: 'youtube',
     platformLabel: 'YouTube',
     directVideoUrl: '',
-    // Capa baixável sempre (nunca sair de mãos vazias no antibot).
-    mediaType: 'image' as const,
-    imageUrl: thumbnail,
-    somenteCapa: true,
     youtubeId: videoId,
     embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}`,
     botChallenge: true,
@@ -2423,7 +2354,7 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
     args.push(...extraArgs);
     args.push(url);
 
-    const { stdout } = await execFileAsync(ytDlpBin, args, { timeout: 45000, maxBuffer: 16 * 1024 * 1024 });
+    const { stdout } = await execFileAsync(ytDlpBin, args, { timeout: 45000 });
     return stdout || '';
   };
 
@@ -2450,7 +2381,7 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
         try {
           stdoutData = await runYtDlp(binaryPath, await buildYouTubeAuthArgsWithClient(url, cliente));
           if (stdoutData) break;
-        } catch (e: any) { console.warn(`[downhub] yt-dlp cliente ${cliente} falhou:`, String(e?.stderr || e?.message || e).slice(0, 160)); }
+        } catch {}
       }
     }
     if (!stdoutData) {
@@ -2480,30 +2411,17 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
     const rawQualities: MediaQuality[] = [];
     let bestAudioUrl = '';
     let bestAudioBitrate = 0;
-    let bestAudioCompativelUrl = '';
-    let bestAudioCompativelBitrate = 0;
 
     if (Array.isArray(info.formats)) {
-      // Faixa separada: o remux do servidor só junta MP3/MP4 (AAC).
-      // Opus/WebM de bitrate maior vencia e o remux caía no vídeo
-      // MUDO. AAC decente ganha pra o par sair com som; bitrate
-      // reportado é o real, sem multiplicador inventado.
+      // Find audio streams
       for (const f of info.formats) {
         if (f.acodec && f.acodec !== 'none' && (!f.vcodec || f.vcodec === 'none') && f.url && (f.protocol === 'https' || f.protocol === 'http')) {
-          const abr = f.abr || f.tbr || 0;
+          const abr = (f.abr || f.tbr || 0) * (String(f.acodec).startsWith('mp4a') ? 1.2 : 1);
           if (abr > bestAudioBitrate) {
             bestAudioBitrate = abr;
             bestAudioUrl = f.url;
           }
-          if (String(f.acodec).startsWith('mp4a') && abr > bestAudioCompativelBitrate) {
-            bestAudioCompativelBitrate = abr;
-            bestAudioCompativelUrl = f.url;
-          }
         }
-      }
-      if (bestAudioCompativelUrl && bestAudioCompativelBitrate >= 64) {
-        bestAudioUrl = bestAudioCompativelUrl;
-        bestAudioBitrate = bestAudioCompativelBitrate;
       }
 
       // Collect video streams
@@ -2526,10 +2444,9 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
         if (seenUrls.has(f.url)) continue; // Instagram repete o mesmo MP4
         seenUrls.add(f.url);
         const height = f.height || (f.resolution ? parseInt(f.resolution.split('x')[1], 10) : 0);
-        const width = f.width || (f.resolution ? parseInt(f.resolution.split('x')[0], 10) : 0);
-        if (height && Math.min(width || height, height) < 144) continue; // Skip ultra-low quality artifacts
+        if (height && height < 144) continue; // Skip ultra-low quality artifacts
 
-        const rotulo = width && height ? rotuloQualidade(width, height) : { quality: f.format_id || 'original', label: f.format_note || 'Original' };
+        const resLabel = height ? `${height}p` : f.format_note || 'HD';
         const sizeMb = f.filesize
           ? `${(f.filesize / (1024 * 1024)).toFixed(1)} MB`
           : f.filesize_approx
@@ -2537,26 +2454,20 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
           : undefined;
 
         const key = height || Math.random();
-        const existingIdx = rawQualities.findIndex((q: any) => q.heightNum === height && q.widthNum === width && height > 0);
-        // MP4/com-áudio é desempate, não veto: bônus antigo de 100000
-        // fazia MP4 faminto vencer VP9/AV1 de bitrate muito maior.
-        const score = (f.tbr || 0) + (f.ext === 'mp4' ? 30 : 0) + (f.acodec && f.acodec !== 'none' ? 20 : 0) + Math.min(f.fps || 0, 60);
+        const existingIdx = rawQualities.findIndex((q: any) => q.heightNum === height && height > 0);
+        const score = (f.ext === 'mp4' ? 100000 : 0) + (f.tbr || 0);
         if (existingIdx >= 0 && ((rawQualities[existingIdx] as any).score || 0) >= score) continue;
         if (existingIdx >= 0) rawQualities.splice(existingIdx, 1);
         {
           seenHeights.add(key);
           rawQualities.push({
-            quality: rotulo.quality,
-            label: `${rotulo.label} (${f.ext || 'mp4'})${f.acodec && f.acodec !== 'none' ? ' + Áudio' : ' · sem áudio'}`,
+            quality: height ? `${height}p` : (f.format_id || 'hd'),
+            label: `${resLabel} (${f.ext || 'mp4'})${f.acodec && f.acodec !== 'none' ? ' + Áudio' : ''}`,
             url: f.url,
             format: f.ext,
             size: sizeMb,
-            width: width || undefined, height: height || undefined,
-            hasAudio: Boolean(f.acodec && f.acodec !== 'none'),
-            videoBitrateKbps: f.vbr ? Math.round(f.vbr) : undefined,
-            audioBitrateKbps: f.abr ? Math.round(f.abr) : undefined,
             // @ts-ignore campos extras p/ mux
-            acodec: f.acodec, vcodec: f.vcodec, heightNum: height, widthNum: width, tbr: f.tbr || 0, score
+            acodec: f.acodec, vcodec: f.vcodec, heightNum: height, tbr: f.tbr || 0, score
           });
         }
       }
@@ -2566,11 +2477,8 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
     const sortedQualities = sortQualitiesDescending(rawQualities);
 
     // Pick top resolution; YouTube top is video-only: mux best audio (copy)
-    // Principal: maior MP4 que o mux aguenta (menor lado <=1080);
-    // teto pela altura punia Short vertical 1080x1920 e escolhia
-    // 540x960 como padrão. 4K mudo nunca é o padrão.
-    const menorLado = (q: any) => Math.min(q.widthNum || q.heightNum || 0, q.heightNum || q.widthNum || 0);
-    const topQ: any = sortedQualities.find((q: any) => q.format === 'mp4' && menorLado(q) > 0 && menorLado(q) <= 1080) || sortedQualities[0] || {};
+    // Principal: maior MP4 que o mux aguenta (<=1080p); 4K mudo nunca é o padrão
+    const topQ: any = sortedQualities.find((q: any) => q.format === 'mp4' && (q.heightNum || 0) <= 1080) || sortedQualities[0] || {};
     const topVideoUrl = topQ.url || info.url || '';
     const topMudo = !topQ.acodec || topQ.acodec === 'none';
     const precisaMuxAudio = Boolean(topMudo && bestAudioUrl);
@@ -2587,21 +2495,15 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
       directVideoUrl: topVideoUrl,
       audioUrl: bestAudioUrl || undefined,
       precisaMuxAudio,
-      // Embutido é o do vídeo escolhido (0 se o topo é mudo); a faixa
-      // separada vai em audioMelhorBitrateKbps. Misturar os dois fazia
-      // o cliente não saber que o remux era obrigatório.
-      audioBitrateKbps: topMudo ? 0 : topQ.audioBitrateKbps,
-      audioMelhorBitrateKbps: bestAudioBitrate ? Math.round(bestAudioBitrate) : undefined,
+      audioBitrateKbps: bestAudioBitrate ? Math.round(bestAudioBitrate) : undefined,
       qualities: sortedQualities.length > 0 ? sortedQualities : [
-        { quality: 'original', label: 'Original', url: topVideoUrl }
+        { quality: '1080p', label: 'Full HD 1080p (MP4)', url: topVideoUrl }
       ],
       views: info.view_count ? `${Number(info.view_count).toLocaleString()} views` : undefined,
       description: info.description ? info.description.slice(0, 200) : undefined,
       sourceUrl: url,
-      // Dimensões do arquivo escolhido, não do melhor formato do
-      // catálogo (tela mostrava 2160p pra download de 1080p).
-      height: topQ.heightNum || info.height || (info.resolution ? parseInt(info.resolution.split('x')[1], 10) : undefined),
-      width: topQ.widthNum || info.width || (info.resolution ? parseInt(info.resolution.split('x')[0], 10) : undefined),
+      height: info.height || (info.resolution ? parseInt(info.resolution.split('x')[1], 10) : undefined),
+      width: info.width || (info.resolution ? parseInt(info.resolution.split('x')[0], 10) : undefined),
       fps: info.fps ? Math.round(info.fps) : undefined,
       filesize: info.filesize || info.filesize_approx || undefined,
       filesizeText: info.filesize ? `${(info.filesize / (1024 * 1024)).toFixed(1)} MB` : (info.filesize_approx ? `~${(info.filesize_approx / (1024 * 1024)).toFixed(1)} MB` : undefined),
@@ -2761,8 +2663,7 @@ export async function enrichMedia(media: ExtractedMedia): Promise<ExtractedMedia
     media.availableResolutions = available;
   }
   if (!media.format) media.format = media.mediaType === 'image' ? 'JPG' : media.mediaType === 'audio' ? (media.audioUrl ? 'M4A' : 'JPG') : 'MP4';
-  // Sem medida, hasAudio fica desconhecido (antes virava true inventado
-  // e vídeo mudo ganhava botão de áudio).
+  if (media.hasAudio === undefined) media.hasAudio = media.mediaType === 'image' || media.mediaType === 'audio' ? Boolean(media.audioUrl) : true;
 
   return media;
 }
@@ -2776,7 +2677,7 @@ async function aplicarSondaMp4(media: ExtractedMedia): Promise<ExtractedMedia> {
   if (sonda) {
     if (sonda.audioBitrateKbps) {
       media.audioBitrateKbps = sonda.audioBitrateKbps;
-      media.audioMelhorBitrateKbps = Math.max(media.audioMelhorBitrateKbps || 0, sonda.audioBitrateKbps);
+      media.audioMelhorBitrateKbps = sonda.audioBitrateKbps;
       if (media.qualities[0]) media.qualities[0].audioBitrateKbps = sonda.audioBitrateKbps;
     }
     if (sonda.width) media.width = sonda.width;
@@ -2817,18 +2718,7 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
     const tikwm = await tryTikTokTikWM(url);
     if (tikwm) return tikwm;
     const proprio = await tryTikTokProprio(url);
-    if (proprio && (proprio.directVideoUrl || proprio.isPhotoMode)) return proprio;
-    // Só capa do extrator próprio não bloqueia Cobalt/yt-dlp: a capa
-    // fica de reserva e só volta se ninguém entregar o vídeo.
-    const capaTikTok = proprio;
-    if (capaTikTok) {
-      const cobaltCapa = await tryCobalt(url);
-      if (cobaltCapa) return cobaltCapa;
-      let ytdlCapa = await tryYtDlp(url);
-      if (!ytdlCapa) ytdlCapa = await tryYtDlp(url);
-      if (ytdlCapa) return ytdlCapa;
-      return capaTikTok;
-    }
+    if (proprio) return proprio;
     const cobalt = await tryCobalt(url);
     if (cobalt) return cobalt;
     let ytdl = await tryYtDlp(url);
@@ -3044,18 +2934,14 @@ async function buscarPreviaPublica(musica: string): Promise<string> {
       for (const item of dados?.results || []) {
         const url = typeof item?.previewUrl === 'string' ? item.previewUrl.replace(/^http:/, 'https:') : '';
         if (!url.startsWith('https://')) continue;
-        // Casamento estrito: substring aceitava outra música com
-        // título parecido e a foto saía com som errado.
-        const tNorm = normalizarMusica(String(item.trackName || ''));
-        const aNorm = normalizarMusica(String(item.artistName || ''));
-        const tOk = tNorm === titulo;
-        const aOk = !artista || aNorm === artista || aNorm.startsWith(artista) || artista.startsWith(aNorm);
+        const tOk = normalizarMusica(String(item.trackName || '')).includes(titulo) || titulo.includes(normalizarMusica(String(item.trackName || '')));
+        const aOk = !artista || normalizarMusica(String(item.artistName || '')).includes(artista.split(' ')[0]);
         if (tOk && aOk && await urlEntregaViva(url)) {
           cacheMusicaPublica.set(musica, { exp: Date.now() + 30 * 60 * 1000, url });
           return url;
         }
       }
-    } catch (e: any) { console.warn('[downhub] prévia pública falhou:', e?.name || e?.message || e); }
+    } catch {}
   }
   cacheMusicaPublica.set(musica, { exp: Date.now() + 5 * 60 * 1000, url: '' });
   return '';
@@ -3075,7 +2961,7 @@ async function completarMusicaFoto(media: ExtractedMedia): Promise<ExtractedMedi
       return { ...media, audioUrl: previa, hasAudio: true, musicaTrechoPublico: true,
         note: 'Musica achada pelo nome numa fonte publica: o trecho pode nao ser o exato do post. As fotos baixam normalmente.' };
     }
-  } catch (e: any) { console.warn('[downhub] completar música da foto falhou:', e?.name || e?.message || e); }
+  } catch {}
   return media;
 }
 

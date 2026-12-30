@@ -14,12 +14,6 @@
 // visitante deslogado, e eles nunca saem do servidor.
 import type { ExtractedMedia } from './extractors.ts';
 
-// Mesmo critério do núcleo, duplicado de propósito: importar valor de
-// extractors.ts aqui criaria ciclo (ele importa este módulo).
-function rotuloQualidade(width: number, height: number, sufixo = '') {
-  return { quality: `${Math.min(width, height)}p`, label: `${width}×${height}${sufixo}` };
-}
-
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
@@ -158,14 +152,9 @@ export async function tryTikTokProprio(url: string): Promise<ExtractedMedia | nu
   }
 
   const qualities = escada.map((b: any, i: number) => ({
-    // Menor lado + dimensões reais (Height sozinho inflava vertical).
-    ...(b.PlayAddr?.Width && b.PlayAddr?.Height
-      ? rotuloQualidade(b.PlayAddr.Width, b.PlayAddr.Height, ' (Sem marca)')
-      : { quality: b.GearName || `q${i}`, label: 'Original (Sem marca)' }),
+    quality: b.GearName || `q${i}`,
+    label: `${b.PlayAddr?.Height || ''}p`.replace(/^p$/, 'Original'),
     url: urlStream(url, `video:${b.GearName || i}`),
-    width: b.PlayAddr?.Width || undefined,
-    height: b.PlayAddr?.Height || undefined,
-    videoBitrateKbps: b.Bitrate ? Math.round(b.Bitrate / 1000) : undefined,
   }));
   return {
     id: String(item.id || Date.now()),
@@ -203,9 +192,7 @@ export async function handlerStreamTikTok(req: any, res: any) {
     } catch {
       return res.status(400).send('URL inválida.');
     }
-    // Domínio exato ou subdomínio (endsWith aceitava faketiktok.com).
-    const hostOk = (d: string) => host === d || host.endsWith('.' + d);
-    if (!hostOk('tiktok.com') && !hostOk('douyin.com')) {
+    if (!host.endsWith('tiktok.com') && !host.endsWith('douyin.com')) {
       return res.status(400).send('Fonte não suportada.');
     }
     const pagina = await lerPaginaTikTok(rawUrl);
@@ -231,15 +218,7 @@ export async function handlerStreamTikTok(req: any, res: any) {
     };
     if (cookies) headers.Cookie = cookies;
     if (req.headers.range) headers.Range = String(req.headers.range);
-    // Timeout até os cabeçalhos; o corpo do download pode demorar.
-    const controle = new AbortController();
-    const timer = setTimeout(() => controle.abort(), 20000);
-    let upstream: Response;
-    try {
-      upstream = await fetch(alvo, { headers, redirect: 'follow', signal: controle.signal });
-    } finally {
-      clearTimeout(timer);
-    }
+    const upstream = await fetch(alvo, { headers, redirect: 'follow' });
     if (!upstream.ok && upstream.status !== 206) {
       return res.status(502).send('O CDN do TikTok recusou a entrega agora.');
     }
@@ -249,22 +228,16 @@ export async function handlerStreamTikTok(req: any, res: any) {
       if (v) res.setHeader(h, v);
     }
     const nome = (filename || 'downhub-tiktok.mp4').replace(/[/\\?%*:|"<>]/g, '_');
-    // Prévia inline; attachment só quando o download pede.
-    const querDownload = String(req.query.download || '') === 'true' || String(req.query.download || '') === '1';
-    res.setHeader('Content-Disposition', querDownload
-      ? `attachment; filename="${encodeURIComponent(nome)}"; filename*=UTF-8''${encodeURIComponent(nome)}`
-      : 'inline');
+    res.setHeader('Content-Disposition', `attachment; filename="${nome}"`);
     if (!upstream.body) return res.end();
     const reader = (upstream.body as any).getReader();
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      if (!res.write(Buffer.from(value))) await new Promise((r) => res.once('drain', r));
+      res.write(Buffer.from(value));
     }
     return res.end();
-  } catch (e: any) {
-    console.warn('[downhub] stream tiktok falhou:', e?.name || e?.message || e);
-    if (!res.headersSent) return res.status(502).send('Falha ao transmitir mídia.');
-    return res.end();
+  } catch {
+    return res.status(502).send('Falha ao transmitir mídia.');
   }
 }
