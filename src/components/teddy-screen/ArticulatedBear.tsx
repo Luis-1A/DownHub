@@ -717,7 +717,7 @@ export function BearCoreLayer({
                 opacity={Math.max(0.45, pose.blushOpacity)}
               />
 
-              {/* Sobrancelhas ocultas no estado normal/feliz/sono (idêntico a .urso .sobr do original) */}
+              {/* Sobrancelhas sempre visíveis (correção pedida pelo Luis) */}
               {(() => {
                 const moodShowsBrows =
                   moodOverride === 'pensando' ||
@@ -726,7 +726,7 @@ export function BearCoreLayer({
                   moodOverride === 'confuso' ||
                   moodOverride === 'triste' ||
                   moodOverride === 'tonto';
-                const effBrowOpacity = moodShowsBrows ? 1 : pose.browOpacity;
+                const effBrowOpacity = 1; void moodShowsBrows; void pose.browOpacity;
                 if (effBrowOpacity <= 0.02) return null;
                 return (
                   <g
