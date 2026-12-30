@@ -295,3 +295,130 @@ export async function remuxarComAudioMelhor(
   onProgresso?.(100);
   return new Blob([(muxer.target as any).buffer], { type: 'video/mp4' });
 }
+
+// --- Rodada 3 (30/12/2026): baixar+decodificar o melhor áudio ANTES
+// da melhoria e remontar direto do Blob melhorado.
+//
+// Diagnóstico do teste real (vt.tiktok.com/YSJY5UVuPx): o pós-remux
+// falhava e caía no fallback original. As etapas frágeis eram as que
+// rodavam DEPOIS da melhoria longa: fetch do proxy de áudio (leitura
+// truncada reproduzida fora do navegador: IncompleteRead) e
+// decodeAudioData num AudioContext criado fora de gesto do usuário
+// (estado suspended). A faixa em si é válida: MP3 128 kbps, 44,1 kHz,
+// estéreo, 43,15 s pra um vídeo de 14,5 s (corta no alvo). Correção:
+// buscar das duas fontes com timeout, decodificar com
+// OfflineAudioContext (sem gesto, sem suspended) a 44,1 kHz antes de
+// melhorar, e remontar a partir do Blob em memória (sem fetch de
+// blob: URL). Se mesmo assim falhar, quem chama mantém o fallback
+// original rotulado — nunca bloqueia o download.
+
+export async function baixarEDecodificarAudioMelhor(fontes: string[]): Promise<AudioBuffer> {
+  const W = window as any;
+  const Offline = W.OfflineAudioContext || W.webkitOfflineAudioContext;
+  if (!Offline) throw new Error('OfflineAudioContext indisponível');
+  let ultimoErro: unknown = null;
+  for (const fonte of fontes.filter(Boolean)) {
+    try {
+      const controle = new AbortController();
+      const timer = setTimeout(() => controle.abort(), 30000);
+      let bruto: ArrayBuffer;
+      try {
+        const resp = await fetch(fonte, { signal: controle.signal });
+        if (!resp.ok) throw new Error(`fetch áudio HTTP ${resp.status}`);
+        bruto = await resp.arrayBuffer();
+      } finally { clearTimeout(timer); }
+      if (bruto.byteLength < 8192) throw new Error('áudio baixado pequeno demais');
+      // Offline a 44,1 kHz: decodeAudioData resampleia pra cá e não
+      // depende de gesto/autoplay. Duração do contexto é só teto.
+      const ctx = new Offline(2, 44100, 44100);
+      const decodificado: AudioBuffer = await ctx.decodeAudioData(bruto.slice(0));
+      if (!decodificado || decodificado.duration <= 0) throw new Error('áudio decodificado vazio');
+      return decodificado;
+    } catch (e) {
+      ultimoErro = e;
+      console.warn('[DownHub] fonte de áudio falhou, tentando a próxima:', e);
+    }
+  }
+  throw ultimoErro instanceof Error ? ultimoErro : new Error('nenhuma fonte de áudio funcionou');
+}
+
+export async function remuxarBlobComAudioBuffer(
+  videoBlob: Blob,
+  audioBuf: AudioBuffer,
+  onProgresso?: (pct: number) => void
+): Promise<Blob> {
+  const W = window as any;
+  if (!W.AudioEncoder || !W.AudioData) throw new Error('WebCodecs de áudio indisponível');
+  const videoBuf = await videoBlob.arrayBuffer();
+  const video = extrairVideoMp4(videoBuf);
+  onProgresso?.(30);
+  const canais = Math.min(2, audioBuf.numberOfChannels);
+  const sampleRate = audioBuf.sampleRate;
+  const suporte = await W.AudioEncoder.isConfigSupported({
+    codec: 'mp4a.40.2', sampleRate, numberOfChannels: canais, bitrate: 160_000
+  }).catch(() => null);
+  if (!suporte?.supported) throw new Error('AAC não suportado neste navegador');
+  if (video.durationSec && audioBuf.duration < video.durationSec - 1.5) {
+    throw new Error('durações incompatíveis pra remontar');
+  }
+  const { Muxer, ArrayBufferTarget } = await import('mp4-muxer');
+  const muxer = new Muxer({
+    target: new ArrayBufferTarget(),
+    video: { codec: video.codec, width: video.width, height: video.height },
+    audio: { codec: 'aac', numberOfChannels: canais, sampleRate },
+    fastStart: 'in-memory',
+    firstTimestampBehavior: 'offset'
+  });
+  const metaVideo = {
+    decoderConfig: {
+      codec: video.codecString,
+      codedWidth: video.width,
+      codedHeight: video.height,
+      description: video.description
+    }
+  } as any;
+  video.amostras.forEach((a, i) => {
+    muxer.addVideoChunkRaw(a.dados, a.key ? 'key' : 'delta', a.timestampUs + a.ctoUs, a.durationUs, i === 0 ? metaVideo : undefined, a.ctoUs);
+  });
+  onProgresso?.(55);
+  const duracaoAlvo = Math.min(audioBuf.duration, video.durationSec || audioBuf.duration);
+  const totalFrames = Math.floor(duracaoAlvo * sampleRate);
+  let encoderErro: unknown = null;
+  const encoder = new W.AudioEncoder({
+    output: (chunk: any, meta: any) => {
+      try { muxer.addAudioChunk(chunk, meta); } catch (e) { encoderErro = e; }
+    },
+    error: (e: any) => { encoderErro = e; }
+  });
+  try {
+    encoder.configure({ codec: 'mp4a.40.2', sampleRate, numberOfChannels: canais, bitrate: 160_000 });
+    const canaisDados = Array.from({ length: canais }, (_, c) => audioBuf.getChannelData(c));
+    const passo = 1024;
+    for (let inicio = 0; inicio < totalFrames; inicio += passo) {
+      if (encoderErro) throw encoderErro;
+      const qtd = Math.min(passo, totalFrames - inicio);
+      const dados = new Float32Array(qtd * canais);
+      for (let c = 0; c < canais; c++) dados.set(canaisDados[c].subarray(inicio, inicio + qtd), c * qtd);
+      const audioData = new W.AudioData({
+        format: 'f32-planar', sampleRate, numberOfFrames: qtd,
+        numberOfChannels: canais,
+        timestamp: Math.round((inicio / sampleRate) * 1_000_000),
+        data: dados
+      });
+      encoder.encode(audioData);
+      audioData.close();
+      if (inicio % (passo * 200) === 0) {
+        onProgresso?.(55 + Math.round((inicio / totalFrames) * 40));
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    }
+    if (encoderErro) throw encoderErro;
+    await encoder.flush();
+    if (encoderErro) throw encoderErro;
+  } finally {
+    try { if (encoder.state !== 'closed') encoder.close(); } catch { /* ignore */ }
+  }
+  muxer.finalize();
+  onProgresso?.(100);
+  return new Blob([(muxer.target as any).buffer], { type: 'video/mp4' });
+}
