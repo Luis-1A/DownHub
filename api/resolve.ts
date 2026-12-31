@@ -89,13 +89,22 @@ export default async function handler(req: any, res: any) {
         proxyAudioUrl,
         proxyImageUrl,
         proxyImages,
-        qualities: (media.qualities || []).map((q) => ({
-          ...q,
-          proxyUrl: urlEntrega(
-            q.url,
-            `${safeTitle}_${q.quality}.${(q.format || (media.mediaType === 'audio' ? 'M4A' : 'MP4')).toLowerCase()}`
-          )
-        }))
+        qualities: (media.qualities || []).map((q) => {
+          const nomeQ = `${safeTitle}_${q.quality}.${(q.format || (media.mediaType === 'audio' ? 'M4A' : 'MP4')).toLowerCase()}`;
+          // Qualidade só-vídeo (YouTube acima de 360p: acodec 'none')
+          // pelo proxy cru sai MUDA. Com faixa de áudio separada, a
+          // entrega da qualidade é o remux (vídeo + áudio, cópia de
+          // bytes); se o remux falhar, ele mesmo cai no vídeo normal —
+          // nunca impede de baixar.
+          const muda = (q as any).acodec === 'none' && media.audioUrl
+            && (!q.format || /^mp4$/i.test(q.format));
+          return {
+            ...q,
+            proxyUrl: muda
+              ? montarUrlRemux(q.url, media.audioUrl as string, nomeQ)
+              : urlEntrega(q.url, nomeQ)
+          };
+        })
       }
     });
   } catch (err: any) {
