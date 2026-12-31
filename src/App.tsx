@@ -505,6 +505,24 @@ export function App() {
   // Melhoria é automática (29/12/2026): sem botão/chips de escolha,
   // o sistema diagnostica e aplica sozinho no baixar.
   const [modoMelhoria] = useState<'auto' | 'desborrado' | 'nitido' | 'restaurar'>('auto');
+  // Interruptor no menu (3 barrinhas): a pessoa pode desligar a
+  // melhoria automática de vídeo. Desligado baixa o original, mas o
+  // áudio continua sendo sempre o melhor disponível. Preferência
+  // salva no aparelho; padrão ligado.
+  const [melhoriaAutomatica, setMelhoriaAutomatica] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('downhub:melhoria-automatica') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const alternarMelhoriaAutomatica = () => {
+    setMelhoriaAutomatica((v) => {
+      const novo = !v;
+      try { localStorage.setItem('downhub:melhoria-automatica', novo ? '1' : '0'); } catch {}
+      return novo;
+    });
+  };
   const [relatorioMelhoria, setRelatorioMelhoria] = useState<{
     motor: 'servidor' | 'navegador';
     modo: string;
@@ -2179,7 +2197,10 @@ export function App() {
     // pessoa cancelar, cai pro original rotulado — nunca bloqueia.
     // Qualidade específica escolhida (720p etc.) baixa o original
     // daquela qualidade, sem espera de processamento.
-    if (media && bestVideoUrl && !ehSlideshowFotos(media)
+    // Melhoria desligada no menu: pula a melhoria de vídeo e cai no
+    // caminho do original abaixo — que, com precisaMuxAudio, remonta
+    // com a melhor faixa de áudio. Áudio é sempre o melhor.
+    if (melhoriaAutomatica && media && bestVideoUrl && !ehSlideshowFotos(media)
       && (selectedQuality === 'auto' || selectedQuality === 'max')) {
       e.preventDefault();
       if (melhorando) { cancelarMelhoriaRef.current?.abort(); return; }
@@ -2411,6 +2432,33 @@ export function App() {
                   {tema === 'escuro' ? <Sun className="w-4 h-4 text-[var(--peach)]" /> : <Moon className="w-4 h-4 text-[var(--peach)]" />}
                   <span className="flex-1 text-left">{tema === 'escuro' ? 'Modo claro' : 'Modo escuro'}</span>
                   <span className="text-xs text-[var(--muted)]">{tema === 'escuro' ? 'Escuro agora' : 'Claro agora'}</span>
+                </button>
+
+                {/* MELHORIA AUTOMÁTICA: liga/desliga a melhoria de vídeo.
+                    O áudio é sempre o melhor, ligado ou desligado. */}
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={melhoriaAutomatica}
+                  onClick={alternarMelhoriaAutomatica}
+                  className="menu-linha"
+                >
+                  <Sparkles className="w-4 h-4 text-[var(--peach)]" />
+                  <span className="flex-1 text-left">
+                    Melhoria automática
+                    <span className="block text-xs font-normal text-[var(--muted)]">
+                      {melhoriaAutomatica ? 'Melhora o vídeo ao baixar' : 'Baixa o original, sem melhorar'}
+                      {' • áudio sempre o melhor'}
+                    </span>
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`relative flex-none w-11 h-6 rounded-full transition-colors ${melhoriaAutomatica ? 'bg-[var(--lilac)]' : 'bg-white/15'}`}
+                  >
+                    <span
+                      className={`absolute top-0.5 w-5 h-5 rounded-full bg-white transition-all ${melhoriaAutomatica ? 'left-[22px]' : 'left-0.5'}`}
+                    />
+                  </span>
                 </button>
 
                 {/* FORMATO: VÍDEO / ÁUDIO */}
@@ -3375,9 +3423,9 @@ export function App() {
                       </div>
                       <div className="text-[13px] opacity-90 font-normal mt-0.5">
                         {selectedQuality === 'auto'
-                          ? `Automática${maxAvailableHeight ? ` • ${maxAvailableHeight}p` : ''} • Melhoria automática${planoAparelho?.estimativa ? ` ${planoAparelho.estimativa}` : ''}`
+                          ? `Automática${maxAvailableHeight ? ` • ${maxAvailableHeight}p` : ''} • ${melhoriaAutomatica ? `Melhoria automática${planoAparelho?.estimativa ? ` ${planoAparelho.estimativa}` : ''}` : 'Original • Melhor áudio'}`
                           : selectedQuality === 'max'
-                            ? `Máxima${maxAvailableHeight ? ` • ${maxAvailableHeight}p` : ''} • Melhoria automática${planoAparelho?.estimativa ? ` ${planoAparelho.estimativa}` : ''}`
+                            ? `Máxima${maxAvailableHeight ? ` • ${maxAvailableHeight}p` : ''} • ${melhoriaAutomatica ? `Melhoria automática${planoAparelho?.estimativa ? ` ${planoAparelho.estimativa}` : ''}` : 'Original • Melhor áudio'}`
                             : `${selectedQuality.toUpperCase()} • ${downloadSpecs?.resLabel || topQualityLabel} • Original sem perda`}
                       </div>
                     </div>
