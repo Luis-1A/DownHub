@@ -57,6 +57,12 @@ interface Trilha {
   offsets: number[]; // por amostra, no arquivo de origem
   trak?: Caixa; // caixa original (quando veio de MP4)
   codec?: string;
+  // MP4 fragmentado (DASH do Reddit): amostras vêm dos moof/trun e as
+  // tabelas stsz/stts/ctts/stss do moov vêm vazias — reconstruir na saída.
+  fragmentado?: boolean;
+  duracoesTicks?: number[];
+  composicaoTicks?: number[];
+  sync?: boolean[];
 }
 
 function lerTrilha(buf: Buffer, trak: Caixa): Trilha | null {
@@ -84,10 +90,12 @@ function lerTrilha(buf: Buffer, trak: Caixa): Trilha | null {
     : undefined;
 
   const stsz = achar(buf, stbl.dados, stbl.fim, 'stsz');
-  if (!stsz || stsz.dados + 12 > buf.length) return null;
+  const qtdStsz = stsz && stsz.dados + 12 <= buf.length ? buf.readUInt32BE(stsz.dados + 8) : 0;
+  if (!qtdStsz) return lerTrilhaFragmentada(buf, trak, handler, timescale, codec);
+  if (!stsz) return null;
   const tamanhoFixo = buf.readUInt32BE(stsz.dados + 4);
-  const qtd = buf.readUInt32BE(stsz.dados + 8);
-  if (!qtd || qtd > 2_000_000) return null;
+  const qtd = qtdStsz;
+  if (qtd > 2_000_000) return null;
   const tamanhos: number[] = new Array(qtd);
   for (let i = 0; i < qtd; i++) {
     tamanhos[i] = tamanhoFixo || buf.readUInt32BE(stsz.dados + 12 + i * 4);
@@ -147,6 +155,83 @@ function lerTrilha(buf: Buffer, trak: Caixa): Trilha | null {
     if (offsets[i] < 0 || offsets[i] + tamanhos[i] > buf.length) return null;
   }
   return { handler, timescale, duracaoSec, tamanhos, duracoesSec, offsets, trak, codec };
+}
+
+// Amostras de MP4 fragmentado: moof/traf/trun na ordem do arquivo, com
+// os defaults do trex (mvex) quando o tfhd/trun omite duração/tamanho.
+function lerTrilhaFragmentada(
+  buf: Buffer, trak: Caixa, handler: string, timescale: number, codec?: string
+): Trilha | null {
+  const tkhd = achar(buf, trak.dados, trak.fim, 'tkhd');
+  if (!tkhd) return null;
+  const trackId = buf.readUInt32BE(tkhd.dados + (buf[tkhd.dados] === 1 ? 20 : 12));
+  const moov = achar(buf, 0, buf.length, 'moov');
+  const mvex = moov ? achar(buf, moov.dados, moov.fim, 'mvex') : undefined;
+  let durPadrao = 0, tamPadrao = 0, flagsPadrao = 0;
+  if (mvex) {
+    for (const trex of caixas(buf, mvex.dados, mvex.fim).filter((c) => c.tipo === 'trex')) {
+      if (buf.readUInt32BE(trex.dados + 4) !== trackId) continue;
+      durPadrao = buf.readUInt32BE(trex.dados + 12);
+      tamPadrao = buf.readUInt32BE(trex.dados + 16);
+      flagsPadrao = buf.readUInt32BE(trex.dados + 20);
+    }
+  }
+  const tamanhos: number[] = [];
+  const duracoesTicks: number[] = [];
+  const composicaoTicks: number[] = [];
+  const sync: boolean[] = [];
+  const offsets: number[] = [];
+  for (const moof of caixas(buf, 0, buf.length).filter((c) => c.tipo === 'moof')) {
+    for (const traf of caixas(buf, moof.dados, moof.fim).filter((c) => c.tipo === 'traf')) {
+      const tfhd = achar(buf, traf.dados, traf.fim, 'tfhd');
+      if (!tfhd || buf.readUInt32BE(tfhd.dados + 4) !== trackId) continue;
+      const tfFlags = buf.readUInt32BE(tfhd.dados) & 0xffffff;
+      let pos = tfhd.dados + 8;
+      let base = moof.inicio; // default-base-is-moof ou sem base explícita
+      if (tfFlags & 0x000001) { base = Number(buf.readBigUInt64BE(pos)); pos += 8; }
+      if (tfFlags & 0x000002) pos += 4;
+      let durTf = durPadrao, tamTf = tamPadrao, flagsTf = flagsPadrao;
+      if (tfFlags & 0x000008) { durTf = buf.readUInt32BE(pos); pos += 4; }
+      if (tfFlags & 0x000010) { tamTf = buf.readUInt32BE(pos); pos += 4; }
+      if (tfFlags & 0x000020) { flagsTf = buf.readUInt32BE(pos); pos += 4; }
+      let cursorDados = -1;
+      for (const trun of caixas(buf, traf.dados, traf.fim).filter((c) => c.tipo === 'trun')) {
+        const versao = buf[trun.dados];
+        const trFlags = buf.readUInt32BE(trun.dados) & 0xffffff;
+        const qtd = buf.readUInt32BE(trun.dados + 4);
+        if (!qtd || qtd > 2_000_000) return null;
+        let p = trun.dados + 8;
+        if (trFlags & 0x000001) { cursorDados = base + buf.readInt32BE(p); p += 4; }
+        let flagsPrimeira = -1;
+        if (trFlags & 0x000004) { flagsPrimeira = buf.readUInt32BE(p); p += 4; }
+        // Sem data-offset no primeiro trun, os dados vêm logo após o
+        // moof; nos seguintes, o cursor continua de onde parou.
+        if (cursorDados < 0) cursorDados = moof.fim;
+        for (let i = 0; i < qtd; i++) {
+          let dur = durTf, tam = tamTf, flags = i === 0 && flagsPrimeira >= 0 ? flagsPrimeira : flagsTf, cto = 0;
+          if (trFlags & 0x000100) { dur = buf.readUInt32BE(p); p += 4; }
+          if (trFlags & 0x000200) { tam = buf.readUInt32BE(p); p += 4; }
+          if (trFlags & 0x000400) { flags = buf.readUInt32BE(p); p += 4; }
+          if (trFlags & 0x000800) { cto = versao === 1 ? buf.readInt32BE(p) : buf.readUInt32BE(p); p += 4; }
+          if (!tam || !dur || cursorDados + tam > buf.length) return null;
+          tamanhos.push(tam);
+          duracoesTicks.push(dur);
+          composicaoTicks.push(cto);
+          sync.push(((flags >>> 16) & 1) === 0);
+          offsets.push(cursorDados);
+          cursorDados += tam;
+        }
+      }
+    }
+  }
+  if (tamanhos.length === 0 || tamanhos.length > 2_000_000) return null;
+  const duracoesSec = duracoesTicks.map((d) => d / timescale);
+  if (!(duracoesSec.reduce((a, b) => a + b, 0) > 0)) return null;
+  return {
+    handler, timescale, tamanhos, duracoesSec, offsets, trak, codec,
+    duracaoSec: duracoesSec.reduce((a, b) => a + b, 0),
+    fragmentado: true, duracoesTicks, composicaoTicks, sync
+  };
 }
 
 function trilhasDoMp4(buf: Buffer): { moov: Caixa; mvhd?: Caixa; trilhas: Trilha[] } | null {
@@ -260,15 +345,97 @@ function caixaStsc(chunks: Chunk[]): Buffer {
 }
 
 const CONTAINERES = new Set(['trak', 'mdia', 'minf', 'stbl', 'edts', 'dinf']);
-function reconstruirTrak(buf: Buffer, trak: Caixa, trackId: number, chunks: Chunk[]): Buffer {
+function caixaStts(duracoesTicks: number[]): Buffer {
+  const regras: { qtd: number; delta: number }[] = [];
+  for (const d of duracoesTicks) {
+    if (regras.length && regras[regras.length - 1].delta === d) regras[regras.length - 1].qtd++;
+    else regras.push({ qtd: 1, delta: d });
+  }
+  return caixa('stts', u32(0), u32(regras.length),
+    ...regras.flatMap((r) => [u32(r.qtd), u32(r.delta)]));
+}
+function caixaStsz(tamanhos: number[]): Buffer {
+  return caixa('stsz', u32(0), u32(0), u32(tamanhos.length), ...tamanhos.map(u32));
+}
+function caixaCtts(composicaoTicks: number[]): Buffer {
+  const regras: { qtd: number; offset: number }[] = [];
+  for (const o of composicaoTicks) {
+    if (regras.length && regras[regras.length - 1].offset === o) regras[regras.length - 1].qtd++;
+    else regras.push({ qtd: 1, offset: o });
+  }
+  const versao = composicaoTicks.some((o) => o < 0) ? 1 : 0;
+  return caixa('ctts', u32(versao << 24), u32(regras.length),
+    ...regras.flatMap((r) => [u32(r.qtd), u32(r.offset)]));
+}
+function caixaStss(sync: boolean[]): Buffer {
+  const numeros = sync.map((s, i) => (s ? i + 1 : 0)).filter(Boolean);
+  return caixa('stss', u32(0), u32(numeros.length), ...numeros.map(u32));
+}
+
+function reconstruirTrak(
+  buf: Buffer, trak: Caixa, trackId: number, chunks: Chunk[],
+  trilha?: Trilha, movieTimescale = 1000
+): Buffer {
+  const frag = trilha?.fragmentado ? trilha : null;
   const rec = (c: Caixa): Buffer => {
     if (c.tipo === 'stco' || c.tipo === 'co64') return caixaStco(chunks.map((ch) => ch.offsetSaida || 0));
     if (c.tipo === 'stsc') return caixaStsc(chunks);
+    if (frag && c.tipo === 'stts') return caixaStts(frag.duracoesTicks || []);
+    if (frag && c.tipo === 'stsz') return caixaStsz(frag.tamanhos);
+    if (frag && c.tipo === 'ctts') return caixaCtts(frag.composicaoTicks || []);
+    if (frag && c.tipo === 'stss') return caixaStss(frag.sync || []);
     if (c.tipo === 'tkhd') {
       const copia = Buffer.from(buf.subarray(c.inicio, c.fim));
       const versao = copia[8];
       copia.writeUInt32BE(trackId, versao === 1 ? 8 + 20 : 8 + 12);
+      // Fragmentado traz duração 0 no tkhd/mdhd: escreve a real.
+      if (frag && trilha) {
+        const durFilme = Math.round(trilha.duracaoSec * movieTimescale);
+        if (versao === 1) copia.writeBigUInt64BE(BigInt(durFilme), 8 + 28);
+        else copia.writeUInt32BE(durFilme >>> 0, 8 + 20);
+      }
       return copia;
+    }
+    if (frag && trilha && c.tipo === 'elst') {
+      // Fragmentado traz segment_duration 0 no elst (player lê duração
+      // zero); media_time (deslocamento de apresentação) fica como está.
+      const copia = Buffer.from(buf.subarray(c.inicio, c.fim));
+      const versao = copia[8];
+      const durFilme = Math.round(trilha.duracaoSec * movieTimescale);
+      if (copia.length >= (versao === 1 ? 8 + 8 + 16 : 8 + 8 + 12)) {
+        if (versao === 1) copia.writeBigUInt64BE(BigInt(durFilme), 8 + 8);
+        else copia.writeUInt32BE(durFilme >>> 0, 8 + 8);
+      }
+      return copia;
+    }
+    if (frag && trilha && c.tipo === 'mdhd') {
+      const copia = Buffer.from(buf.subarray(c.inicio, c.fim));
+      const versao = copia[8];
+      const durTicks = (trilha.duracoesTicks || []).reduce((a, b) => a + b, 0);
+      if (versao === 1) copia.writeBigUInt64BE(BigInt(durTicks), 8 + 24);
+      else copia.writeUInt32BE(durTicks >>> 0, 8 + 16);
+      return copia;
+    }
+    if (frag && trilha && c.tipo === 'stbl') {
+      const filhos = caixas(buf, c.dados, c.fim);
+      const tipos = new Set(filhos.map((f) => f.tipo));
+      const partes: Buffer[] = [];
+      for (const filho of filhos) {
+        partes.push(rec(filho));
+        if (filho.tipo === 'stsd') {
+          if (!tipos.has('stts')) partes.push(caixaStts(trilha.duracoesTicks || []));
+          if (!tipos.has('stsz')) partes.push(caixaStsz(trilha.tamanhos));
+          if (!tipos.has('ctts') && (trilha.composicaoTicks || []).some((o) => o !== 0)) {
+            partes.push(caixaCtts(trilha.composicaoTicks || []));
+          }
+          if (!tipos.has('stss') && (trilha.sync || []).some((s) => !s)) {
+            partes.push(caixaStss(trilha.sync || []));
+          }
+        }
+      }
+      if (!tipos.has('stco') && !tipos.has('co64')) partes.push(caixaStco(chunks.map((ch) => ch.offsetSaida || 0)));
+      if (!tipos.has('stsc')) partes.push(caixaStsc(chunks));
+      return caixa('stbl', ...partes);
     }
     if (CONTAINERES.has(c.tipo)) {
       return caixa(c.tipo, ...caixas(buf, c.dados, c.fim).map(rec));
@@ -376,6 +543,9 @@ export function remuxarVideoComAudio(videoBuf: Buffer, audioBuf: Buffer): Result
       tamanhos: trilhaAudio.tamanhos.slice(0, corte),
       duracoesSec: trilhaAudio.duracoesSec.slice(0, corte),
       offsets: trilhaAudio.offsets.slice(0, corte),
+      duracoesTicks: trilhaAudio.duracoesTicks?.slice(0, corte),
+      composicaoTicks: trilhaAudio.composicaoTicks?.slice(0, corte),
+      sync: trilhaAudio.sync?.slice(0, corte),
       duracaoSec: tempo
     };
     if (audioMp3) audioMp3 = { ...audioMp3, ...trilhaAudio };
@@ -415,10 +585,10 @@ export function remuxarVideoComAudio(videoBuf: Buffer, audioBuf: Buffer): Result
         u32(0), u32(0), ...[0x00010000, 0, 0, 0, 0x00010000, 0, 0, 0, 0x40000000].map(u32),
         ...[0, 0, 0, 0, 0, 0].map(u32), u32(3));
     }
-    const trakVideo = reconstruirTrak(videoBuf, trilhaVideo.trak!, 1, chunksVideo);
+    const trakVideo = reconstruirTrak(videoBuf, trilhaVideo.trak!, 1, chunksVideo, trilhaVideo, movieTimescale);
     const trakAudio = audioMp3
       ? trakMp3(audioMp3, 2, movieTimescale, chunksAudio)
-      : reconstruirTrak(audioBuf, trilhaAudio.trak!, 2, chunksAudio);
+      : reconstruirTrak(audioBuf, trilhaAudio.trak!, 2, chunksAudio, trilhaAudio, movieTimescale);
     return caixa('moov', mvhd, trakVideo, trakAudio);
   };
 
@@ -462,7 +632,9 @@ export function remuxarVideoComAudio(videoBuf: Buffer, audioBuf: Buffer): Result
 const HOSTS_PERMITIDOS = [
   '.cdninstagram.com', '.fbcdn.net', '.rapidcdn.app',
   '.tiktokcdn-us.com', '.tiktokcdn.com', '.tiktokv.com', '.tiktokv.us',
-  '.tiktok.com', '.muscdn.com', '.googlevideo.com'
+  '.tiktok.com', '.muscdn.com', '.googlevideo.com',
+  // Reddit: vídeo e áudio separados do DASH (v.redd.it) pro remux.
+  '.redd.it'
 ];
 function urlPermitida(raw: string): URL | null {
   try {
@@ -474,30 +646,96 @@ function urlPermitida(raw: string): URL | null {
   } catch { return null; }
 }
 
+const CABECALHOS_BAIXAR = (url: URL): Record<string, string> => ({
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+  'Accept-Encoding': 'identity',
+  Referer: /instagram|fbcdn/.test(url.hostname) ? 'https://www.instagram.com/' : /redd\.it$/.test(url.hostname) ? 'https://www.reddit.com/' : 'https://www.tiktok.com/'
+});
+
 async function baixar(url: URL, maxBytes: number): Promise<Buffer> {
-  const res = await fetch(url, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-      'Accept-Encoding': 'identity',
-      Referer: /instagram|fbcdn/.test(url.hostname) ? 'https://www.instagram.com/' : 'https://www.tiktok.com/'
-    },
-    redirect: 'follow',
-    signal: AbortSignal.timeout(55_000)
-  });
-  if (!res.ok || !res.body) throw new Error(`download falhou (${res.status})`);
-  const total = Number(res.headers.get('content-length') || 0);
-  if (total > maxBytes) throw new Error('arquivo grande demais pra remontar');
-  const partes: Buffer[] = [];
-  let lidos = 0;
-  const reader = res.body.getReader();
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    lidos += value.length;
-    if (lidos > maxBytes) { await reader.cancel().catch(() => {}); throw new Error('arquivo grande demais pra remontar'); }
-    partes.push(Buffer.from(value));
+  // O googlevideo estrangula conexão única (medido em 30/12/2026:
+  // simples ~12-45 KB/s, faixa Range ~575 KB/s; vídeo de 77 MB não
+  // fechou nos 55 s, o remux caiu no fallback e o download principal
+  // do YouTube saiu MUDO). Faixas Range paralelas furam o
+  // estrangulamento — mesmo truque do --http-chunk-size do yt-dlp.
+  // A primeira faixa já revela o tamanho total (content-range) e é
+  // reaproveitada; quem não aceita Range responde 200 e o corpo é
+  // lido do jeito simples. Falha nas faixas volta pro simples.
+  const TAMANHO_FAIXA = 2 * 1024 * 1024;
+  try {
+    const primeira = await fetch(url, {
+      headers: { ...CABECALHOS_BAIXAR(url), Range: `bytes=0-${TAMANHO_FAIXA - 1}` },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(50_000)
+    });
+    if (primeira.status === 206) {
+      const total = Number((primeira.headers.get('content-range') || '').split('/')[1] || 0);
+      const primeiroPedaco = Buffer.from(await primeira.arrayBuffer());
+      if (!total || total <= primeiroPedaco.length) return primeiroPedaco;
+      if (total > maxBytes) throw new Error('arquivo grande demais pra remontar');
+      const faixas: Array<[number, number]> = [];
+      for (let i = TAMANHO_FAIXA; i < total; i += TAMANHO_FAIXA) {
+        faixas.push([i, Math.min(i + TAMANHO_FAIXA, total) - 1]);
+      }
+      const pedacos: Buffer[] = new Array(faixas.length);
+      let proxima = 0;
+      const trabalhador = async () => {
+        while (proxima < faixas.length) {
+          const idx = proxima++;
+          const [inicioFaixa, fimFaixa] = faixas[idx];
+          const r = await fetch(url, {
+            headers: { ...CABECALHOS_BAIXAR(url), Range: `bytes=${inicioFaixa}-${fimFaixa}` },
+            redirect: 'follow',
+            signal: AbortSignal.timeout(50_000)
+          });
+          if (r.status !== 206) throw new Error(`faixa recusada (${r.status})`);
+          const buf = Buffer.from(await r.arrayBuffer());
+          if (buf.length !== fimFaixa - inicioFaixa + 1) throw new Error('faixa incompleta');
+          pedacos[idx] = buf;
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(8, faixas.length) }, trabalhador));
+      return Buffer.concat([primeiroPedaco, ...pedacos]);
+    }
+    if (primeira.ok && primeira.body) {
+      const total = Number(primeira.headers.get('content-length') || 0);
+      if (total > maxBytes) throw new Error('arquivo grande demais pra remontar');
+      const partes: Buffer[] = [];
+      let lidos = 0;
+      const reader = primeira.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        lidos += value.length;
+        if (lidos > maxBytes) { await reader.cancel().catch(() => {}); throw new Error('arquivo grande demais pra remontar'); }
+        partes.push(Buffer.from(value));
+      }
+      return Buffer.concat(partes);
+    }
+    throw new Error(`download falhou (${primeira.status})`);
+  } catch (err: any) {
+    if (String(err?.message || '').includes('grande demais')) throw err;
+    // Última tentativa simples, sem Range.
+    const res = await fetch(url, {
+      headers: CABECALHOS_BAIXAR(url),
+      redirect: 'follow',
+      signal: AbortSignal.timeout(55_000)
+    });
+    if (!res.ok || !res.body) throw new Error(`download falhou (${res.status})`);
+    const total = Number(res.headers.get('content-length') || 0);
+    if (total > maxBytes) throw new Error('arquivo grande demais pra remontar');
+    const partes: Buffer[] = [];
+    let lidos = 0;
+    const reader = res.body.getReader();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      lidos += value.length;
+      if (lidos > maxBytes) { await reader.cancel().catch(() => {}); throw new Error('arquivo grande demais pra remontar'); }
+      partes.push(Buffer.from(value));
+    }
+    return Buffer.concat(partes);
   }
-  return Buffer.concat(partes);
 }
 
 export function montarUrlRemux(videoUrl: string, audioUrl: string, filename: string): string {

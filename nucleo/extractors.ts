@@ -466,7 +466,7 @@ async function sondarMp4SemCache(url: string): Promise<SondaMp4 | null> {
     // archive.org/.archive.org: download do item redireciona pro
     // servidor do acervo (ia*.us.archive.org) — Range no moov mede o
     // áudio sem baixar o arquivo, mesmo com centenas de MB.
-    const permitidos = ['.cdninstagram.com', '.fbcdn.net', '.rapidcdn.app', '.tiktokcdn-us.com', '.tiktokcdn.com', '.tiktokv.com', '.tiktokv.us', '.tiktok.com', '.muscdn.com', '.bsky.social', '.bsky.network', '.r2.cloudflarestorage.com', '.streamable.com', '.archive.org'];
+    const permitidos = ['.cdninstagram.com', '.fbcdn.net', '.rapidcdn.app', '.tiktokcdn-us.com', '.tiktokcdn.com', '.tiktokv.com', '.tiktokv.us', '.tiktok.com', '.muscdn.com', '.bsky.social', '.bsky.network', '.r2.cloudflarestorage.com', '.streamable.com', '.archive.org', '.twimg.com', '.xvideos-cdn.com', '.rdtcdn.com', '.ypncdn.com', '.phncdn.com', '.sb-cdn.com'];
     // Sufixo com ponto casa subdomínio; o domínio pelado (archive.org)
     // casa exato — "evilarchive.org" nunca passa.
     const hostPermitido = (h: string) => permitidos.some((sufixo) => h === sufixo.slice(1) || h.endsWith(sufixo));
@@ -475,7 +475,15 @@ async function sondarMp4SemCache(url: string): Promise<SondaMp4 | null> {
       ? 'https://www.instagram.com/'
       : host.includes('bsky') ? 'https://bsky.app/'
       : host.endsWith('streamable.com') ? 'https://streamable.com/'
-      : host.endsWith('archive.org') ? 'https://archive.org/' : 'https://www.tiktok.com/';
+      : host.endsWith('archive.org') ? 'https://archive.org/'
+      : host.endsWith('twimg.com') ? 'https://x.com/'
+      // CDNs adultos exigem o Referer do site de origem (410/470 sem ele).
+      : host.endsWith('.rdtcdn.com') ? 'https://www.redtube.com/'
+      : host.endsWith('.ypncdn.com') ? 'https://www.youporn.com/'
+      : host.endsWith('.phncdn.com') ? 'https://www.pornhub.com/'
+      : host.endsWith('.xvideos-cdn.com') ? 'https://www.xvideos.com/'
+      : host.endsWith('.sb-cdn.com') ? 'https://spankbang.com/'
+      : 'https://www.tiktok.com/';
     // Redirect manual, salto a salto: cada destino precisa continuar
     // HTTPS e dentro da allowlist — nunca segue pra fora dela.
     const buscarRange = async (range: string, timeoutMs: number): Promise<Response | null> => {
@@ -654,6 +662,14 @@ export function urlVideoPossivel(u: unknown): u is string {
     if (/\.(jpe?g|png|webp|gif|avif|svg)(\?|$)/i.test(url.pathname)) return false;
     if (/\/thumb/i.test(url.pathname)) return false;
     if (/instagram\.com$/i.test(url.hostname) && /\/media\/?$/i.test(url.pathname)) return false;
+    // Página de player/embed é HTML, não arquivo (defeito 30/12/2026:
+    // og:video do Vimeo apontava pro player e o HTML saiu como .mp4).
+    // O progressive_redirect do Vimeo é arquivo e continua válido.
+    const host = url.hostname.toLowerCase();
+    if (host === 'player.vimeo.com' && /^\/video\/\d+/.test(url.pathname)) return false;
+    if ((host.endsWith('youtube.com') || host.endsWith('youtube-nocookie.com')) && /^\/embed\//.test(url.pathname)) return false;
+    if (host === 'player.twitch.tv' || host === 'clips.twitch.tv') return false;
+    if (/^\/(embed|player)(\/|$)/.test(url.pathname) && !/\.(mp4|webm|m3u8)(\?|$)/i.test(url.pathname)) return false;
     return true;
   } catch { return false; }
 }
@@ -1020,33 +1036,48 @@ export async function tryTwitterFX(url: string): Promise<ExtractedMedia | null> 
         const videoList = tweet?.media?.videos || (tweet?.media_extended && tweet.media_extended.filter((m: any) => m.type === 'video'));
         if (Array.isArray(videoList) && videoList.length > 0) {
           const vid = videoList[0];
-          const directUrl = vid.url;
-          const qualities: MediaQuality[] = [];
-
-          if (vid.variants && Array.isArray(vid.variants)) {
-            for (const variant of vid.variants) {
-              if (variant.content_type === 'video/mp4' && variant.url) {
-                const bitrateMatch = variant.url.match(/\/vid\/(\d+x\d+)\//);
-                const label = bitrateMatch ? bitrateMatch[1] : (variant.bitrate ? `${Math.round(variant.bitrate / 1000)}k` : 'MP4');
-                qualities.push({
-                  quality: label,
-                  label: `MP4 (${label})`,
-                  url: variant.url
-                });
-              }
-            }
-          }
+          // Variantes MP4 com a resolucao real: o caminho atual do CDN
+          // e /vid/avc1/2160x3840/ (o antigo era /vid/1280x720/), e
+          // rotular pelo bitrate ("25128k") embaralhava a ordem.
+          const variantesBrutas = Array.isArray(vid.variants) ? vid.variants
+            : Array.isArray(vid.formats) ? vid.formats : [];
+          const variantes = variantesBrutas
+            .filter((v: any) => v?.url && urlVideoPossivel(v.url)
+              && (v.content_type === 'video/mp4' || v.container === 'mp4' || /\.mp4(\?|$)/i.test(v.url)))
+            .map((v: any) => {
+              const m = String(v.url).match(/\/vid\/(?:[a-z0-9]+\/)?(\d+)x(\d+)\//i);
+              const width = Number(v.width) || (m ? Number(m[1]) : 0);
+              const height = Number(v.height) || (m ? Number(m[2]) : 0);
+              return { url: v.url as string, width, height, bitrate: Number(v.bitrate) || 0 };
+            })
+            .sort((a: any, b: any) => (b.width * b.height - a.width * a.height) || (b.bitrate - a.bitrate));
+          const qualities: MediaQuality[] = variantes.map((v: any) => ({
+            quality: v.width && v.height ? `${Math.min(v.width, v.height)}p` : 'mp4',
+            label: v.width && v.height ? `MP4 ${v.width}x${v.height}` : 'MP4',
+            url: v.url,
+            videoBitrateKbps: v.bitrate ? Math.round(v.bitrate / 1000) : undefined
+          }));
+          const melhor = variantes[0];
+          const directUrl = melhor?.url || vid.url;
+          if (!urlVideoPossivel(directUrl)) continue;
+          const duracaoBruta = Number(vid.duration_millis) > 0
+            ? Number(vid.duration_millis) / 1000
+            : Number(vid.duration) > 600 ? Number(vid.duration) / 1000
+            : Number(vid.duration) || 0;
 
           return {
             id: tweetId,
             title: tweet.text || 'X / Twitter Video',
             author: tweet.author?.name ? `@${tweet.author.screen_name} (${tweet.author.name})` : (username ? `@${username}` : 'Twitter User'),
-            duration: vid.duration ? Math.round(vid.duration / 1000) : 0,
+            duration: Math.round(duracaoBruta),
+            width: melhor?.width || undefined,
+            height: melhor?.height || undefined,
+            hasAudio: true,
             thumbnail: vid.thumbnail_url || tweet.media?.photos?.[0]?.url || '',
             platform: 'twitter',
             platformLabel: 'X (Twitter)',
             directVideoUrl: directUrl,
-            qualities: qualities.length > 0 ? sortQualitiesDescending(qualities) : [{ quality: 'hd', label: 'MP4 HD', url: directUrl }],
+            qualities: qualities.length > 0 ? qualities : [{ quality: 'original', label: 'MP4 original', url: directUrl }],
             views: tweet.views ? `${Number(tweet.views).toLocaleString()} views` : undefined,
             sourceUrl: url
           };
@@ -2092,88 +2123,402 @@ export async function tryInstagram(url: string): Promise<ExtractedMedia | null> 
 }
 
 // 2.2 Dedicated Reddit Extractor
+// O .json anônimo do post passou a responder 403 pra rede de datacenter
+// (medido 30/12/2026, www/old/api.reddit.com), então ele é só a primeira
+// tentativa. A via que funciona sem login é a página pública de embed
+// (embed.reddit.com), que expõe os MP4 "packaged-media" já com áudio em
+// cada resolução; sem packaged, o manifesto DASH público do v.redd.it
+// entrega vídeo e áudio separados e o remux do servidor junta os dois.
+// Nunca entregar só o fallback_url: ele é a trilha de vídeo muda.
+const UA_NAVEGADOR = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+function desescaparHtml(t: string): string {
+  return t.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\\\//g, '/');
+}
+
+async function audioRedditSeparado(baseVideo: string): Promise<string> {
+  // Nomes conhecidos da trilha de áudio ao lado do vídeo no v.redd.it.
+  for (const nome of ['CMAF_AUDIO_128.mp4', 'DASH_AUDIO_128.mp4', 'DASH_audio.mp4', 'audio']) {
+    const candidata = `${baseVideo}/${nome}`;
+    if (await urlEntregaViva(candidata)) return candidata;
+  }
+  return '';
+}
+
 export async function tryReddit(url: string): Promise<ExtractedMedia | null> {
+  const limpa = url.split('?')[0].replace(/\/+$/, '');
+  // Link direto do arquivo (v.redd.it/<id>): manifesto resolve sozinho.
+  const direto = limpa.match(/v\.redd\.it\/([A-Za-z0-9]+)/);
+  if (direto) {
+    const viaDash = await redditViaDash(direto[1], url, 'Reddit Video', 'Reddit', '');
+    if (viaDash) return viaDash;
+  }
+
+  // 1) JSON público do post (funciona em rede residencial; 403 no resto).
   try {
-    const cleanUrl = url.split('?')[0].replace(/\/+$/, '');
-    const jsonUrl = `${cleanUrl}.json`;
-    const res = await fetch(jsonUrl, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-      },
+    const res = await fetch(`${limpa}.json?raw_json=1`, {
+      headers: { 'User-Agent': UA_NAVEGADOR },
       signal: AbortSignal.timeout(6000)
     });
     if (res.ok) {
       const data = (await res.json()) as any;
-      const post = data?.[0]?.data?.children?.[0]?.data;
-      if (post) {
-        const title = post.title || 'Reddit Video';
-        const author = post.author ? `u/${post.author}` : 'Reddit User';
-        const thumbnail = post.thumbnail && post.thumbnail.startsWith('http') ? post.thumbnail : '';
-        const media = post.secure_media || post.media;
-        const redditVideo = media?.reddit_video;
-        if (redditVideo?.fallback_url) {
-          const videoUrl = redditVideo.fallback_url;
-          const height = redditVideo.height || 720;
+      let post = data?.[0]?.data?.children?.[0]?.data;
+      // Crosspost: a mídia mora no post pai.
+      if (post?.crosspost_parent_list?.[0]) post = post.crosspost_parent_list[0];
+      const redditVideo = (post?.secure_media || post?.media)?.reddit_video;
+      if (post && redditVideo?.fallback_url) {
+        const videoUrl = String(redditVideo.fallback_url).replace(/&amp;/g, '&');
+        const height = redditVideo.height || 720;
+        const base = videoUrl.split('?')[0].replace(/\/[^/]+$/, '');
+        const audioUrl = redditVideo.has_audio ? await audioRedditSeparado(base) : '';
+        return {
+          id: post.id || Date.now().toString(),
+          title: post.title || 'Reddit Video',
+          author: post.author ? `u/${post.author}` : 'Reddit',
+          duration: redditVideo.duration || 0,
+          thumbnail: post.thumbnail?.startsWith('http') ? post.thumbnail : '',
+          platform: 'reddit',
+          platformLabel: 'Reddit',
+          directVideoUrl: videoUrl,
+          audioUrl: audioUrl || undefined,
+          precisaMuxAudio: Boolean(audioUrl),
+          hasAudio: Boolean(audioUrl),
+          width: redditVideo.width || undefined,
+          height,
+          qualities: [
+            { quality: `${height}p`, label: `Reddit ${height}p${audioUrl ? ' (áudio no download)' : ''}`, url: videoUrl }
+          ],
+          sourceUrl: url
+        };
+      }
+    }
+  } catch {}
+
+  // 2) Página pública de embed: packaged-media com áudio, sem login.
+  try {
+    const partes = limpa.match(/reddit\.com\/(r\/[^/]+\/comments\/[A-Za-z0-9]+(?:\/[^/]*)?)/);
+    const embedUrl = partes
+      ? `https://embed.reddit.com/${partes[1]}/?embed=true`
+      : `https://embed.reddit.com${new URL(limpa).pathname}?embed=true`;
+    const res = await fetch(embedUrl, {
+      headers: { 'User-Agent': UA_NAVEGADOR },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (res.ok) {
+      const html = desescaparHtml(await res.text());
+      const packaged = [...new Set(
+        [...html.matchAll(/https:\/\/packaged-media\.redd\.it\/[^\s"'<>]+/g)].map((m) => m[0])
+      )];
+      const tituloSlug = limpa.split('/').filter(Boolean).pop() || '';
+      const titulo = html.match(/"post_title"[^}]*?"title":"([^"]+)"/)?.[1]
+        || tituloSlug.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
+        || 'Reddit Video';
+      const sub = limpa.match(/reddit\.com\/r\/([^/]+)/)?.[1];
+      const capa = html.match(/https:\/\/(?:external-preview|preview)\.redd\.it\/[^\s"'<>]+/)?.[0] || '';
+      if (packaged.length > 0) {
+        const qualities = packaged.map((u) => {
+          const h = Number(u.match(/res_(\d+)p/)?.[1] || 0);
+          return { quality: h ? `${h}p` : 'hd', label: `Reddit ${h ? `${h}p` : 'HD'} (com áudio)`, url: u, altura: h };
+        }).sort((a, b) => b.altura - a.altura)
+          .map(({ altura, ...q }) => q);
+        if (await urlEntregaViva(qualities[0].url)) {
           return {
-            id: post.id || Date.now().toString(),
-            title,
-            author,
-            duration: redditVideo.duration || 0,
-            thumbnail,
+            id: limpa.match(/comments\/([A-Za-z0-9]+)/)?.[1] || Date.now().toString(),
+            title: titulo,
+            author: sub ? `r/${sub}` : 'Reddit',
+            duration: 0,
+            thumbnail: capa,
             platform: 'reddit',
             platformLabel: 'Reddit',
-            directVideoUrl: videoUrl,
-            qualities: [
-              { quality: `${height}p`, label: `Reddit HD (${height}p)`, url: videoUrl }
-            ],
+            directVideoUrl: qualities[0].url,
+            hasAudio: true,
+            qualities,
             sourceUrl: url
           };
         }
+      }
+      // 3) Sem packaged: manifesto DASH público + remux com o áudio.
+      const idVideo = html.match(/v\.redd\.it\/([A-Za-z0-9]+)/)?.[1];
+      if (idVideo) {
+        const viaDash = await redditViaDash(idVideo, url, titulo, sub ? `r/${sub}` : 'Reddit', capa);
+        if (viaDash) return viaDash;
       }
     }
   } catch {}
   return null;
 }
 
-// 2.3 Dedicated Vimeo Extractor
-export async function tryVimeo(url: string): Promise<ExtractedMedia | null> {
-  const match = url.match(/vimeo\.com\/(?:channels\/(?:\w+\/)?|groups\/[^\/]*\/videos\/|album\/(?:\d+\/)?video\/|video\/|)(\d+)/);
-  if (match) {
-    const vimeoId = match[1];
-    try {
-      const res = await fetch(`https://player.vimeo.com/video/${vimeoId}/config`, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-        },
-        signal: AbortSignal.timeout(6000)
+async function redditViaDash(
+  idVideo: string, sourceUrl: string, title: string, author: string, thumbnail: string
+): Promise<ExtractedMedia | null> {
+  try {
+    const base = `https://v.redd.it/${idVideo}`;
+    const res = await fetch(`${base}/DASHPlaylist.mpd`, {
+      headers: { 'User-Agent': UA_NAVEGADOR },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!res.ok) return null;
+    const mpd = await res.text();
+    const dur = mpd.match(/mediaPresentationDuration="PT([\d.]+)S"/)?.[1];
+    const videos: { quality: string; label: string; url: string; altura: number; largura: number }[] = [];
+    let audioUrl = '';
+    for (const bloco of mpd.matchAll(/<Representation([^>]*)>([\s\S]*?)<\/Representation>/g)) {
+      const attrs = bloco[1];
+      const arquivo = bloco[2].match(/<BaseURL>([^<]+)<\/BaseURL>/)?.[1]?.trim();
+      if (!arquivo) continue;
+      // BaseURL é o nome exato do arquivo (DASH_720, sem .mp4: com a
+      // extensão o CDN responde 403 — medido 30/12/2026).
+      const arquivoUrl = arquivo.startsWith('http') ? arquivo : `${base}/${arquivo}`;
+      if (/mimeType="audio/.test(attrs)) { audioUrl = arquivoUrl; continue; }
+      const altura = Number(attrs.match(/height="(\d+)"/)?.[1] || 0);
+      const largura = Number(attrs.match(/width="(\d+)"/)?.[1] || 0);
+      if (altura) videos.push({
+        quality: `${altura}p`,
+        label: `Reddit ${altura}p`,
+        url: arquivoUrl, altura, largura
       });
-      if (res.ok) {
-        const data = (await res.json()) as any;
-        const videoInfo = data?.video;
-        const files = data?.request?.files?.progressive;
-        if (Array.isArray(files) && files.length > 0) {
-          const qualities = files.map((f: any) => ({
-            quality: f.quality || 'hd',
-            label: `Vimeo MP4 (${f.quality || 'HD'})`,
-            url: f.url
-          }));
-          const sorted = sortQualitiesDescending(qualities);
-          return {
-            id: vimeoId,
-            title: videoInfo?.title || 'Vimeo Video',
-            author: videoInfo?.owner?.name || 'Vimeo Creator',
-            duration: videoInfo?.duration || 0,
-            thumbnail: videoInfo?.thumbs?.['640'] || videoInfo?.thumbs?.['1280'] || '',
-            platform: 'vimeo',
-            platformLabel: 'Vimeo',
-            directVideoUrl: sorted[0].url,
-            qualities: sorted,
-            sourceUrl: url
-          };
-        }
-      }
-    } catch {}
+    }
+    if (videos.length === 0) return null;
+    videos.sort((a, b) => b.altura - a.altura);
+    const qualities = videos.map((v) => ({
+      quality: v.quality,
+      label: `Reddit ${v.quality}${audioUrl ? ' (áudio no download principal)' : ''}`,
+      url: v.url
+    }));
+    return {
+      id: idVideo,
+      title,
+      author,
+      duration: dur ? Math.round(Number(dur)) : 0,
+      thumbnail,
+      platform: 'reddit',
+      platformLabel: 'Reddit',
+      directVideoUrl: videos[0].url,
+      audioUrl: audioUrl || undefined,
+      precisaMuxAudio: Boolean(audioUrl),
+      hasAudio: Boolean(audioUrl),
+      width: videos[0].largura || undefined,
+      height: videos[0].altura,
+      qualities,
+      sourceUrl
+    };
+  } catch {
+    return null;
   }
+}
+
+// 2.3 Dedicated Vimeo Extractor
+// O config público do player entrega MP4 progressivo só quando o dono
+// permite; vídeo restrito vem com progressive vazio e HLS com DRM
+// (SAMPLE-AES/cbcs, medido 30/12/2026 no 76979871) — esse arquivo não
+// existe pra baixar sem login, e fingir que existe entregava o HTML do
+// player como .mp4. Nesse caso devolve a capa de reserva (título, capa
+// e duração reais) e quem chama ainda tenta Cobalt/yt-dlp atrás; se
+// ninguém entregar arquivo, a capa rotulada sai — nunca HTML disfarçado.
+export async function tryVimeo(url: string): Promise<ExtractedMedia | null> {
+  const match = url.match(/vimeo\.com\/(?:channels\/(?:\w+\/)?|groups\/[^/]*\/videos\/|album\/(?:\d+\/)?video\/|video\/|)(\d+)(?:\/([A-Za-z0-9]+))?/);
+  if (!match) return null;
+  const vimeoId = match[1];
+  const hash = match[2] && !/^\d+$/.test(match[2]) ? match[2] : '';
+  try {
+    const res = await fetch(`https://player.vimeo.com/video/${vimeoId}/config${hash ? `?h=${hash}` : ''}`, {
+      headers: { 'User-Agent': UA_NAVEGADOR, Referer: `https://vimeo.com/${vimeoId}` },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as any;
+    const videoInfo = data?.video;
+    if (!videoInfo) return null;
+    const capa = videoInfo?.thumbs?.['1280'] || videoInfo?.thumbs?.['640'] || videoInfo?.thumbnail_url || '';
+    const base = {
+      id: vimeoId,
+      title: videoInfo?.title || 'Vimeo Video',
+      author: videoInfo?.owner?.name || 'Vimeo',
+      duration: videoInfo?.duration || 0,
+      thumbnail: capa,
+      platform: 'vimeo',
+      platformLabel: 'Vimeo',
+      width: videoInfo?.width || undefined,
+      height: videoInfo?.height || undefined,
+      sourceUrl: url
+    };
+    const files = data?.request?.files?.progressive;
+    if (Array.isArray(files) && files.length > 0) {
+      const qualities = files
+        .filter((f: any) => f?.url && urlVideoPossivel(f.url))
+        .map((f: any) => ({
+          quality: f.height ? `${f.height}p` : (f.quality || 'hd'),
+          label: `Vimeo MP4 (${f.height ? `${f.height}p` : (f.quality || 'HD')})`,
+          url: f.url
+        }));
+      if (qualities.length > 0) {
+        const sorted = sortQualitiesDescending(qualities);
+        return { ...base, directVideoUrl: sorted[0].url, hasAudio: true, qualities: sorted };
+      }
+    }
+    // Sem progressivo: capa de reserva honesta, sem fingir MP4.
+    return {
+      ...base,
+      directVideoUrl: '',
+      mediaType: 'image' as const,
+      imageUrl: capa,
+      images: capa ? [capa] : [],
+      somenteCapa: true,
+      hasAudio: false,
+      qualities: [],
+      note: 'Este vídeo do Vimeo não libera arquivo público pra baixar (só player com DRM). A capa sai rotulada; o vídeo abre no Vimeo.'
+    };
+  } catch {}
+  return null;
+}
+
+// 2.4 Pinterest: o pin de vídeo expõe o MP4 na página pública
+// (videos/iht/expMp4/..._720w.mp4 e o video_list com HLS). O extrator
+// anterior só achava a capa e a rota devolvia a capa na hora, sem nem
+// tentar o arquivo (medido 30/12/2026: pin de vídeo virou JPG).
+// Candidato só entra depois de responder mídia de verdade no Range.
+export async function tryPinterestVideo(url: string): Promise<ExtractedMedia | null> {
+  try {
+    const pinId = url.match(/\/pin\/(\d+)/)?.[1] || '';
+    const pagina = pinId ? `https://www.pinterest.com/pin/${pinId}/` : url;
+    const res = await fetch(pagina, {
+      headers: { 'User-Agent': UA_NAVEGADOR, 'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8' },
+      signal: AbortSignal.timeout(10000),
+      redirect: 'follow'
+    });
+    if (!res.ok) return null;
+    const html = desescaparHtml(await res.text());
+
+    const candidatos = new Map<string, number>(); // url -> largura
+    for (const m of html.matchAll(/https:\/\/v\d\.pinimg\.com\/videos\/[^\s"'<>]+\.mp4/g)) {
+      const largura = Number(m[0].match(/_(\d+)w\.mp4/)?.[1] || 0);
+      candidatos.set(m[0], largura);
+    }
+    // Do HLS do video_list deriva o expMp4 irmão (mesmo hash/caminho).
+    for (const m of html.matchAll(/https:\/\/(v\d\.pinimg\.com\/videos\/iht)\/hls\/([0-9a-f]{2}\/[0-9a-f]{2}\/[0-9a-f]{2})\/([0-9a-f]+)\.m3u8/g)) {
+      const derivada = `https://${m[1]}/expMp4/${m[2]}/${m[3]}_720w.mp4`;
+      if (!candidatos.has(derivada)) candidatos.set(derivada, 720);
+    }
+    if (candidatos.size === 0) return null;
+
+    const ordenados = [...candidatos.entries()].sort((a, b) => b[1] - a[1]);
+    const vivos: { quality: string; label: string; url: string }[] = [];
+    for (const [candidata, largura] of ordenados.slice(0, 4)) {
+      if (await urlEntregaViva(candidata)) {
+        vivos.push({
+          quality: largura ? `${largura}w` : 'hd',
+          label: `Pinterest MP4${largura ? ` (${largura}w)` : ''}`,
+          url: candidata
+        });
+      }
+    }
+    if (vivos.length === 0) return null;
+
+    // A ordem das chaves do video_list varia entre respostas e a
+    // página traz video_list de pins relacionados também: vale o
+    // trecho cujo thumbnail/duração batem com o arquivo escolhido.
+    const hashArquivo = vivos[0].url.match(/([0-9a-f]{32})/)?.[1] || '';
+    let lista: { width: number; height: number; duration: number; thumbnail: string } | null = null;
+    for (const m of html.matchAll(/"video_list":/g)) {
+      const trecho = html.slice(m.index, m.index + 800);
+      const campo = (nome: string) => Number(trecho.match(new RegExp(`"${nome}":(\\d+)`))?.[1] || 0);
+      const candidata = {
+        width: campo('width'), height: campo('height'), duration: campo('duration'),
+        thumbnail: trecho.match(/"thumbnail":"([^"]+)"/)?.[1] || ''
+      };
+      if (!candidata.duration) continue;
+      if (hashArquivo && trecho.includes(hashArquivo)) { lista = candidata; break; }
+      if (!lista) lista = candidata;
+    }
+    const titulo = html.match(/<meta property="og:title" content="([^"]+)"/)?.[1]
+      || html.match(/<title>([^<]+)<\/title>/)?.[1]?.replace(/\s*\|\s*Pinterest\s*$/i, '')
+      || 'Pinterest Video';
+    const capa = lista?.thumbnail || html.match(/<meta property="og:image" content="([^"]+)"/)?.[1] || '';
+    return {
+      id: pinId || Date.now().toString(),
+      title: desescaparHtml(titulo).trim(),
+      author: 'Pinterest',
+      duration: lista?.duration ? Math.round(lista.duration / 1000) : 0,
+      thumbnail: capa,
+      platform: 'pinterest',
+      platformLabel: 'Pinterest',
+      directVideoUrl: vivos[0].url,
+      hasAudio: true,
+      width: lista?.width || undefined,
+      height: lista?.height || undefined,
+      qualities: vivos,
+      sourceUrl: url
+    };
+  } catch {}
+  return null;
+}
+
+// 2.5 Twitch clip: GraphQL público do próprio player web (sem login do
+// visitante) devolve os MP4 do clip em cada qualidade. Antes o clip só
+// saía via Cobalt; clip apagado caía na capa com o logo da Twitch.
+// VOD/live seguem na rede existente (Cobalt/yt-dlp).
+export async function tryTwitchClip(url: string): Promise<ExtractedMedia | null> {
+  const slug = url.match(/clips\.twitch\.tv\/([A-Za-z0-9_-]+)/)?.[1]
+    || url.match(/twitch\.tv\/[^/]+\/clip\/([A-Za-z0-9_-]+)/)?.[1]
+    || url.match(/m\.twitch\.tv\/clip\/([A-Za-z0-9_-]+)/)?.[1];
+  if (!slug) return null;
+  try {
+    const res = await fetch('https://gql.twitch.tv/gql', {
+      method: 'POST',
+      headers: {
+        // Client-Id público do player web da Twitch (o mesmo que a
+        // página do clip usa sem conta).
+        'Client-Id': 'kimne78kx3ncx6brgo4mv6wki5h1ko',
+        'Content-Type': 'application/json',
+        'User-Agent': UA_NAVEGADOR
+      },
+      body: JSON.stringify({
+        query: 'query($slug:ID!){clip(slug:$slug){title durationSeconds thumbnailURL broadcaster{displayName login} curator{displayName} playbackAccessToken(params:{platform:"web",playerBackend:"mediaplayer",playerType:"site"}){signature value} videoQualities{quality sourceURL frameRate}}}',
+        variables: { slug }
+      }),
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as any;
+    const clip = data?.data?.clip;
+    // sourceURL pelada responde 401: o arquivo exige sig+token do
+    // playbackAccessToken público (medido 30/12/2026).
+    const token = clip?.playbackAccessToken;
+    const assinar = (u: string) => token?.signature && token?.value
+      ? `${u}${u.includes('?') ? '&' : '?'}sig=${encodeURIComponent(token.signature)}&token=${encodeURIComponent(token.value)}`
+      : u;
+    const fontes = (clip?.videoQualities || [])
+      .filter((q: any) => q?.sourceURL && urlVideoPossivel(q.sourceURL))
+      .map((q: any) => ({ ...q, sourceURL: assinar(q.sourceURL) }));
+    if (!clip || fontes.length === 0) return null;
+    const qualities = fontes
+      .map((q: any) => ({
+        quality: `${q.quality}p`,
+        label: `Twitch ${q.quality}p${q.frameRate ? ` ${Math.round(q.frameRate)}fps` : ''}`,
+        url: q.sourceURL,
+        altura: Number(q.quality) || 0
+      }))
+      .sort((a: any, b: any) => b.altura - a.altura)
+      .map(({ altura, ...q }: any) => q);
+    // Só entrega clip cujo arquivo responde mídia agora; senão a rede
+    // existente (Cobalt/yt-dlp) tenta atrás, sem capa disfarçada.
+    if (!(await urlEntregaViva(qualities[0].url))) return null;
+    return {
+      id: slug,
+      title: clip.title || 'Twitch Clip',
+      author: clip.broadcaster?.displayName || clip.broadcaster?.login || 'Twitch',
+      duration: clip.durationSeconds || 0,
+      thumbnail: clip.thumbnailURL || '',
+      platform: 'twitch',
+      platformLabel: 'Twitch',
+      directVideoUrl: qualities[0].url,
+      hasAudio: true,
+      height: Number(qualities[0]?.quality.replace('p', '')) || undefined,
+      qualities,
+      sourceUrl: url
+    };
+  } catch {}
   return null;
 }
 
@@ -2467,7 +2812,9 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
             format: f.ext,
             size: sizeMb,
             // @ts-ignore campos extras p/ mux
-            acodec: f.acodec, vcodec: f.vcodec, heightNum: height, tbr: f.tbr || 0, score
+            acodec: f.acodec, vcodec: f.vcodec, heightNum: height,
+            widthNum: f.width || (f.resolution ? parseInt(f.resolution.split('x')[0], 10) : 0),
+            filesizeNum: f.filesize || f.filesize_approx || 0, tbr: f.tbr || 0, score
           });
         }
       }
@@ -2478,7 +2825,15 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
 
     // Pick top resolution; YouTube top is video-only: mux best audio (copy)
     // Principal: maior MP4 que o mux aguenta (<=1080p); 4K mudo nunca é o padrão
-    const topQ: any = sortedQualities.find((q: any) => q.format === 'mp4' && (q.heightNum || 0) <= 1080) || sortedQualities[0] || {};
+    // Principal precisa caber no tempo da função pra remontar com áudio:
+    // 1080p de vídeo longo (77 MB medidos) estoura e o fallback sai mudo.
+    // 720p com som ganha de 1080p mudo; o 1080p continua no seletor.
+    const TETO_PRINCIPAL_BYTES = 48 * 1024 * 1024;
+    const topQ: any = sortedQualities.find((q: any) =>
+      q.format === 'mp4' && (q.heightNum || 0) <= 1080
+      && (!q.filesizeNum || q.filesizeNum <= TETO_PRINCIPAL_BYTES))
+      || sortedQualities.find((q: any) => q.format === 'mp4' && (q.heightNum || 0) <= 1080)
+      || sortedQualities[0] || {};
     const topVideoUrl = topQ.url || info.url || '';
     const topMudo = !topQ.acodec || topQ.acodec === 'none';
     const precisaMuxAudio = Boolean(topMudo && bestAudioUrl);
@@ -2502,8 +2857,11 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
       views: info.view_count ? `${Number(info.view_count).toLocaleString()} views` : undefined,
       description: info.description ? info.description.slice(0, 200) : undefined,
       sourceUrl: url,
-      height: info.height || (info.resolution ? parseInt(info.resolution.split('x')[1], 10) : undefined),
-      width: info.width || (info.resolution ? parseInt(info.resolution.split('x')[0], 10) : undefined),
+      // Dimensão do arquivo que será entregue (topQ), não a do formato
+      // padrão que o yt-dlp escolheu sozinho (medido em 30/12/2026:
+      // resolve dizia 640x360 entregando 1920x1080).
+      height: topQ.heightNum || info.height || (info.resolution ? parseInt(info.resolution.split('x')[1], 10) : undefined),
+      width: topQ.widthNum || info.width || (info.resolution ? parseInt(info.resolution.split('x')[0], 10) : undefined),
       fps: info.fps ? Math.round(info.fps) : undefined,
       filesize: info.filesize || info.filesize_approx || undefined,
       filesizeText: info.filesize ? `${(info.filesize / (1024 * 1024)).toFixed(1)} MB` : (info.filesize_approx ? `~${(info.filesize_approx / (1024 * 1024)).toFixed(1)} MB` : undefined),
@@ -2519,48 +2877,247 @@ export async function tryYtDlp(url: string): Promise<ExtractedMedia | null> {
 }
 
 // 5. Direct HTML scraper for Adult sites & Web OpenGraph
+// Entidades HTML em atributo (og:video vem com &amp;): sem decodificar,
+// a URL assinada do CDN quebra (&amp;hash=...) e o download da 404/470.
+function decodificarEntidadesHtml(texto: string): string {
+  return texto
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0?39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
+}
+
+// Array JSON embutido na pagina (mediaDefinitions do RedTube/YouPorn):
+// recorta pelo balanceamento de colchetes, respeitando strings.
+function extrairArrayJsonApos(html: string, marcador: string): any[] | null {
+  const i = html.indexOf(marcador);
+  if (i < 0) return null;
+  const inicio = html.indexOf('[', i);
+  if (inicio < 0) return null;
+  let profundidade = 0;
+  let emString = false;
+  let escapado = false;
+  for (let k = inicio; k < html.length; k++) {
+    const c = html[k];
+    if (emString) {
+      if (escapado) escapado = false;
+      else if (c === '\\') escapado = true;
+      else if (c === '"') emString = false;
+    } else if (c === '"') emString = true;
+    else if (c === '[') profundidade++;
+    else if (c === ']') {
+      profundidade--;
+      if (profundidade === 0) {
+        try { return JSON.parse(html.slice(inicio, k + 1)); } catch { return null; }
+      }
+    }
+  }
+  return null;
+}
+
 export async function tryDirectHtmlScrape(url: string): Promise<ExtractedMedia | null> {
+  const cabecalhosPagina = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.9,pt;q=0.8',
+    'Cookie': 'age_verified=1; platform=pc; country=US;'
+  };
+  const buscarPagina = async (u: string): Promise<string | null> => {
+    try {
+      const res = await fetch(u, { headers: cabecalhosPagina, signal: AbortSignal.timeout(7000) });
+      if (!res.ok) { await res.body?.cancel().catch(() => {}); return null; }
+      return await res.text();
+    } catch { return null; }
+  };
+
   try {
-    const res = await fetch(url, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.9,pt;q=0.8',
-        'Cookie': 'age_verified=1; platform=pc;'
-      },
-      signal: AbortSignal.timeout(7000)
-    });
-    if (!res.ok) return null;
-    const html = await res.text();
     const platform = detectPlatform(url);
+    let html = await buscarPagina(url);
+
+    // XVideos sem o slug no link (/video.<id>/ sozinho) responde 404 na
+    // pagina do video, mas o embedframe/<id> publico traz o mesmo player.
+    if (platform.key === 'xvideos' && (!html || !html.includes('setVideoUrl'))) {
+      const idMatch = url.match(/\/video\.([a-z0-9]+)/i) || url.match(/\/embedframe\/([a-z0-9]+)/i);
+      if (idMatch) {
+        const embed = await buscarPagina(`https://www.xvideos.com/embedframe/${idMatch[1]}`);
+        if (embed && embed.includes('setVideoUrl')) html = embed;
+      }
+    }
+    if (!html) return null;
 
     // Title
     const titleMatch = html.match(/<title>([^<]+)<\/title>/i) || html.match(/<meta property="og:title" content="([^"]+)"/i);
-    const rawTitle = titleMatch ? titleMatch[1].replace(/ - XVIDEOS\.COM| - RedTube/gi, '').trim() : `${platform.label} Media`;
+    const rawTitle = titleMatch
+      ? decodificarEntidadesHtml(titleMatch[1]).replace(/ - XVIDEOS\.COM| - RedTube| - YouPorn| \| SpankBang/gi, '').trim()
+      : `${platform.label} Media`;
 
     // Thumbnail
     const thumbMatch = html.match(/<meta property="og:image" content="([^"]+)"/i) ||
                        html.match(/<meta property="twitter:image" content="([^"]+)"/i) ||
-                       html.match(/poster="([^"]+)"/i);
-    const thumbnail = thumbMatch ? thumbMatch[1] : '';
+                       html.match(/poster="([^"]+)"/i) ||
+                       html.match(/html5player\.setThumbUrl\('([^']+)'\)/i);
+    const thumbnail = thumbMatch ? decodificarEntidadesHtml(thumbMatch[1]) : '';
 
-    // Video streams
+    // Duracao declarada na pagina (quando existe); sem ela fica 0 e a
+    // sonda do MP4 preenche depois. Nada inventado.
+    const durMatch = html.match(/<meta property="og:video:duration" content="(\d+)"/i) ||
+                     html.match(/"videoDuration"\s*:\s*"?(\d+)/i) ||
+                     html.match(/\bvideoDuration\s*:\s*(\d+)/i);
+    const duration = durMatch ? Number(durMatch[1]) : 0;
+
     const qualities: MediaQuality[] = [];
-    
-    // XVideos html5player
+    const jaTem = (u: string) => qualities.some((q) => q.url === u);
+
+    // XVideos html5player: High/Low nao sao 720p/360p fixos (o High de
+    // um teste real era 854x480). Rotulo pela altura medida na sonda do
+    // moov; sem sonda, "alta"/"baixa" sem numero inventado.
     const xvHigh = html.match(/html5player\.setVideoUrlHigh\('([^']+)'\)/i);
     const xvLow = html.match(/html5player\.setVideoUrlLow\('([^']+)'\)/i);
     const xvHls = html.match(/html5player\.setVideoHLS\('([^']+)'\)/i);
-    if (xvHigh) qualities.push({ quality: '720p', label: 'Alta Definição (720p)', url: xvHigh[1] });
-    if (xvLow) qualities.push({ quality: '360p', label: 'Padrão (360p)', url: xvLow[1] });
-    if (xvHls && qualities.length === 0) qualities.push({ quality: 'hls', label: 'HLS Stream', url: xvHls[1] });
+    const candidatosXv = [
+      ...(xvHigh ? [{ rotuloSemSonda: 'alta', url: decodificarEntidadesHtml(xvHigh[1]) }] : []),
+      ...(xvLow && xvLow[1] !== xvHigh?.[1] ? [{ rotuloSemSonda: 'baixa', url: decodificarEntidadesHtml(xvLow[1]) }] : [])
+    ];
+    for (const candidato of candidatosXv) {
+      if (jaTem(candidato.url)) continue;
+      const sonda = await sondarMp4(candidato.url).catch(() => null);
+      if (sonda?.height) {
+        qualities.push({ quality: `${sonda.height}p`, label: `MP4 ${sonda.height}p`, url: candidato.url, format: 'mp4' });
+      } else {
+        qualities.push({ quality: candidato.rotuloSemSonda, label: `MP4 (${candidato.rotuloSemSonda})`, url: candidato.url, format: 'mp4' });
+      }
+    }
+    if (xvHls && qualities.length === 0) {
+      qualities.push({ quality: 'hls', label: 'HLS (stream)', url: decodificarEntidadesHtml(xvHls[1]) });
+    }
 
-    // OpenGraph og:video
-    const ogVideo = html.match(/<meta property="og:video(?::url)?" content="([^"]+)"/i) ||
-                    html.match(/<meta name="twitter:player:stream" content="([^"]+)"/i) ||
-                    html.match(/<video[^>]+src="([^"]+)"/i);
-    if (ogVideo && qualities.length === 0) {
-      qualities.push({ quality: 'hd', label: 'MP4 Video', url: ogVideo[1] });
+    // RedTube/YouPorn (mesma rede): a pagina traz mediaDefinitions com
+    // um endpoint JSON publico (/media/mp4?s=...) que lista os MP4 por
+    // qualidade. O og:video sozinho era um 240p com &amp; quebrado no
+    // RedTube e a pagina do player embutido (sem arquivo) no YouPorn.
+    if (qualities.length === 0) {
+      const definicoes = extrairArrayJsonApos(html, 'mediaDefinitions') || [];
+      const coletar = async (formato: string): Promise<void> => {
+        for (const definicao of definicoes) {
+          if (definicao?.format !== formato || typeof definicao?.videoUrl !== 'string') continue;
+          const destino = new URL(decodificarEntidadesHtml(definicao.videoUrl), url).toString();
+          if (/\.(mp4|m3u8)(\?|$)/i.test(destino)) {
+            const altura = String(definicao.quality || '').match(/(\d{3,4})/)?.[1];
+            if (!jaTem(destino)) {
+              qualities.push({
+                quality: formato === 'mp4' && altura ? `${altura}p` : formato,
+                label: formato === 'mp4' && altura ? `MP4 ${altura}p` : formato.toUpperCase(),
+                url: destino,
+                format: formato
+              });
+            }
+            continue;
+          }
+          // Endpoint remoto: devolve a lista de arquivos por qualidade.
+          try {
+            const res = await fetch(destino, {
+              headers: { ...cabecalhosPagina, Referer: url },
+              signal: AbortSignal.timeout(7000)
+            });
+            if (!res.ok) continue;
+            const itens = await res.json().catch(() => null);
+            if (!Array.isArray(itens)) continue;
+            for (const item of itens) {
+              if (item?.format !== formato || typeof item?.videoUrl !== 'string') continue;
+              const arquivo = decodificarEntidadesHtml(item.videoUrl);
+              if (jaTem(arquivo)) continue;
+              const altura = String(item.quality || '').match(/(\d{3,4})/)?.[1] ||
+                arquivo.match(/(\d{3,4})[pP][_-]/)?.[1];
+              qualities.push({
+                quality: formato === 'mp4' && altura ? `${altura}p` : formato,
+                label: formato === 'mp4' && altura ? `MP4 ${altura}p` : formato.toUpperCase(),
+                url: arquivo,
+                format: formato
+              });
+            }
+          } catch {}
+        }
+      };
+      await coletar('mp4');
+      if (qualities.length === 0) await coletar('hls');
+    }
+
+    // SpankBang: variaveis stream_url_<qualidade> na pagina; sem elas,
+    // o endpoint publico /api/videos/stream com a data-streamkey da
+    // propria pagina. (A pagina em si pode vir barrada por desafio
+    // anti-bot no IP do servidor; ai nao ha o que extrair sem sessao
+    // do visitante, e o fluxo segue pros proximos extratores.)
+    if (qualities.length === 0 && platform.key === 'spankbang') {
+      const adicionarStream = (id: string, arquivoBruto: string) => {
+        const arquivo = decodificarEntidadesHtml(arquivoBruto);
+        if (!/^https?:\/\//.test(arquivo) || jaTem(arquivo)) return;
+        const altura = id.match(/(\d{3,4})p/i)?.[1] || arquivo.match(/(\d{3,4})[pP][_-]/)?.[1];
+        if (/\.mp4(\?|$)/i.test(arquivo)) {
+          qualities.push({
+            quality: altura ? `${altura}p` : 'original',
+            label: altura ? `MP4 ${altura}p` : 'MP4 (original)',
+            url: arquivo,
+            format: 'mp4'
+          });
+        } else if (/\.m3u8(\?|$)/i.test(arquivo) && qualities.length === 0) {
+          qualities.push({ quality: 'hls', label: 'HLS (stream)', url: arquivo });
+        }
+      };
+      for (const m of html.matchAll(/stream_url_([^\s=]+)\s*=\s*(["'])((?:(?!\2).)+)\2/g)) {
+        adicionarStream(m[1], m[3]);
+      }
+      if (qualities.length === 0) {
+        const chave = html.match(/data-streamkey\s*=\s*(["'])((?:(?!\1).)+)\1/i)?.[2];
+        if (chave) {
+          try {
+            const res = await fetch('https://spankbang.com/api/videos/stream', {
+              method: 'POST',
+              headers: {
+                ...cabecalhosPagina,
+                'Content-Type': 'application/x-www-form-urlencoded',
+                Referer: url,
+                'X-Requested-With': 'XMLHttpRequest'
+              },
+              body: new URLSearchParams({ id: chave, data: '0' }).toString(),
+              signal: AbortSignal.timeout(7000)
+            });
+            const dados = res.ok ? await res.json().catch(() => null) : null;
+            if (dados && typeof dados === 'object') {
+              for (const [id, valor] of Object.entries(dados)) {
+                const arquivo = Array.isArray(valor) ? valor[0] : valor;
+                if (typeof arquivo === 'string') adicionarStream(id, arquivo);
+              }
+            }
+          } catch {}
+        }
+      }
+    }
+
+    // OpenGraph og:video: so quando aponta pra arquivo de midia de
+    // verdade. Pagina de player embutido nao e download (era o caso do
+    // YouPorn: og:video = /embed/<id>/, e o resultado virava so capa).
+    if (qualities.length === 0) {
+      const ogVideo = html.match(/<meta property="og:video(?::url)?" content="([^"]+)"/i) ||
+                      html.match(/<meta name="twitter:player:stream" content="([^"]+)"/i) ||
+                      html.match(/<video[^>]+src="([^"]+)"/i);
+      const arquivoOg = ogVideo ? decodificarEntidadesHtml(ogVideo[1]) : '';
+      // União das duas validações: arquivo .mp4/.m3u8 entra direto
+      // (CDN adulto sem Referer responde 410 à sonda, mas o proxy
+      // entrega com o Referer certo); og sem extensão de arquivo só
+      // entra se for URL de vídeo possível E responder mídia viva —
+      // página de player/embed nunca sai como download.
+      if (arquivoOg && urlVideoPossivel(arquivoOg)
+          && (/\.(mp4|m3u8)(\?|$)/i.test(arquivoOg) || await urlEntregaViva(arquivoOg))) {
+        const altura = arquivoOg.match(/(\d{3,4})[pP][_-]/)?.[1];
+        qualities.push({
+          quality: altura ? `${altura}p` : 'original',
+          label: altura ? `MP4 ${altura}p` : 'MP4 (original)',
+          url: arquivoOg,
+          format: /\.m3u8(\?|$)/i.test(arquivoOg) ? 'hls' : 'mp4'
+        });
+      }
     }
 
     if (qualities.length > 0) {
@@ -2569,7 +3126,7 @@ export async function tryDirectHtmlScrape(url: string): Promise<ExtractedMedia |
         id: Date.now().toString(),
         title: rawTitle,
         author: platform.label,
-        duration: 0,
+        duration,
         thumbnail,
         platform: platform.key,
         platformLabel: platform.label,
@@ -2690,6 +3247,19 @@ async function aplicarSondaMp4(media: ExtractedMedia): Promise<ExtractedMedia> {
   return media;
 }
 
+
+// Pagina de cadastro/login (post inexistente, privado ou codigo que
+// nao e do Threads) expoe a arte generica do servico como og:image.
+// Isso nao e capa do post: descartar e falhar honesto, nunca entregar
+// a arte de cadastro disfarcada de midia.
+export function ehCapaGenerica(media: ExtractedMedia | null): boolean {
+  if (!media || media.directVideoUrl || media.audioUrl) return false;
+  const img = media.imageUrl || media.thumbnail || '';
+  if (/static\.cdninstagram\.com\/rsrc\.php\//i.test(img)) return true;
+  return /^(cadastre-se no threads|join threads|threads\s*[\u2022\-]|log in\b|entrar\b)/i.test((media.title || '').trim())
+    && /threads/i.test(media.title || '');
+}
+
 // Master Resolve Function: Runs the fastest targeted strategy first, then falls back
 async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' = 'auto'): Promise<ExtractedMedia | null> {
   const url = rawUrl.trim();
@@ -2756,7 +3326,7 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
   // 3. Twitter / X: try FXTwitter / VxTwitter first, then yt-dlp
   if (platform.key === 'twitter') {
     const fx = await tryTwitterFX(url);
-    if (fx) return fx;
+    if (fx) return aplicarSondaMp4(fx);
     let ytdl = await tryYtDlp(url);
     if (!ytdl) ytdl = await tryYtDlp(url); // antibot intermitente: 1 retry
     if (ytdl) return ytdl;
@@ -2768,7 +3338,7 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
     if (yt) return yt;
   }
 
-  // 5. Reddit: Dedicated JSON extractor + yt-dlp
+  // 5. Reddit: JSON/embed/DASH próprios + yt-dlp
   if (platform.key === 'reddit') {
     const red = await tryReddit(url);
     if (red) return red;
@@ -2777,19 +3347,34 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
     if (ytdl) return ytdl;
   }
 
-  // 6. Vimeo: Dedicated player config + yt-dlp
+  // Capa de reserva declarada antes do Cobalt: Vimeo sem progressivo e
+  // Pinterest só-capa ficam guardados enquanto arquivo de verdade é
+  // tentado atrás; a reserva vence o og genérico (que já entregou HTML
+  // de player como MP4) e garante que ninguém sai de mãos vazias.
+  let reservaCapa: ExtractedMedia | null = null;
+
+  // 6. Vimeo: config do player + yt-dlp; capa vira reserva pro Cobalt
   if (platform.key === 'vimeo') {
     const vim = await tryVimeo(url);
-    if (vim) return vim;
+    if (vim?.directVideoUrl) return vim;
+    if (vim) reservaCapa = vim;
     let ytdl = await tryYtDlp(url);
     if (!ytdl) ytdl = await tryYtDlp(url); // antibot intermitente: 1 retry
     if (ytdl) return ytdl;
   }
 
+  // 6b. Twitch clip: GraphQL público do player, antes do Cobalt
+  if (platform.key === 'twitch') {
+    const clip = await tryTwitchClip(url);
+    if (clip) return clip;
+  }
+
   // 7. Adult platforms: direct HTML scraper first, then yt-dlp
   if (['xvideos', 'redtube', 'spankbang', 'youporn'].includes(platform.key)) {
     const htmlScrape = await tryDirectHtmlScrape(url);
-    if (htmlScrape) return htmlScrape;
+    // Sonda do MP4 principal: altura/duracao/bitrate reais medidos no
+    // moov (o rotulo de qualidade da pagina nem sempre e a altura).
+    if (htmlScrape) return aplicarSondaMp4(htmlScrape);
     let ytdl = await tryYtDlp(url);
     if (!ytdl) ytdl = await tryYtDlp(url); // antibot intermitente: 1 retry
     if (ytdl) return ytdl;
@@ -2803,13 +3388,18 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
   // SoundCloud nem isso).
   if (platform.key === 'kwai') { const k = await tryKwai(url); if (k) return k; }
   if (platform.key === 'telegram') { const t = await tryTelegram(url); if (t) return t; }
-  if (platform.key === 'pinterest') { const pin = await tryPinterest(url); if (pin) return pin; }
+  if (platform.key === 'pinterest') {
+    const pinVideo = await tryPinterestVideo(url);
+    if (pinVideo) return pinVideo;
+    const pin = await tryPinterest(url);
+    if (pin?.directVideoUrl) return pin;
+    if (pin) reservaCapa = pin;
+  }
 
   // SoundCloud/Facebook só-capa: a capa fica de reserva. Definitiva
   // (DRM, prévia, foto de embed) devolve já; senão o Cobalt ainda tenta
   // o arquivo atrás do extrator próprio, e a reserva garante que
   // ninguém sai de mãos vazias se ele também falhar.
-  let reservaCapa: ExtractedMedia | null = null;
   if (platform.key === 'soundcloud') {
     const sc = await trySoundCloud(url);
     if (sc?.audioUrl) return sc;
@@ -2819,8 +3409,8 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
   if (platform.key === 'facebook') {
     const fb = await tryFacebook(url);
     if (fb?.directVideoUrl) return aplicarSondaMp4(fb);
-    if (fb?.somenteCapaDefinitiva) return fb;
-    reservaCapa = fb;
+    if (fb?.somenteCapaDefinitiva && !ehCapaGenerica(fb)) return fb;
+    reservaCapa = ehCapaGenerica(fb) ? null : fb;
   }
   // Threads/Bluesky: vídeo/foto/carrossel do extrator próprio devolve
   // já (com sonda de bitrate no vídeo); capa não-definitiva (og sem o
@@ -2830,14 +3420,14 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
   if (platform.key === 'threads') {
     const th = await tryThreads(url);
     if (th?.directVideoUrl) return aplicarSondaMp4(th);
-    if (th?.somenteCapaDefinitiva) return th;
-    reservaCapa = th;
+    if (th?.somenteCapaDefinitiva && !ehCapaGenerica(th)) return th;
+    reservaCapa = ehCapaGenerica(th) ? null : th;
   }
   if (platform.key === 'bluesky') {
     const bs = await tryBluesky(url);
     if (bs?.directVideoUrl) return aplicarSondaMp4(bs);
-    if (bs?.somenteCapaDefinitiva) return bs;
-    reservaCapa = bs;
+    if (bs?.somenteCapaDefinitiva && !ehCapaGenerica(bs)) return bs;
+    reservaCapa = ehCapaGenerica(bs) ? null : bs;
   }
   // Pacote abertas (Streamable, Internet Archive, Wikimedia Commons):
   // API pública oficial/da plataforma, extrator próprio antes de
@@ -2900,7 +3490,7 @@ async function resolveMediaRaw(rawUrl: string, requestedMode: 'auto' | 'audio' =
   // Rede final: og:video/og:image/JSON-LD — nunca sair de mãos vazias
   // quando a página expõe capa ou vídeo pra compartilhamento.
   const ogFinal = await tryGenericoOg(url);
-  if (ogFinal) return ogFinal;
+  if (ogFinal && !ehCapaGenerica(ogFinal)) return ogFinal;
 
   return null;
 }

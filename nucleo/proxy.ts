@@ -90,6 +90,13 @@ export default async function handler(req: any, res: any) {
       // (403/503) quando o Referer é o próprio host do arquivo.
       if (/tiktokcdn|tiktokv\.com|muscdn/.test(u.hostname)) headers['Referer'] = 'https://www.tiktok.com/';
       else if (/cdninstagram|fbcdn/.test(u.hostname)) headers['Referer'] = 'https://www.instagram.com/';
+      // CDNs adultos barram (410/470) sem o Referer do site de origem:
+      // o host do arquivo como Referer nao passa. Mapa CDN -> site.
+      else if (/\.rdtcdn\.com$/.test(u.hostname)) headers['Referer'] = 'https://www.redtube.com/';
+      else if (/\.ypncdn\.com$/.test(u.hostname)) headers['Referer'] = 'https://www.youporn.com/';
+      else if (/\.phncdn\.com$/.test(u.hostname)) headers['Referer'] = 'https://www.pornhub.com/';
+      else if (/\.xvideos-cdn\.com$/.test(u.hostname)) headers['Referer'] = 'https://www.xvideos.com/';
+      else if (/\.sb-cdn\.com$/.test(u.hostname)) headers['Referer'] = 'https://spankbang.com/';
       else headers['Referer'] = `${u.protocol}//${u.hostname}/`;
     } catch {}
 
@@ -136,7 +143,13 @@ export default async function handler(req: any, res: any) {
       : defaultContentType;
     res.setHeader('Content-Type', contentType);
 
-    const contentLength = upstream.headers.get('content-length') || upstream.headers.get('estimated-content-length');
+    // Só o Content-Length de verdade pode ser repassado. O túnel do
+    // Cobalt manda "estimated-content-length" MAIOR que o arquivo real
+    // (medido em 30/12/2026 num Short: faltaram 1.564.660 bytes no fim,
+    // curl erro 18, download nunca "termina" no aparelho mesmo com o
+    // vídeo completo). Estimativa não é tamanho: sem Content-Length o
+    // cliente encerra quando o corpo acaba, que é o comportamento certo.
+    const contentLength = isTunnel ? null : upstream.headers.get('content-length');
     if (contentLength) res.setHeader('Content-Length', contentLength);
 
     const contentRange = upstream.headers.get('content-range');
@@ -157,16 +170,28 @@ export default async function handler(req: any, res: any) {
     }
 
     if (leitor) {
-      if (primeiro) res.write(primeiro);
-      while (true) {
+      // Respeita o ritmo do cliente (drain) e cancela a origem se ele
+      // desistir: sem isso o servidor acumula o arquivo inteiro na
+      // memória e continua baixando pra ninguém.
+      let clienteSaiu = false;
+      req.on?.('close', () => { clienteSaiu = true; leitor.cancel().catch(() => {}); });
+      const escrever = async (pedaco: Uint8Array) => {
+        if (!res.write(pedaco)) await new Promise((r) => res.once('drain', r));
+      };
+      if (primeiro) await escrever(primeiro);
+      while (!clienteSaiu) {
         const { done, value } = await leitor.read();
         if (done) break;
-        res.write(value);
+        await escrever(value);
       }
-      res.end();
+      if (!clienteSaiu) res.end();
     } else if (upstream.body && req.method !== 'HEAD') {
       const reader = upstream.body.getReader();
-      while (true) { const { done, value } = await reader.read(); if (done) break; res.write(value); }
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!res.write(value)) await new Promise((r) => res.once('drain', r));
+      }
       res.end();
     } else {
       res.end();
