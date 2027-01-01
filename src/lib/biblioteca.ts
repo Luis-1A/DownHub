@@ -27,7 +27,7 @@ function abrirDb(): Promise<IDBDatabase> {
       reject(new Error('IndexedDB indisponível neste navegador'));
       return;
     }
-    const req = indexedDB.open(DB_NOME, DB_VERSAO);
+    try { navigator.storage?.persist?.().catch(() => {}); } catch {} const req = indexedDB.open(DB_NOME, DB_VERSAO);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(LOJA)) {
@@ -160,7 +160,7 @@ export async function carregarBiblioteca(): Promise<ResultadoCarga> {
 export async function salvarRegistro(item: RegistroBiblioteca): Promise<void> {
   const db = await abrirDb();
   try {
-    const registro = normalizar(item) || item; const todos = (await transacao<any[]>(db, 'readonly', (loja) => loja.getAll())).map(normalizar).filter(Boolean) as RegistroBiblioteca[]; const existente = todos.find((r) => r.url === registro.url); const duplicados = todos.filter((r) => r.url === registro.url && existente && r.id !== existente.id); for (const dup of duplicados) await transacao(db, 'readwrite', (loja) => loja.delete(dup.id)); const final = existente ? { ...registro, id: existente.id, favorito: registro.favorito ?? existente.favorito, timestamp: Math.max(registro.timestamp, existente.timestamp) } : registro; await transacao(db, 'readwrite', (loja) => loja.put(final));
+    const registro = normalizar(item) || item; const todos = (await transacao<any[]>(db, 'readonly', (loja) => loja.getAll())).map(normalizar).filter(Boolean) as RegistroBiblioteca[]; const existente = todos.find((r) => r.url === registro.url || (registro.id && r.platform === registro.platform && r.id === registro.id)); const duplicados = todos.filter((r) => r.url === registro.url && existente && r.id !== existente.id); for (const dup of duplicados) await transacao(db, 'readwrite', (loja) => loja.delete(dup.id)); const final = existente ? { ...registro, id: existente.id, favorito: registro.favorito ?? existente.favorito, timestamp: existente.timestamp } : registro; await transacao(db, 'readwrite', (loja) => loja.put(final));
   } finally {
     db.close();
   }
