@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Heart, Share2, ExternalLink, ChevronUp, ChevronDown } from 'lucide-react';
+import { X, Heart, Share2, ExternalLink, ChevronUp, ChevronDown, Volume2 } from 'lucide-react';
 import type { RegistroBiblioteca } from '../lib/biblioteca'; const PRE_CARREGAR = 5; // próximos 5 players preparados em segundo plano
 
 /**
@@ -32,7 +32,7 @@ export function urlIncorporada(item: RegistroBiblioteca): string | null {
       return `https://www.instagram.com/${tipo}/${m[2]}/embed`;
     }
     if (host === 'facebook.com' || host.endsWith('.facebook.com') || host === 'fb.watch') {
-      return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(item.url)}&show_text=false&autoPlay={atual} muted={!atual} preload="auto"=true`;
+      return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(item.url)}&show_text=false&autoplay=true`;
     }
     if (host === 'vimeo.com' || host.endsWith('.vimeo.com')) {
       const m = u.pathname.match(/\/(\d+)/);
@@ -56,11 +56,11 @@ export function ModoAssistir({ itens, indiceInicial = 0, ehFavorito, alternarFav
   const [indice, setIndice] = useState(() =>
     Math.min(Math.max(indiceInicial, 0), Math.max(itens.length - 1, 0))
   );
-  const [falhou, setFalhou] = useState(false);
+  const [falhou, setFalhou] = useState(false); const [semSom, setSemSom] = useState(true); const [resolvidos, setResolvidos] = useState<Record<string, string>>({}); const resolvendoRef = useRef(new Set<string>());
   const [carregando, setCarregando] = useState(true);
   const [deslize, setDeslize] = useState(0);
   const toqueY = useRef<number | null>(null); const playersRef = useRef(new Map<string, HTMLIFrameElement | HTMLVideoElement>());
-  const item = itens[indice]; const janela = itens.slice(indice, indice + 1 + PRE_CARREGAR);   useEffect(() => { playersRef.current.forEach((el, id) => { const atual = !!item && id === item.id; if (el instanceof HTMLVideoElement) { el.muted = !atual; if (atual) { el.play().catch(() => { el.muted = true; el.play().catch(() => {}); }); } else { el.pause(); } } else { el.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: atual ? 'playVideo' : 'pauseVideo', args: [] }), '*'); } }); }, [indice, item]);
+  const item = itens[indice]; const janela = itens.slice(indice, indice + 1 + PRE_CARREGAR);   useEffect(() => { playersRef.current.forEach((el, id) => { const atual = !!item && id === item.id; if (el instanceof HTMLVideoElement) { el.muted = !atual; if (atual) { el.volume = 1; el.play().then(() => setSemSom(false)).catch(() => setSemSom(true)); } else { el.pause(); } } else { (atual ? ['setVolume', 'unMute', 'playVideo'] : ['pauseVideo', 'mute']).forEach((func) => el.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: func === 'setVolume' ? [100] : [] }), '*')); if (atual) setTimeout(() => setSemSom(false), 800); } }); }, [indice, item]);
 
   const ir = (novo: number) => {
     if (novo < 0 || novo >= itens.length) return;
@@ -93,7 +93,7 @@ export function ModoAssistir({ itens, indiceInicial = 0, ehFavorito, alternarFav
   const arquivoDireto = !embed && item.downloadUrl ? item.downloadUrl : null;
   const favorito = ehFavorito(item.url);
 
-  const compartilhar = async () => {
+  useEffect(() => { janela.forEach((registro) => { if (registro.platform === 'youtube' || resolvidos[registro.id] || resolvendoRef.current.has(registro.id)) return; resolvendoRef.current.add(registro.id); fetch('/api/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: registro.url, mode: 'auto' }) }).then((r) => r.json()).then((d) => { const m = d?.media; const alvo = m?.streamUrl || m?.proxyVideoUrl || m?.directVideoUrl; if (alvo) { setResolvidos((prev) => ({ ...prev, [registro.id]: alvo })); setFalhou(false); } }).catch(() => {}); }); }, [janela, resolvidos]); const ativarSom = () => { const el = playersRef.current.get(item.id); if (el instanceof HTMLVideoElement) { el.muted = false; el.volume = 1; el.play().then(() => setSemSom(false)).catch(() => setSemSom(true)); } else if (el) { ['setVolume', 'unMute', 'playVideo'].forEach((func) => el.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: func === 'setVolume' ? [100] : [] }), '*')); setSemSom(false); } }; const compartilhar = async () => {
     try {
       if (navigator.share) await navigator.share({ title: item.title, url: item.url });
       else await navigator.clipboard.writeText(item.url);
@@ -105,7 +105,7 @@ export function ModoAssistir({ itens, indiceInicial = 0, ehFavorito, alternarFav
       className="modo-assistir"
       role="dialog"
       aria-label="Assistir"
-      onTouchStart={(e) => { toqueY.current = e.touches[0].clientY; }}
+      onTouchStart={(e) => { toqueY.current = e.touches[0].clientY; if (semSom) ativarSom(); }}
       onTouchMove={(e) => {
         if (toqueY.current != null) setDeslize(e.touches[0].clientY - toqueY.current);
       }}
@@ -127,7 +127,7 @@ export function ModoAssistir({ itens, indiceInicial = 0, ehFavorito, alternarFav
         {carregando && !falhou && (embed || arquivoDireto) && (
           <div className="modo-assistir-carregando" aria-label="Carregando">Carregando…</div>
         )}
-        {janela.map((registro, pos) => { const embedJ = urlIncorporada(registro); const arquivoJ = !embedJ && registro.downloadUrl ? registro.downloadUrl : null; const atual = pos === 0; return (<div key={registro.id} style={{ position: 'absolute', inset: 0, display: 'flex', justifyContent: 'center', visibility: atual ? 'visible' : 'hidden', pointerEvents: atual ? 'auto' : 'none' }} aria-hidden={!atual}>{embedJ && !(atual && falhou) ? (
+        {janela.map((registro, pos) => { const resolvidoJ = resolvidos[registro.id]; const embedJ = resolvidoJ ? null : urlIncorporada(registro); const arquivoJ = resolvidoJ || (!embedJ && registro.downloadUrl ? registro.downloadUrl : null); const atual = pos === 0; return (<div key={registro.id} style={{ position: 'absolute', inset: 0, display: 'flex', justifyContent: 'center', visibility: atual ? 'visible' : 'hidden', pointerEvents: atual ? 'auto' : 'none' }} aria-hidden={!atual}>{embedJ && !(atual && falhou) ? (
           <iframe
             ref={(el) => { if (el) playersRef.current.set(registro.id, el); else playersRef.current.delete(registro.id); }}
             src={embedJ}
@@ -179,7 +179,7 @@ export function ModoAssistir({ itens, indiceInicial = 0, ehFavorito, alternarFav
         >
           <Heart className={`w-6 h-6 ${favorito ? 'fill-[#ff4d6d] text-[#ff4d6d]' : ''}`} />
         </button>
-        <button type="button" onClick={compartilhar} aria-label="Compartilhar link" className="modo-assistir-btn">
+        {semSom && <button type="button" onClick={ativarSom} aria-label="Ativar som" className="modo-assistir-btn" style={{ width: 'auto', padding: '0 14px', gap: 6, display: 'flex', alignItems: 'center', fontWeight: 700 }}><Volume2 className="w-6 h-6" /> Som</button>} <button type="button" onClick={compartilhar} aria-label="Compartilhar link" className="modo-assistir-btn">
           <Share2 className="w-6 h-6" />
         </button>
         <a
