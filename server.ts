@@ -127,9 +127,9 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
             ? `/api/proxy?url=${encodeURIComponent(u)}&filename=${encodeURIComponent(nomeArquivo + `_${i + 1}.jpg`)}`
             : u)
         : undefined;
-      return res.json({
+      const baseCarrossel = (media.title || 'downhub_media').replace(/[/\?%*:|"<>]/g, '_').trim() || 'downhub_media'; const proxyCarouselItems = Array.isArray(media.carouselItems) ? media.carouselItems.map((item, i) => ({ ...item, url: item.url.startsWith('http') ? `/api/proxy?url=${encodeURIComponent(item.url)}&filename=${encodeURIComponent(baseCarrossel + '_' + (i + 1) + (item.type === 'video' ? '.mp4' : '.jpg'))}` : item.url, thumbnail: item.thumbnail?.startsWith('http') ? `/api/proxy?url=${encodeURIComponent(item.thumbnail)}&filename=${encodeURIComponent(baseCarrossel + '_' + (i + 1) + '.jpg')}` : item.thumbnail })) : undefined; return res.json({
         success: true,
-        media: { ...media, proxyImageUrl, proxyImages, proxyAudioUrl, downloadAudioUrl: proxyAudioUrl }
+        media: { ...media, proxyImageUrl, proxyImages, proxyCarouselItems, proxyAudioUrl, downloadAudioUrl: proxyAudioUrl }
       });
     }
 
@@ -183,7 +183,7 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
           : u)
       : undefined;
 
-    return res.json({
+    const baseCarrossel = (media.title || 'downhub_media').replace(/[/\?%*:|"<>]/g, '_').trim() || 'downhub_media'; const proxyCarouselItems = Array.isArray(media.carouselItems) ? media.carouselItems.map((item, i) => ({ ...item, url: item.url.startsWith('http') ? `/api/proxy?url=${encodeURIComponent(item.url)}&filename=${encodeURIComponent(baseCarrossel + '_' + (i + 1) + (item.type === 'video' ? '.mp4' : '.jpg'))}` : item.url, thumbnail: item.thumbnail?.startsWith('http') ? `/api/proxy?url=${encodeURIComponent(item.thumbnail)}&filename=${encodeURIComponent(baseCarrossel + '_' + (i + 1) + '.jpg')}` : item.thumbnail })) : undefined; return res.json({
       success: true,
       media: {
         ...media,
@@ -194,7 +194,7 @@ app.post(['/api/resolve', '/api/download'], async (req, res) => {
         downloadAudioUrl,
         proxyImageUrl,
         proxyImages,
-        qualities: (media.qualities || []).map((q) => ({
+        proxyCarouselItems, qualities: (media.qualities || []).map((q) => ({
           ...q,
           proxyUrl: isRestricted
             ? q.url
