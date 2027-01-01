@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Heart, Share2, ExternalLink, ChevronUp, ChevronDown } from 'lucide-react';
-import type { RegistroBiblioteca } from '../lib/biblioteca';
+import type { RegistroBiblioteca } from '../lib/biblioteca'; const PRE_CARREGAR = 5; // próximos 5 players preparados em segundo plano
 
 /**
  * URL de incorporação oficial da plataforma, quando existe.
@@ -19,7 +19,7 @@ export function urlIncorporada(item: RegistroBiblioteca): string | null {
           (host === 'youtu.be' ? u.pathname.match(/^\/([\w-]{6,})/) : null);
         id = m ? m[1] : '';
       }
-      return id ? `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0` : null;
+      return id ? `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&muted=1&mute=1&playsinline=1&enablejsapi=1&rel=0` : null;
     }
     if (host === 'tiktok.com' || host.endsWith('.tiktok.com')) {
       const m = u.pathname.match(/\/video\/(\d+)/);
@@ -32,11 +32,11 @@ export function urlIncorporada(item: RegistroBiblioteca): string | null {
       return `https://www.instagram.com/${tipo}/${m[2]}/embed`;
     }
     if (host === 'facebook.com' || host.endsWith('.facebook.com') || host === 'fb.watch') {
-      return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(item.url)}&show_text=false&autoplay=true`;
+      return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(item.url)}&show_text=false&autoPlay={atual} muted={!atual} preload="auto"=true`;
     }
     if (host === 'vimeo.com' || host.endsWith('.vimeo.com')) {
       const m = u.pathname.match(/\/(\d+)/);
-      return m ? `https://player.vimeo.com/video/${m[1]}?autoplay=1` : null;
+      return m ? `https://player.vimeo.com/video/${m[1]}?autoplay=1&muted=1` : null;
     }
     return null;
   } catch {
@@ -59,8 +59,8 @@ export function ModoAssistir({ itens, indiceInicial = 0, ehFavorito, alternarFav
   const [falhou, setFalhou] = useState(false);
   const [carregando, setCarregando] = useState(true);
   const [deslize, setDeslize] = useState(0);
-  const toqueY = useRef<number | null>(null);
-  const item = itens[indice];   useEffect(() => { const prox = itens[indice + 1]; if (!prox) return; const alvo = urlIncorporada(prox) || prox.downloadUrl; if (!alvo) return; const l = document.createElement('link'); l.rel = 'prefetch'; l.href = alvo; document.head.appendChild(l); return () => { l.remove(); }; }, [indice, itens]);
+  const toqueY = useRef<number | null>(null); const playersRef = useRef(new Map<string, HTMLIFrameElement | HTMLVideoElement>());
+  const item = itens[indice]; const janela = itens.slice(indice, indice + 1 + PRE_CARREGAR);   useEffect(() => { playersRef.current.forEach((el, id) => { const atual = !!item && id === item.id; if (el instanceof HTMLVideoElement) { el.muted = !atual; if (atual) { el.play().catch(() => { el.muted = true; el.play().catch(() => {}); }); } else { el.pause(); } } else { el.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: atual ? 'playVideo' : 'pauseVideo', args: [] }), '*'); } }); }, [indice, item]);
 
   const ir = (novo: number) => {
     if (novo < 0 || novo >= itens.length) return;
@@ -69,7 +69,7 @@ export function ModoAssistir({ itens, indiceInicial = 0, ehFavorito, alternarFav
 
   useEffect(() => {
     setFalhou(false);
-    setCarregando(true);
+    setCarregando(!playersRef.current.has(itens[indice]?.id));
     setDeslize(0);
   }, [indice]);
 
@@ -127,38 +127,38 @@ export function ModoAssistir({ itens, indiceInicial = 0, ehFavorito, alternarFav
         {carregando && !falhou && (embed || arquivoDireto) && (
           <div className="modo-assistir-carregando" aria-label="Carregando">Carregando…</div>
         )}
-        {embed && !falhou ? (
+        {janela.map((registro, pos) => { const embedJ = urlIncorporada(registro); const arquivoJ = !embedJ && registro.downloadUrl ? registro.downloadUrl : null; const atual = pos === 0; return (<div key={registro.id} style={{ position: 'absolute', inset: 0, display: 'flex', justifyContent: 'center', visibility: atual ? 'visible' : 'hidden', pointerEvents: atual ? 'auto' : 'none' }} aria-hidden={!atual}>{embedJ && !(atual && falhou) ? (
           <iframe
-            key={item.url}
-            src={embed}
-            title={item.title}
+            ref={(el) => { if (el) playersRef.current.set(registro.id, el); else playersRef.current.delete(registro.id); }}
+            src={embedJ}
+            title={registro.title}
             className="modo-assistir-player"
             allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
             allowFullScreen
-            onLoad={() => setCarregando(false)}
-            onError={() => { setFalhou(true); setCarregando(false); }}
+            onLoad={(e) => { if (atual) setCarregando(false); else e.currentTarget.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }), '*'); }}
+            onError={() => { if (atual) { setFalhou(true); setCarregando(false); } }}
           />
-        ) : arquivoDireto && !falhou ? (
+        ) : arquivoJ && !(atual && falhou) ? (
           <video
-            key={item.url}
-            src={arquivoDireto}
+            ref={(el) => { if (el) playersRef.current.set(registro.id, el); else playersRef.current.delete(registro.id); }}
+            src={arquivoJ}
             className="modo-assistir-player"
-            autoPlay
+            autoPlay={atual} muted={!atual} preload="auto"
             controls
             playsInline
             loop
-            onCanPlay={() => setCarregando(false)}
-            onError={() => { setFalhou(true); setCarregando(false); }}
+            onCanPlay={() => { if (atual) setCarregando(false); }}
+            onError={() => { if (atual) { setFalhou(true); setCarregando(false); } }}
           />
         ) : (
           <div className="modo-assistir-fallback">
-            {item.thumbnail && <img src={item.thumbnail} alt="" />}
+            {registro.thumbnail && <img src={registro.thumbnail} alt="" />}
             <p>Não foi possível reproduzir este conteúdo aqui.</p>
-            <a href={item.url} target="_blank" rel="noopener noreferrer">
+            <a href={registro.url} target="_blank" rel="noopener noreferrer">
               Abrir na plataforma original ↗
             </a>
           </div>
-        )}
+        )} </div>); })}
       </div>
 
       <header className="modo-assistir-topo">
