@@ -19,7 +19,7 @@ export function urlIncorporada(item: RegistroBiblioteca): string | null {
           (host === 'youtu.be' ? u.pathname.match(/^\/([\w-]{6,})/) : null);
         id = m ? m[1] : '';
       }
-      return id ? `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&muted=1&mute=1&playsinline=1&enablejsapi=1&rel=0` : null;
+      return id ? `https://www.youtube.com/embed/${id}?autoplay=1&muted=1&mute=1&playsinline=1&enablejsapi=1&rel=0` : null;
     }
     if (host === 'tiktok.com' || host.endsWith('.tiktok.com')) {
       const m = u.pathname.match(/\/video\/(\d+)/);
@@ -60,7 +60,7 @@ export function ModoAssistir({ itens, indiceInicial = 0, ehFavorito, alternarFav
   const [carregando, setCarregando] = useState(true);
   const [deslize, setDeslize] = useState(0);
   const toqueY = useRef<number | null>(null); const playersRef = useRef(new Map<string, HTMLIFrameElement | HTMLVideoElement>());
-  const item = itens[indice]; const janela = itens.slice(indice, indice + 1 + PRE_CARREGAR);   useEffect(() => { playersRef.current.forEach((el, id) => { const atual = !!item && id === item.id; if (el instanceof HTMLVideoElement) { el.muted = !atual; if (atual) { el.volume = 1; el.play().then(() => setSemSom(false)).catch(() => setSemSom(true)); } else { el.pause(); } } else { (atual ? ['setVolume', 'unMute', 'playVideo'] : ['pauseVideo', 'mute']).forEach((func) => el.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: func === 'setVolume' ? [100] : [] }), '*')); if (atual) setTimeout(() => setSemSom(false), 800); } }); }, [indice, item]);
+  const item = itens[indice]; const janela = itens.slice(indice, indice + 1 + PRE_CARREGAR);   useEffect(() => { playersRef.current.forEach((el, id) => { const atual = !!item && id === item.id; if (el instanceof HTMLVideoElement) { el.muted = !atual; if (atual) { el.volume = 1; el.play().then(() => setSemSom(false)).catch(() => setSemSom(true)); } else { el.pause(); } } else { (atual ? ['setVolume', 'unMute', 'playVideo'] : ['pauseVideo', 'mute']).forEach((func) => el.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: func === 'setVolume' ? [100] : [] }), '*'));  } }); }, [indice, item]);
 
   const ir = (novo: number) => {
     if (novo < 0 || novo >= itens.length) return;
