@@ -93,7 +93,7 @@ export function ModoAssistir({ itens, indiceInicial = 0, ehFavorito, alternarFav
   const arquivoDireto = !embed && item.downloadUrl ? item.downloadUrl : null;
   const favorito = ehFavorito(item.url);
 
-  useEffect(() => { janela.forEach((registro) => { if (registro.platform === 'youtube' || resolvidos[registro.id] || resolvendoRef.current.has(registro.id)) return; resolvendoRef.current.add(registro.id); fetch('/api/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: registro.url, mode: 'auto' }) }).then((r) => r.json()).then((d) => { const m = d?.media; const alvo = m?.streamUrl || m?.proxyVideoUrl || m?.directVideoUrl; setTentouResolve((prev) => ({ ...prev, [registro.id]: true })); if (alvo) { setResolvidos((prev) => ({ ...prev, [registro.id]: alvo })); setFalhou(false); } }).catch(() => setTentouResolve((prev) => ({ ...prev, [registro.id]: true }))); }); }, [janela, resolvidos]); const ativarSom = () => { const el = playersRef.current.get(item.id); if (el instanceof HTMLVideoElement) { el.muted = false; el.volume = 1; el.play().then(() => setSemSom(false)).catch(() => { el.muted = true; el.play().catch(() => {}); setSemSom(true); }); } else if (el) { ['setVolume', 'unMute', 'playVideo'].forEach((func) => el.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: func === 'setVolume' ? [100] : [] }), '*')); setSemSom(false); } }; const compartilhar = async () => {
+  useEffect(() => { let vivo = true; (async () => { for (const registro of itens.slice(indice, indice + 1 + PRE_CARREGAR)) { if (!vivo) break; if (registro.platform === 'youtube' || resolvidos[registro.id] || resolvendoRef.current.has(registro.id)) continue; resolvendoRef.current.add(registro.id); let ok = false; for (let tentativa = 0; tentativa < 2 && !ok; tentativa++) { try { const r = await fetch('/api/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: registro.url, mode: 'auto' }), signal: AbortSignal.timeout(15000) }); const d = await r.json(); const m = d?.media; const alvo = m?.streamUrl || m?.proxyVideoUrl || m?.directVideoUrl; if (alvo) { setResolvidos((prev) => ({ ...prev, [registro.id]: alvo })); setFalhou(false); ok = true; } } catch { /* tenta de novo uma vez */ } } setTentouResolve((prev) => ({ ...prev, [registro.id]: true })); } })(); return () => { vivo = false; }; }, [indice]); const ativarSom = () => { const el = playersRef.current.get(item.id); if (el instanceof HTMLVideoElement) { el.muted = false; el.volume = 1; el.play().then(() => setSemSom(false)).catch(() => { el.muted = true; el.play().catch(() => {}); setSemSom(true); }); } else if (el) { ['setVolume', 'unMute', 'playVideo'].forEach((func) => el.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: func === 'setVolume' ? [100] : [] }), '*')); setSemSom(false); } }; const compartilhar = async () => {
     try {
       if (navigator.share) await navigator.share({ title: item.title, url: item.url });
       else await navigator.clipboard.writeText(item.url);
@@ -124,7 +124,7 @@ export function ModoAssistir({ itens, indiceInicial = 0, ehFavorito, alternarFav
         className="modo-assistir-palco"
         style={{ transform: `translateY(${Math.max(-120, Math.min(120, deslize))}px)` }}
       >
-        {carregando && !falhou && (embed || arquivoDireto) && (
+        {carregando && !falhou && (embed || resolvidos[item.id]) && (
           <div className="modo-assistir-carregando" aria-label="Carregando">Carregando…</div>
         )}
         {janela.map((registro, pos) => { const resolvidoJ = resolvidos[registro.id]; const aguardandoResolve = !resolvidoJ && !tentouResolve[registro.id] && registro.platform !== 'youtube'; const embedJ = resolvidoJ || aguardandoResolve ? null : urlIncorporada(registro); const arquivoJ = resolvidoJ || (!embedJ && !aguardandoResolve && registro.downloadUrl ? registro.downloadUrl : null); const atual = pos === 0; return (<div key={registro.id} style={{ position: 'absolute', inset: 0, display: 'flex', justifyContent: 'center', visibility: atual ? 'visible' : 'hidden', pointerEvents: atual ? 'auto' : 'none' }} aria-hidden={!atual}>{embedJ && !(atual && falhou) ? (
@@ -154,7 +154,7 @@ export function ModoAssistir({ itens, indiceInicial = 0, ehFavorito, alternarFav
           <div className="modo-assistir-fallback">
             {registro.thumbnail && <img src={registro.thumbnail} alt="" />}
             <p>{aguardandoResolve ? 'Carregando…' : 'Não foi possível reproduzir este conteúdo aqui.'}</p>
-            <a href={registro.url} target="_blank" rel="noopener noreferrer">
+            <a hidden={aguardandoResolve} href={registro.url} target="_blank" rel="noopener noreferrer">
               Abrir na plataforma original ↗
             </a>
           </div>
