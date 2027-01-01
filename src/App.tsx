@@ -65,6 +65,7 @@ import { CabecalhoSite } from './motores/site-casa-do-downhub/CabecalhoSite';
 import { HistoricoDrawer } from './motores/site-casa-do-downhub/HistoricoDrawer';
 import { FundoCenario } from './motores/site-casa-do-downhub/FundoCenario';
 import { PalcoUrso } from './motores/teddy-urso-fofoqueiro/PalcoUrso';
+import { FormularioLink } from './motores/site-casa-do-downhub/FormularioLink';
 
 const NOME_URSO = 'Teddy';
 
@@ -2017,78 +2018,7 @@ export function App() {
         
         <PalcoUrso festaMesversario={festaMesversario} handleUrsoClick={handleUrsoClick} nomeUrso={NOME_URSO} teddy={teddy} humor={humor} formato={formato} historyOpen={historyOpen} periodo={periodo} MadrugadaScene={MadrugadaScene} teddyWakeId={teddyWakeId} teddyAcordou={teddyAcordou} acordarTeddy={acordarTeddy} balaoFala={balaoFala} setBalaoFala={setBalaoFala} setHumor={setHumor} />
 
-        {/* HERO TITLE */}
-        <h1 className="text-[clamp(2.3rem,8.5vw,3.6rem)] leading-none font-extrabold tracking-tight mb-7 text-balance">
-          Cole o link.<br />Leve o vídeo.
-        </h1>
-
-        {/* CAPSULE INPUT (Link, Colar, Limpar, Baixar) */}
-        <div className="pilula">
-          <input
-            ref={inputRef}
-            id="link"
-            type="url"
-            inputMode="url"
-            value={url}
-            onChange={(e) => handleUrlChange(e.target.value)}
-            onFocus={() => {
-              olharParaInput();
-              if (!url.trim()) {
-                dispararHumor('atento', 'Pode colar aqui!', 8000);
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') processarLink();
-            }}
-            placeholder="https://..."
-            autoComplete="off"
-            aria-label="Link do vídeo ou áudio"
-          />
-
-          {url.trim() && (
-            <button
-              type="button"
-              onClick={() => {
-                setUrl('');
-                setError(null);
-                dispararHumor('normal');
-              }}
-              className="mini-btn text-xs text-[var(--muted)] hover:text-white"
-              title="Limpar campo"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={handleColar}
-            className="mini-btn flex items-center gap-1.5"
-            title="Colar da área de transferência"
-          >
-            {copied ? <Check className="w-4 h-4 text-[var(--ok)]" /> : <Clipboard className="w-4 h-4" />}
-            <span>Colar</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => processarLink()}
-            disabled={loading}
-            className="go-btn"
-          >
-            {loading ? (
-              <>
-                <span className="spin-loader" />
-                <span>Buscando</span>
-              </>
-            ) : (
-              <>
-                <Download className="w-4 h-4" />
-                <span>Baixar</span>
-              </>
-            )}
-          </button>
-        </div>
+        <FormularioLink inputRef={inputRef} url={url} handleUrlChange={handleUrlChange} olharParaInput={olharParaInput} dispararHumor={dispararHumor} processarLink={processarLink} setUrl={setUrl} setError={setError} handleColar={handleColar} copied={copied} loading={loading} />
 
         {/* O seletor Vídeo/Áudio e os chips de plataforma agora vivem no menu
             hambúrguer do header — a home fica só com urso, título e campo. */}
