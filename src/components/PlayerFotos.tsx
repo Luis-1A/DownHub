@@ -84,7 +84,7 @@ export function PlayerFotos({ item, favorito, alternarFavorito, fechar, remover 
   };
 
   return (
-    <div role="dialog" aria-label="Álbum de fotos" style={{ position: 'fixed', inset: 0, zIndex: 90, background: '#000', color: '#fff', overflow: 'hidden', touchAction: 'none', userSelect: 'none' }}
+    <div role="dialog" aria-label="Álbum de fotos" style={{ position: 'fixed', inset: 0, zIndex: 200, background: '#000', color: '#fff', overflow: 'hidden', touchAction: 'none', userSelect: 'none' }}
       onPointerDown={(e) => { toque.current = { y: e.clientY, t: Date.now() }; segurarTimer.current = window.setTimeout(() => setSegurando(true), 450); }}
       onPointerUp={(e) => {
         window.clearTimeout(segurarTimer.current);
