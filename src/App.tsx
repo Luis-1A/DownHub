@@ -45,7 +45,15 @@ import { registrarDownloadGlobal, falaFechamentoCiclo } from './lib/contadorDown
 const MadrugadaScene = lazy(() => import('./components/teddy-screen/MadrugadaScene'));
 // Mesversário (dia 27): chapéu + cenário de festa + frase. Só visual.
 import { mesversarioDe } from './lib/mesversario';
+import {
+  carregarBiblioteca, salvarRegistro, removerRegistro, limparBiblioteca,
+  type RegistroBiblioteca
+} from './lib/biblioteca';
+import { ModoAssistir } from './components/ModoAssistir';
 import { CenarioFesta, ChapeuAniversario } from './components/MesversarioFesta';
+
+// O urso mascote do DownHub se chama Teddy.
+const NOME_URSO = 'Teddy';
 
 // Platform recognition map
 const REDES: Record<string, string> = {
@@ -195,17 +203,7 @@ interface ExtractedMedia {
   musicaTrechoPublico?: boolean;
 }
 
-interface HistoryItem {
-  id: string;
-  title: string;
-  platform: string;
-  platformLabel: string;
-  thumbnail?: string;
-  url: string;
-  downloadUrl: string;
-  timestamp: number;
-  format: 'video' | 'audio';
-}
+type HistoryItem = RegistroBiblioteca;
 
 // ---------------------------------------------------------------------------
 // Download com o melhor áudio (regra do Luis: áudio melhor possível).
@@ -473,6 +471,13 @@ export function App() {
   });
   const [favoritos, setFavoritos] = useState<HistoryItem[]>([]);
   const [abaDrawer, setAbaDrawer] = useState<'historico' | 'favoritos'>('historico');
+  // Biblioteca de links (IndexedDB, sem teto de registros)
+  const [buscaBiblioteca, setBuscaBiblioteca] = useState('');
+  const [filtroPlataforma, setFiltroPlataforma] = useState('');
+  const [filtroData, setFiltroData] = useState('');
+  const [limiteLista, setLimiteLista] = useState(60);
+  const [assistindo, setAssistindo] = useState<{ itens: HistoryItem[]; indice: number } | null>(null);
+  const [erroBiblioteca, setErroBiblioteca] = useState<string | null>(null);
   const [mostrarAvisoYouTube, setMostrarAvisoYouTube] = useState(false);
   const [loteAberto, setLoteAberto] = useState(false);
   // Menu hambúrguer da home: agrupa tema, formato, plataformas, lote e instalar app
@@ -856,23 +861,24 @@ export function App() {
     }
   };
 
-  // Histórico só no aparelho (localStorage, sem nuvem)
+  // Biblioteca só no aparelho (IndexedDB, sem nuvem, sem teto de 30).
+  // Na primeira vez migra histórico/favoritos antigos do localStorage.
   useEffect(() => {
-    try {
-      const local = localStorage.getItem('downhub:history');
-      if (local) {
-        const itens = JSON.parse(local);
-        if (Array.isArray(itens)) {
-          // Entradas repetidas da mesma mídia (link colado com
-          // variações) são colapsadas na leitura, mantendo a mais nova.
-          const limpos = limparDuplicadosHistorico(itens).slice(0, 30);
-          setHistory(limpos);
-          if (limpos.length !== itens.length) {
-            try { localStorage.setItem('downhub:history', JSON.stringify(limpos)); } catch {}
-          }
+    let vivo = true;
+    carregarBiblioteca()
+      .then(({ registros, somenteLeitura }) => {
+        if (!vivo) return;
+        const limpos = limparDuplicadosHistorico(registros);
+        setHistory(limpos);
+        setFavoritos(limpos.filter((r) => r.favorito));
+        if (somenteLeitura) {
+          setErroBiblioteca('Não consegui abrir o armazenamento da biblioteca neste navegador. Seus links antigos continuam aqui, mas novos podem não ficar salvos.');
         }
-      }
-    } catch {}
+      })
+      .catch(() => {
+        if (vivo) setErroBiblioteca('Não consegui abrir a biblioteca neste navegador.');
+      });
+    return () => { vivo = false; };
   }, []);
 
   // Tema claro/escuro: aplica no <html> e persiste
@@ -886,12 +892,7 @@ export function App() {
     } catch {}
   }, [tema]);
 
-  // Favoritos (só no aparelho, sem nuvem)
   useEffect(() => {
-    try {
-      const salvo = localStorage.getItem('downhub:favorites');
-      if (salvo) setFavoritos(JSON.parse(salvo));
-    } catch {}
     const onInstalar = (e: Event) => {
       e.preventDefault();
       setPromptInstalar(e);
@@ -900,28 +901,60 @@ export function App() {
     return () => window.removeEventListener('beforeinstallprompt', onInstalar);
   }, []);
 
-  // Salva o item no histórico local (localStorage)
+  // Salva o link na biblioteca local (IndexedDB, sem limite de registros).
+  // Só link e metadados — o arquivo nunca é guardado de novo.
   const salvarNoHistorico = (item: HistoryItem) => {
     setHistory((prev) => {
-      const updated = mesclarHistorico(prev, item, 30);
-      try {
-        localStorage.setItem('downhub:history', JSON.stringify(updated));
-      } catch {}
+      const anterior = prev.find((h) => h.url === item.url);
+      const completo = { ...item, favorito: anterior?.favorito || item.favorito };
+      const updated = mesclarHistorico(prev, completo, Number.MAX_SAFE_INTEGER);
+      salvarRegistro(completo).catch(() => {
+        setErroBiblioteca('Não consegui salvar este link na biblioteca (armazenamento cheio ou indisponível). O download não foi afetado.');
+      });
       return updated;
     });
-
   };
 
   const limparHistoricoTotal = () => {
+    if (!window.confirm('Apagar todos os registros do histórico e dos favoritos deste aparelho?')) return;
     setHistory([]);
-    try {
-      localStorage.removeItem('downhub:history');
-    } catch {}
+    setFavoritos([]);
+    limparBiblioteca().catch(() => {
+      setErroBiblioteca('Não consegui limpar a biblioteca neste navegador.');
+    });
     dispararHumor('feliz', 'Histórico limpo!', 2500);
+  };
+
+  const removerDoHistorico = (item: HistoryItem) => {
+    setHistory((prev) => prev.filter((h) => h.id !== item.id));
+    setFavoritos((prev) => prev.filter((f) => f.id !== item.id));
+    removerRegistro(item.id).catch(() => {
+      setErroBiblioteca('Não consegui remover este registro do armazenamento.');
+    });
   };
 
   // Detect network label for badge
   const redeDetectada = useMemo(() => detectarRede(url.trim()), [url]);
+
+  // Biblioteca: lista da aba atual com busca/filtros, do mais novo pro antigo.
+  const plataformasBiblioteca = useMemo(
+    () => [...new Set(history.map((h) => h.platformLabel).filter(Boolean))].sort(),
+    [history]
+  );
+  const itensBiblioteca = useMemo(() => {
+    const base = abaDrawer === 'favoritos' ? favoritos : history;
+    const busca = buscaBiblioteca.trim().toLowerCase();
+    return base.filter((item) => {
+      if (busca && !`${item.title} ${item.platformLabel} ${item.url}`.toLowerCase().includes(busca)) return false;
+      if (filtroPlataforma && item.platformLabel !== filtroPlataforma) return false;
+      if (filtroData) {
+        const dia = new Date(item.timestamp);
+        const iso = `${dia.getFullYear()}-${String(dia.getMonth() + 1).padStart(2, '0')}-${String(dia.getDate()).padStart(2, '0')}`;
+        if (iso !== filtroData) return false;
+      }
+      return true;
+    });
+  }, [abaDrawer, favoritos, history, buscaBiblioteca, filtroPlataforma, filtroData]);
 
   // Handle URL change - gives clear friendly guidance with generous time
   const handleUrlChange = (val: string) => {
@@ -996,22 +1029,33 @@ export function App() {
     dispararHumor('feliz', tema === 'escuro' ? 'Modo claro! ☀️' : 'Modo escuro de volta! 🌙', 2500);
   };
 
-  // Favoritos (localStorage, sem nuvem)
-  const salvarFavoritos = (lista: HistoryItem[]) => {
-    setFavoritos(lista);
-    try {
-      localStorage.setItem('downhub:favorites', JSON.stringify(lista));
-    } catch {}
-  };
+  // Favoritos são um estado do registro na biblioteca: tirar dos
+  // favoritos nunca apaga o registro do histórico.
   const ehFavorito = (u: string) => favoritos.some((f) => f.url === u);
   const alternarFavorito = (item: HistoryItem) => {
-    if (ehFavorito(item.url)) {
-      salvarFavoritos(favoritos.filter((f) => f.url !== item.url));
-      dispararHumor('normal', 'Tirei dos favoritos!', 2000);
-    } else {
-      salvarFavoritos([item, ...favoritos].slice(0, 30));
+    const vaiFavoritar = !ehFavorito(item.url);
+    const atualizado = { ...item, favorito: vaiFavoritar };
+    setFavoritos((prev) =>
+      vaiFavoritar
+        ? [atualizado, ...prev.filter((f) => f.url !== item.url)]
+        : prev.filter((f) => f.url !== item.url)
+    );
+    setHistory((prev) => {
+      const existe = prev.some((h) => h.url === item.url);
+      const lista = existe
+        ? prev.map((h) => (h.url === item.url ? { ...h, favorito: vaiFavoritar } : h))
+        : [atualizado, ...prev];
+      const gravado = lista.find((h) => h.url === item.url) || atualizado;
+      salvarRegistro(gravado).catch(() => {
+        setErroBiblioteca('Não consegui salvar o favorito (armazenamento cheio ou indisponível).');
+      });
+      return lista;
+    });
+    if (vaiFavoritar) {
       try { salvarMemoriaUrso(registrarFavorito(lerMemoriaUrso())); } catch {}
       falarContexto('favorito', 3500);
+    } else {
+      dispararHumor('normal', 'Tirei dos favoritos!', 2000);
     }
   };
   const favoritoDaMidia = (m: ExtractedMedia): HistoryItem => ({
@@ -2518,7 +2562,7 @@ export function App() {
                         setMenuAberto(false);
                       }}
                       className="text-xs font-semibold px-3 py-1.5 rounded-full bg-white/5 border border-[var(--line)] text-[var(--muted)] cursor-pointer"
-                      title="YouTube indisponível no momento — toque para ver o aviso do urso"
+                      title={`YouTube indisponível no momento — toque para ver o aviso do ${NOME_URSO}`}
                     >
                       YouTube — indisponível 🐻
                     </button>
@@ -2568,7 +2612,7 @@ export function App() {
                 {/* INSTALAR O APP */}
                 <div className="menu-secao">
                   <div className="flex items-center gap-3">
-                    <img src="/icons/bear.svg" alt="Urso mascote do DownHub" className="w-12 h-12 flex-none rounded-2xl" />
+                    <img src="/icons/bear.svg" alt={`${NOME_URSO}, urso mascote do DownHub`} className="w-12 h-12 flex-none rounded-2xl" />
                     <div className="flex-1 min-w-0">
                       <p className="font-bold text-sm text-[var(--ink)] leading-snug">Leve o DownHub com você 🐻</p>
                       <p className="text-xs text-[var(--muted)] leading-relaxed mt-0.5">
@@ -2627,8 +2671,8 @@ export function App() {
             type="button"
             onClick={handleUrsoClick}
             className="urso-botao"
-            aria-label="Falar com o urso"
-            title="Toque no urso para fazer carinho!"
+            aria-label={`Falar com o ${NOME_URSO}`}
+            title={`Toque no ${NOME_URSO} para fazer carinho!`}
           >
             {teddy === 'acordado' ? (
               <UrsoMascote humor={festaMesversario && humor === 'sono' ? 'normal' : humor} formato={formato} historyOpen={historyOpen} periodo={periodo} mesversario={festaMesversario} />
@@ -2753,7 +2797,7 @@ export function App() {
         {/* AVISO DO URSO: YOUTUBE DESATIVADO */}
         {mostrarAvisoYouTube && (
           <div className="yt-aviso mt-5 animate-entrance" role="status" aria-live="polite">
-            <img src="/icons/bear.svg" alt="Urso mascote do DownHub" className="yt-aviso-urso" />
+            <img src="/icons/bear.svg" alt={`${NOME_URSO}, urso mascote do DownHub`} className="yt-aviso-urso" />
             <div className="flex-1">
               <p className="font-bold text-[var(--ink)] text-sm leading-snug">
                 Oi, sou eu, o urso do DownHub! 🐻
@@ -3615,7 +3659,7 @@ export function App() {
       </main>
 
       {/* ============================================================
-         HISTORY DRAWER (painel deslizante, histórico/favoritos no localStorage)
+         HISTORY DRAWER (biblioteca de links no IndexedDB, sem teto)
          ============================================================ */}
       <aside className={`painel-drawer ${historyOpen ? 'aberto' : ''}`} aria-label="Histórico de downloads">
         <header className="flex justify-between items-center mb-4 pb-2 border-b border-[var(--line)]">
@@ -3677,16 +3721,63 @@ export function App() {
           )}
         </div>
 
-        {/* List of items */}
+        {erroBiblioteca && (
+          <p className="text-xs text-[var(--bad)] mb-3 px-1" role="alert">{erroBiblioteca}</p>
+        )}
+
+        {/* Ver nomes: busca e filtros da biblioteca */}
+        <div className="space-y-2 mb-3">
+          <input
+            type="search"
+            value={buscaBiblioteca}
+            onChange={(e) => { setBuscaBiblioteca(e.target.value); setLimiteLista(60); }}
+            placeholder="Pesquisar na biblioteca…"
+            aria-label="Pesquisar na biblioteca"
+            className="biblioteca-busca"
+          />
+          <div className="flex gap-2">
+            <select
+              value={filtroPlataforma}
+              onChange={(e) => { setFiltroPlataforma(e.target.value); setLimiteLista(60); }}
+              aria-label="Filtrar por plataforma"
+              className="biblioteca-filtro flex-1"
+            >
+              <option value="">Todas as plataformas</option>
+              {plataformasBiblioteca.map((plat) => (
+                <option key={plat} value={plat}>{plat}</option>
+              ))}
+            </select>
+            <input
+              type="date"
+              value={filtroData}
+              onChange={(e) => { setFiltroData(e.target.value); setLimiteLista(60); }}
+              aria-label="Filtrar por data"
+              className="biblioteca-filtro flex-1"
+            />
+          </div>
+          <button
+            type="button"
+            disabled={itensBiblioteca.length === 0}
+            onClick={() => setAssistindo({ itens: itensBiblioteca, indice: 0 })}
+            className="w-full py-3 rounded-2xl bg-[var(--lilac)] text-[#14301f] font-bold cursor-pointer disabled:opacity-40"
+          >
+            ▶ {abaDrawer === 'favoritos' ? 'Assistir favoritos' : 'Assistir tudo'}
+            {itensBiblioteca.length > 0 ? ` (${itensBiblioteca.length})` : ''}
+          </button>
+        </div>
+
+        {/* List of items (Ver nomes, carregamento progressivo) */}
         <div className="space-y-2">
-          {(abaDrawer === 'favoritos' ? favoritos.length : history.length) === 0 ? (
+          {itensBiblioteca.length === 0 ? (
             <p className="text-sm text-[var(--muted)] py-8 text-center">
-              {abaDrawer === 'favoritos'
-                ? 'Nada favoritado ainda. Toque na estrela ⭐ de um vídeo para guardá-lo aqui.'
-                : 'Seus downloads e links analisados aparecerão aqui.'}
+              {(abaDrawer === 'favoritos' ? favoritos.length : history.length) === 0
+                ? (abaDrawer === 'favoritos'
+                  ? 'Nada favoritado ainda. Toque na estrela ⭐ de um vídeo para guardá-lo aqui.'
+                  : 'Seus downloads e links analisados aparecerão aqui.')
+                : 'Nada encontrado com essa busca/filtro.'}
             </p>
           ) : (
-            (abaDrawer === 'favoritos' ? favoritos : history).map((item) => (
+            itensBiblioteca.slice(0, limiteLista).map((item) => (
               <div
                 key={`${item.url}-${item.timestamp}`}
                 className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white/5 border border-[var(--line)]"
@@ -3714,6 +3805,15 @@ export function App() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => setAssistindo({ itens: itensBiblioteca, indice: itensBiblioteca.indexOf(item) })}
+                    className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[var(--ink)]"
+                    title="Assistir"
+                    aria-label="Assistir"
+                  >
+                    <Play className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => {
                       setUrl(item.url);
                       setHistoryOpen(false);
@@ -3735,12 +3835,40 @@ export function App() {
                   >
                     <Download className="w-4 h-4" />
                   </a>
+                  <button
+                    type="button"
+                    onClick={() => removerDoHistorico(item)}
+                    className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[var(--bad)]"
+                    title="Remover do histórico"
+                    aria-label="Remover do histórico"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
             ))
           )}
+          {itensBiblioteca.length > limiteLista && (
+            <button
+              type="button"
+              onClick={() => setLimiteLista((v) => v + 60)}
+              className="w-full py-2.5 rounded-2xl bg-white/5 border border-[var(--line)] text-sm font-bold cursor-pointer"
+            >
+              Mostrar mais ({itensBiblioteca.length - limiteLista} restantes)
+            </button>
+          )}
         </div>
       </aside>
+
+      {assistindo && assistindo.itens.length > 0 && (
+        <ModoAssistir
+          itens={assistindo.itens}
+          indiceInicial={assistindo.indice}
+          ehFavorito={ehFavorito}
+          alternarFavorito={alternarFavorito}
+          fechar={() => setAssistindo(null)}
+        />
+      )}
     </div>
   );
 }
