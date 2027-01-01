@@ -26,3 +26,12 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Import antigo continua funcionando via re-export até todos os usos migrarem.
 - Um motor por commit; se quebrar, reverter é um commit só.
 - Comportamento não muda junto com pasta: organizar é organizar, corrigir é outra rodada.
+
+## Estado real em 01/01/2027 (main apos cff824a)
+
+- `biblioteca-gaveta-sem-fundo` FEITO f91533e: `src/motores/biblioteca-gaveta-sem-fundo/biblioteca.ts` (conteudo sem alteracao), `src/lib/biblioteca.ts` so re-export + export type. Checks 2/2, historico 32 itens intacto.
+- `teddy-urso-fofoqueiro` FEITO fcb92d2: `ursoCerebro.ts`, `mesversario.ts`, `MesversarioFesta.tsx`, `teddy-screen/` em `src/motores/teddy-urso-fofoqueiro/`; shims em `src/lib/ursoCerebro.ts`, `src/lib/mesversario.ts`, `src/components/MesversarioFesta.tsx`; App importa MadrugadaScene do motor. Teddy literal no App.tsx continua (sem redesenhar). Checks 2/2, Teddy Boa tarde.
+- `visual-tapa-na-cara` FEITO cff824a: `ModoAssistir.tsx`, `PlayerFotos.tsx`, `midiaTela.ts` em `src/motores/visual-tapa-na-cara/` (players importam `../../lib/biblioteca`); shims nos caminhos antigos; `src/index.css` NAO moveu. Checks 2/2, Assistir tudo tocou, previa parada com play central sem barra, carrossel 9 itens (4 videos+5 fotos), baixar video processou melhoria 720x900 para 900x1124.
+- Correcao do mapa antigo: nao existem `TeddyMascot.tsx`, `HistoricoBiblioteca.tsx`, `LogoDownHub.tsx`, `montarFotoFfmpeg.ts`, `remuxAudio.ts`; Teddy/historico/logo/paginas moram dentro de `src/App.tsx`. Em `src/components/` restam shims + `teddy-screen` virou motor (ver acima).
+- PENDENTE: `download-pega-tudo` cliente (arquivos ainda em `src/lib/`: clientResolver, capacidade, contadorDownloads, enhanceVideoQuality, melhorarFoto, melhorarQualidade, melhorarViaVideo, montarDownload, remuxNoNavegador, validarFrame, validarUrl), quebrar `App.tsx` um pedaco por commit, Python so endpoint pequeno se sobrar janela sem risco. `nucleo/extractors.ts` nao migra pra Python nesta janela.
+- Regra 200%: motor so fica se baixar, previa, carrossel, historico e Teddy passarem no teste real; falhou, reverte so aquele commit e para na ultima versao boa.
