@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Heart, Share2, ExternalLink, ChevronUp, ChevronDown, Volume2 } from 'lucide-react';
+import { X, Heart, Share2, ExternalLink, ChevronUp, ChevronDown, Volume2, Trash2 } from 'lucide-react'; import { PlayerFotos } from './PlayerFotos';
 import type { RegistroBiblioteca } from '../lib/biblioteca'; const PRE_CARREGAR = 5; // próximos 5 players preparados em segundo plano
 
 /**
@@ -49,10 +49,10 @@ interface Props {
   indiceInicial?: number;
   ehFavorito: (url: string) => boolean;
   alternarFavorito: (item: RegistroBiblioteca) => void;
-  fechar: () => void;
+  fechar: () => void; remover?: (item: RegistroBiblioteca) => void;
 }
 
-export function ModoAssistir({ itens, indiceInicial = 0, ehFavorito, alternarFavorito, fechar }: Props) {
+export function ModoAssistir({ itens: itensIniciais, indiceInicial = 0, ehFavorito, alternarFavorito, fechar, remover }: Props) { const [itens, setItens] = useState(itensIniciais); const [confirmarRemover, setConfirmarRemover] = useState(false); const [fim, setFim] = useState(false);
   const [indice, setIndice] = useState(() =>
     Math.min(Math.max(indiceInicial, 0), Math.max(itens.length - 1, 0))
   );
@@ -88,12 +88,12 @@ export function ModoAssistir({ itens, indiceInicial = 0, ehFavorito, alternarFav
     };
   });
 
-  if (!item) return null;
+  if (fim) return (<div role="dialog" aria-label="Fim" style={{ position: 'fixed', inset: 0, zIndex: 90, background: '#000', color: '#fff', display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'center', justifyContent: 'center' }}><p>Você chegou ao fim.</p><button type="button" onClick={fechar} style={{ padding: '10px 22px', borderRadius: 999, background: 'rgba(255,255,255,.14)', color: '#fff', border: '1px solid rgba(255,255,255,.3)', fontWeight: 700, cursor: 'pointer' }}>Fechar</button></div>); if (!item) return null;
   const embed = urlIncorporada(item);
   const arquivoDireto = !embed && item.downloadUrl ? item.downloadUrl : null;
   const favorito = ehFavorito(item.url);
 
-  useEffect(() => { let vivo = true; (async () => { for (const registro of itens.slice(indice, indice + 1 + PRE_CARREGAR)) { if (!vivo) break; if (registro.platform === 'youtube' || resolvidos[registro.id] || resolvendoRef.current.has(registro.id)) continue; resolvendoRef.current.add(registro.id); let ok = false; for (let tentativa = 0; tentativa < 2 && !ok; tentativa++) { try { const r = await fetch('/api/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: registro.url, mode: 'auto' }), signal: AbortSignal.timeout(8000) }); const d = await r.json(); const m = d?.media; const alvo = m?.streamUrl || m?.proxyVideoUrl || m?.directVideoUrl; if (alvo) { setResolvidos((prev) => ({ ...prev, [registro.id]: alvo })); setFalhou(false); ok = true; } } catch { /* tenta de novo uma vez */ } } setTentouResolve((prev) => ({ ...prev, [registro.id]: true })); } })(); return () => { vivo = false; }; }, [indice]); const ativarSom = () => { const el = playersRef.current.get(item.id); if (el instanceof HTMLVideoElement) { el.muted = false; el.volume = 1; el.play().then(() => setSemSom(false)).catch(() => { el.muted = true; el.play().catch(() => {}); setSemSom(true); }); } else if (el) { ['setVolume', 'unMute', 'playVideo'].forEach((func) => el.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: func === 'setVolume' ? [100] : [] }), '*')); setSemSom(false); } }; const compartilhar = async () => {
+  useEffect(() => { let vivo = true; (async () => { for (const registro of itens.slice(indice, indice + 1 + PRE_CARREGAR)) { if (!vivo) break; if (registro.format === 'album' || registro.platform === 'youtube' || resolvidos[registro.id] || resolvendoRef.current.has(registro.id)) continue; resolvendoRef.current.add(registro.id); let ok = false; for (let tentativa = 0; tentativa < 2 && !ok; tentativa++) { try { const r = await fetch('/api/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: registro.url, mode: 'auto' }), signal: AbortSignal.timeout(8000) }); const d = await r.json(); const m = d?.media; const alvo = m?.streamUrl || m?.proxyVideoUrl || m?.directVideoUrl; if (alvo) { setResolvidos((prev) => ({ ...prev, [registro.id]: alvo })); setFalhou(false); ok = true; } } catch { /* tenta de novo uma vez */ } } setTentouResolve((prev) => ({ ...prev, [registro.id]: true })); } })(); return () => { vivo = false; }; }, [indice]); const ativarSom = () => { const el = playersRef.current.get(item.id); if (el instanceof HTMLVideoElement) { el.muted = false; el.volume = 1; el.play().then(() => setSemSom(false)).catch(() => { el.muted = true; el.play().catch(() => {}); setSemSom(true); }); } else if (el) { ['setVolume', 'unMute', 'playVideo'].forEach((func) => el.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: func === 'setVolume' ? [100] : [] }), '*')); setSemSom(false); } }; const removerAtual = () => { if (!item) return; remover?.(item); const restantes = itens.filter((r) => r.id !== item.id); setConfirmarRemover(false); if (!restantes.length) { setItens([]); setFim(true); return; } setItens(restantes); setIndice(Math.min(indice, restantes.length - 1)); }; const compartilhar = async () => {
     try {
       if (navigator.share) await navigator.share({ title: item.title, url: item.url });
       else await navigator.clipboard.writeText(item.url);
@@ -127,7 +127,7 @@ export function ModoAssistir({ itens, indiceInicial = 0, ehFavorito, alternarFav
         {carregando && !falhou && (embed || resolvidos[item.id]) && (
           <div className="modo-assistir-carregando" aria-label="Carregando">Carregando…</div>
         )}
-        {janela.map((registro, pos) => { const resolvidoJ = resolvidos[registro.id]; const aguardandoResolve = !resolvidoJ && !tentouResolve[registro.id] && registro.platform !== 'youtube'; const embedJ = resolvidoJ || aguardandoResolve ? null : urlIncorporada(registro); const arquivoJ = resolvidoJ || (!embedJ && !aguardandoResolve && registro.downloadUrl ? registro.downloadUrl : null); const atual = pos === 0; return (<div key={registro.id} style={{ position: 'absolute', inset: 0, display: 'flex', justifyContent: 'center', visibility: atual ? 'visible' : 'hidden', pointerEvents: atual ? 'auto' : 'none' }} aria-hidden={!atual}>{embedJ && !(atual && falhou) ? (
+        {item.format === 'album' && <PlayerFotos key={item.id} item={item} favorito={favorito} alternarFavorito={alternarFavorito} fechar={fechar} remover={removerAtual} />} {janela.map((registro, pos) => { const resolvidoJ = resolvidos[registro.id]; const aguardandoResolve = !resolvidoJ && !tentouResolve[registro.id] && registro.platform !== 'youtube'; const embedJ = resolvidoJ || aguardandoResolve ? null : urlIncorporada(registro); const arquivoJ = resolvidoJ || (!embedJ && !aguardandoResolve && registro.downloadUrl ? registro.downloadUrl : null); const atual = pos === 0; return (<div key={registro.id} style={{ position: 'absolute', inset: 0, display: 'flex', justifyContent: 'center', visibility: atual ? 'visible' : 'hidden', pointerEvents: atual ? 'auto' : 'none' }} aria-hidden={!atual}>{embedJ && !(atual && falhou) ? (
           <iframe
             ref={(el) => { if (el) playersRef.current.set(registro.id, el); else playersRef.current.delete(registro.id); }}
             src={embedJ}
@@ -143,7 +143,7 @@ export function ModoAssistir({ itens, indiceInicial = 0, ehFavorito, alternarFav
             ref={(el) => { if (el) playersRef.current.set(registro.id, el); else playersRef.current.delete(registro.id); }}
             src={arquivoJ}
             className="modo-assistir-player"
-            autoPlay={atual} muted={!atual} preload="auto"
+            autoPlay={atual && registro.format !== 'album'} muted={!atual || registro.format === 'album'} preload="auto"
             controls
             playsInline
             loop
@@ -166,7 +166,7 @@ export function ModoAssistir({ itens, indiceInicial = 0, ehFavorito, alternarFav
           <X className="w-5 h-5" />
         </button>
         <span className="modo-assistir-posicao">{indice + 1} de {itens.length}</span>
-        <span className="modo-assistir-plataforma">{item.platformLabel}</span>
+        <span className="modo-assistir-plataforma">{item.platformLabel} · {item.format === 'album' ? `Álbum · ${item.fotos?.length ?? 0} fotos` : item.format === 'audio' ? 'Áudio' : 'Vídeo'}</span>
       </header>
 
       <div className="modo-assistir-lateral">
@@ -194,12 +194,12 @@ export function ModoAssistir({ itens, indiceInicial = 0, ehFavorito, alternarFav
         <button type="button" onClick={() => ir(indice - 1)} aria-label="Anterior" className="modo-assistir-btn" disabled={indice === 0}>
           <ChevronUp className="w-6 h-6" />
         </button>
-        <button type="button" onClick={() => ir(indice + 1)} aria-label="Próximo" className="modo-assistir-btn" disabled={indice >= itens.length - 1}>
+        <button type="button" aria-label="Remover do histórico" onClick={() => setConfirmarRemover(true)} className="modo-assistir-btn"><Trash2 className="w-6 h-6" /></button> <button type="button" onClick={() => ir(indice + 1)} aria-label="Próximo" className="modo-assistir-btn" disabled={indice >= itens.length - 1}>
           <ChevronDown className="w-6 h-6" />
         </button>
       </div>
 
-      <footer className="modo-assistir-rodape">
+      {confirmarRemover && (<div role="alertdialog" aria-label="Remover do histórico" style={{ position: 'fixed', inset: 0, zIndex: 95, background: 'rgba(0,0,0,.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}><div style={{ background: '#17131f', color: '#fff', border: '1px solid rgba(255,255,255,.18)', borderRadius: 20, padding: 20, maxWidth: 340, width: '100%', textAlign: 'center' }}><strong>Remover do histórico?</strong><p style={{ opacity: .85, margin: '10px 0 18px' }}>Só o registro sai. O arquivo baixado fica.</p><div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}><button type="button" onClick={() => setConfirmarRemover(false)} style={{ padding: '10px 18px', borderRadius: 999, background: 'rgba(255,255,255,.12)', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>Cancelar</button><button type="button" onClick={removerAtual} style={{ padding: '10px 18px', borderRadius: 999, background: '#e11d48', color: '#fff', border: 'none', fontWeight: 800, cursor: 'pointer' }}>Remover</button></div></div></div>)} <footer className="modo-assistir-rodape">
         <strong>{item.title}</strong>
         <span>
           {item.platformLabel} • {new Date(item.timestamp).toLocaleDateString('pt-BR')}
