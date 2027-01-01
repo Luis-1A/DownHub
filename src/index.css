@@ -827,3 +827,16 @@ body.madrugada-noite .resultado-card{margin-inline:-14px;
 .modo-assistir-rodape { position: absolute; left: 0; right: 76px; bottom: 0; z-index: 3; display: flex; flex-direction: column; gap: 3px; padding: 28px 16px calc(env(safe-area-inset-bottom, 0px) + 18px); background: linear-gradient(transparent, rgba(0,0,0,.72)); }
 .modo-assistir-rodape strong { font-size: 15px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .modo-assistir-rodape span { font-size: 12px; opacity: .8; }
+
+/* Assistir no celular: tela cheia, fundo escuro, sem sobreposição */
+.modo-assistir{background:#050807;}
+.modo-assistir-palco{background:#050807;}
+video.modo-assistir-player{width:100vw;height:100dvh;object-fit:contain;background:#000;}
+iframe.modo-assistir-player{width:min(100vw,calc(100dvh*9/16));height:100dvh;background:#000;}
+.modo-assistir-topo{pointer-events:none;}
+.modo-assistir-topo button{pointer-events:auto;}
+.modo-assistir-posicao{background:rgba(5,20,14,.72);padding:6px 12px;border-radius:999px;}
+.modo-assistir-rodape{pointer-events:none;padding-bottom:calc(env(safe-area-inset-bottom,0px)+64px);}
+.modo-assistir-lateral{bottom:calc(env(safe-area-inset-bottom,0px)+150px);}
+.modo-assistir-fallback{color:#fff;}
+.modo-assistir-fallback img{object-fit:contain;background:#000;}
