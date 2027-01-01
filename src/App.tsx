@@ -35,7 +35,7 @@ import {
   type ContextoFala, type Plataforma as PlataformaUrso
 } from './lib/ursoCerebro';
 import {
-  fotosDaPublicacao, fotosAoLadoDoVideo, ehFotoPrincipal, ehSlideshowFotos, ehPhotoModeTikTok,
+  fotosDaPublicacao, fotosAoLadoDoVideo, itensDoCarrossel, ehFotoPrincipal, ehSlideshowFotos, ehPhotoModeTikTok,
   musicaDaPublicacao, mostrarAvisoMusicaFoto, mostrarSomDoVideo,
   mesclarHistorico, limparDuplicadosHistorico
 } from './lib/midiaTela';
@@ -1419,7 +1419,7 @@ export function App() {
   // Carrossel misto (vídeo + fotos): as fotos ganham botão próprio ao
   // lado do vídeo — antes sumiam porque a seção de foto só abria
   // para foto principal (ressalva da tela, Threads @mosseri).
-  const fotosDoCarrossel = useMemo(() => fotosAoLadoDoVideo(media), [media]);
+  const fotosDoCarrossel = useMemo(() => fotosAoLadoDoVideo(media), [media]); const itensCarrosselTela = useMemo(() => itensDoCarrossel(media), [media]); const videosDoCarrossel = itensCarrosselTela.filter((item) => item.type === 'video');
   const ehPhotoMode = ehPhotoModeTikTok(media);
   // Luis pediu pra tirar a opção de criar vídeo da frente (15/dez/2026),
   // sem apagar do código: basta voltar pra true pra ela reaparecer.
@@ -3083,10 +3083,10 @@ export function App() {
                     <span>Photo Mode ({media.photoCount} fotos{media.audioUrl ? ' + música' : ''})</span>
                   </span>
                 )}
-                {fotosDoCarrossel.length > 0 && (
+                {(videosDoCarrossel.length > 0 || fotosDoCarrossel.length > 0) && (
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--peach)] text-[#1c1815] flex items-center gap-1">
                     <span>🖼️</span>
-                    <span>Vídeo + {fotosDoCarrossel.length} foto{fotosDoCarrossel.length > 1 ? 's' : ''}</span>
+                    <span>{videosDoCarrossel.length} vídeo{videosDoCarrossel.length !== 1 ? 's' : ''} + {fotosDoCarrossel.length} foto{fotosDoCarrossel.length !== 1 ? 's' : ''}</span>
                   </span>
                 )}
 
@@ -3396,13 +3396,13 @@ export function App() {
               {/* CARROSSEL MISTO: fotos ao lado do vídeo, uma a uma.
                   Nunca impedir baixar — foto do post tem botão próprio
                   mesmo quando o vídeo principal veio junto. */}
-              {fotosDoCarrossel.length > 0 && (
+              {(videosDoCarrossel.length > 0 || fotosDoCarrossel.length > 0) && (
                 <div className="grid gap-2.5 p-3 rounded-2xl bg-[rgba(255,194,142,0.08)] border border-[rgba(255,194,142,0.25)]">
                   <span className="text-xs font-bold text-[var(--peach)] flex items-center gap-1.5">
-                    🖼️ Fotos do carrossel ({fotosDoCarrossel.length})
+                    🖼️ Itens do carrossel ({videosDoCarrossel.length + fotosDoCarrossel.length})
                   </span>
                   <div className="grid grid-cols-3 gap-2">
-                    {fotosDoCarrossel.map((foto, i) => (
+                    {videosDoCarrossel.map((item, i) => (<a key={'video-' + i} href={item.url} download target="_blank" rel="noreferrer" className="group relative overflow-hidden rounded-xl border border-white/10 bg-white/5"><img src={item.thumbnail || media?.thumbnail || ''} alt={'Vídeo ' + (i + 1)} loading="lazy" className="h-24 w-full object-cover" /><span className="flex items-center justify-center gap-1 py-1.5 text-[11px] font-semibold text-white/80 group-hover:text-white"><Download size={14} /> Vídeo {i + 1}</span></a>))} {fotosDoCarrossel.map((foto, i) => (
                       <a
                         key={`${foto}-${i}`}
                         href={foto}
