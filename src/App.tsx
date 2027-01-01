@@ -39,7 +39,7 @@ import {
   musicaDaPublicacao, mostrarAvisoMusicaFoto, mostrarSomDoVideo,
   mesclarHistorico, limparDuplicadosHistorico
 } from './lib/midiaTela';
-import { registrarDownloadGlobal, falaFechamentoCiclo } from './lib/contadorDownloads';
+import { registrarDownloadGlobal, falaFechamentoCiclo } from './motores/download-pega-tudo/contadorDownloads';
 // Teddy (código do repo do Luis, components/teddy-screen): só a cena da
 // madrugada entra, lazy — fora das 23h-05h57 nem carrega.
 const MadrugadaScene = lazy(() => import('./motores/teddy-urso-fofoqueiro/teddy-screen/MadrugadaScene'));
@@ -1618,7 +1618,7 @@ export function App() {
         if (!r.ok) throw new Error('audio'); // nunca mudo fingindo musica
         audio = await r.blob();
       }
-      const { montarFotoFfmpeg } = await import('./lib/montarFotoFfmpeg');
+      const { montarFotoFfmpeg } = await import('./motores/download-pega-tudo/montarFotoFfmpeg');
       const blob = await montarFotoFfmpeg({
         fotos,
         audio,
@@ -1829,7 +1829,7 @@ export function App() {
     setRelatorioMelhoria(null);
     if (!media || media.mediaType === 'image' || media.mediaType === 'audio') return;
     let vivo = true;
-    import('./lib/capacidade').then(async ({ planejarDispositivo, formatarEstimativa }) => {
+    import('./motores/download-pega-tudo/capacidade').then(async ({ planejarDispositivo, formatarEstimativa }) => {
       const planoDisp = await planejarDispositivo(
         { largura: media.width, altura: media.height, duracaoSeg: media.duration, fps: media.fps }).catch(() => null);
       if (vivo && planoDisp) {
@@ -1955,7 +1955,7 @@ export function App() {
     cancelarMelhoriaRef.current = controle;
     setMelhorando(2);
     setRelatorioMelhoria(null);
-    import('./lib/capacidade').then(async ({ planejarDispositivo, formatarEstimativa }) => {
+    import('./motores/download-pega-tudo/capacidade').then(async ({ planejarDispositivo, formatarEstimativa }) => {
       const planoDisp = await planejarDispositivo(
         { largura: media.width, altura: media.height, duracaoSeg: media.duration, fps: media.fps },
         controle.signal).catch(() => null);
@@ -2024,7 +2024,7 @@ export function App() {
       }
 
       const [{ enhanceVideoQuality }, { planejarMelhoria }] = await Promise.all([
-        import('./lib/enhanceVideoQuality'), import('./lib/melhorarQualidade')]);
+        import('./motores/download-pega-tudo/enhanceVideoQuality'), import('./motores/download-pega-tudo/melhorarQualidade')]);
       const planoBase = planejarMelhoria({
         width: media.width,
         height: media.height,
@@ -2109,7 +2109,7 @@ export function App() {
       // 2) Fallback: player do aparelho + WebGL2 com desborrado
       if (!blobFinal && !controle.signal.aborted) {
         try {
-          const { melhorarViaElementoVideo } = await import('./lib/melhorarViaVideo');
+          const { melhorarViaElementoVideo } = await import('./motores/download-pega-tudo/melhorarViaVideo');
           const r2 = await melhorarViaElementoVideo(original, {
             denoise: plano.denoise,
             deblock: plano.deblock,
@@ -2165,7 +2165,7 @@ export function App() {
         try {
           const audioFonte = media.proxyAudioUrl || media.audioUrl || '';
           if (audioFonte) {
-            const { remuxarComAudioMelhor } = await import('./lib/remuxAudio');
+            const { remuxarComAudioMelhor } = await import('./motores/download-pega-tudo/remuxAudio');
             const urlTmp = URL.createObjectURL(blobFinal);
             try {
               const remontado = await Promise.race([
@@ -2203,7 +2203,7 @@ export function App() {
       const resp = await fetch(fotoAtual, { signal: controle.signal });
       if (!resp.ok) throw new Error('foto não baixou');
       const original = await resp.blob();
-      const { melhorarFotoMaxima } = await import('./lib/melhorarFotoMaxima');
+      const { melhorarFotoMaxima } = await import('./motores/download-pega-tudo/melhorarFotoMaxima');
       const r = await melhorarFotoMaxima(original, {
         signal: controle.signal,
         onProgress: (pct) => setFotoMaximaPct(Math.min(99, Math.max(1, pct))),
@@ -2267,7 +2267,7 @@ export function App() {
     setRemontandoAudio(true);
     dispararHumor('pensando', 'Preparando seu vídeo com o melhor som… 🎧');
     try {
-      const { remuxarComAudioMelhor } = await import('./lib/remuxAudio');
+      const { remuxarComAudioMelhor } = await import('./motores/download-pega-tudo/remuxAudio');
       const blob = await remuxarComAudioMelhor(bestVideoUrl, audioFonte);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
