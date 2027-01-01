@@ -160,7 +160,7 @@ export async function carregarBiblioteca(): Promise<ResultadoCarga> {
 export async function salvarRegistro(item: RegistroBiblioteca): Promise<void> {
   const db = await abrirDb();
   try {
-    await transacao(db, 'readwrite', (loja) => loja.put(normalizar(item) || item));
+    const registro = normalizar(item) || item; const todos = (await transacao<any[]>(db, 'readonly', (loja) => loja.getAll())).map(normalizar).filter(Boolean) as RegistroBiblioteca[]; const existente = todos.find((r) => r.url === registro.url); const duplicados = todos.filter((r) => r.url === registro.url && existente && r.id !== existente.id); for (const dup of duplicados) await transacao(db, 'readwrite', (loja) => loja.delete(dup.id)); const final = existente ? { ...registro, id: existente.id, favorito: registro.favorito ?? existente.favorito, timestamp: Math.max(registro.timestamp, existente.timestamp) } : registro; await transacao(db, 'readwrite', (loja) => loja.put(final));
   } finally {
     db.close();
   }
