@@ -48,3 +48,11 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - App pedaco 3 FEITO 4072b67: tipos `MediaQuality`, `ExtractedMedia`, `HistoryItem` em `src/motores/download-pega-tudo/tipos.ts` (import type de `RegistroBiblioteca` da biblioteca); App usa `import type`. Checks 2/2, teste real 200% (baixar melhoria 720x900->900x1124, previa parada play central, carrossel, historico 32, Teddy).
 - App pedaco 4 FEITO bf328c2: helpers `qualidadesSemMarca`, `nomeArquivoVideo`, `urlRemuxServidor`, `urlDownloadPadrao`, `urlDownloadQualidade` em `src/motores/download-pega-tudo/urlsDownload.ts`; App importa do motor. Checks 2/2, baixar com melhoria ok, previa parada, historico 32, Teddy ok. Nunca impedir baixar preservado.
 - `App.tsx` caiu para cerca de 3.456 linhas; o grosso restante e o componente `App` (historico/logo/paginas dentro dele) para `site-casa-do-downhub`, um pedaco por commit. Python so endpoint pequeno se sobrar janela sem risco; `nucleo/extractors.ts` nao migra nesta janela.
+
+## Estado real em 01/01/2027 (main apos a41461f)
+- Prazo do Luis: 1 semana, ate 08/01/2027 17:44 America/Sao_Paulo, com calma e sem falhas.
+- `site-casa-do-downhub` cabecalho: 1a2b21f falhou ao abrir menu (faltavam imports `Film` e `Music`), revertido em 6894038; refeito conferindo icones em 9b83693 `CabecalhoSite.tsx` e passou no teste real 200% (menu, Audio/Video, historico 32, previa parada play central, carrossel 9, baixar melhoria 720x900 para 900x1124).
+- `site-casa-do-downhub` historico FEITO edc0211: `HistoricoDrawer.tsx` (icones X, Trash2, Star, Play, Download), passou 200%.
+- `site-casa-do-downhub` fundo FEITO a41461f: `FundoCenario.tsx` (aurora, floresta, vagalumes, sem props), passou 200%.
+- Pendente dentro da semana: resto do `App.tsx` um pedaco por commit (hero/formulario, lote, resultado/carrossel, logo/paginas), backend Python endpoint a endpoint com teste real, `docs/motores.md` sempre no estado real. Nada fica de fora sem avisar o motivo.
+- Regra: um pedaco por commit, conferir icones/identificadores antes, deploy verde e teste real 200% antes do proximo; falhou, reverte so aquele commit e para na ultima versao boa.
