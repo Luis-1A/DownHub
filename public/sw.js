@@ -3,7 +3,7 @@
    - /api/* : sempre rede (nunca cachear resolução/download).
    - resto (HTML/CSS/JS/ícones): cache-first com fallback para a rede.
    Não toca em nada do YouTube: só acelera o carregamento do app. */
-const CACHE = 'downhub-v2';
+const CACHE = 'downhub-v3';
 const CORE = ['/', '/index.html', '/manifest.webmanifest', '/icons/bear.svg', '/icons/bear-192.png', '/icons/bear-512.png'];
 
 self.addEventListener('install', (event) => {
