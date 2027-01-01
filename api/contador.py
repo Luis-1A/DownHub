@@ -85,10 +85,10 @@ class handler(BaseHTTPRequestHandler):
             return self._json(200, {
                 'ok': True,
                 'total': numero(total),
-                'ciclo': numero(do_ciclo),
-                'cicloAnterior': numero(anterior),
-                'inicioCiclo': janela['inicio'],
-                'fimCiclo': janela['fim'],
+                'periodo': numero(do_ciclo), 'ciclo': ciclo,
+                'periodoAnterior': numero(anterior),
+                'inicio': janela['inicio'],
+                'fim': janela['fim'],
             })
         except Exception:
             return self._json(503, {'ok': False})
