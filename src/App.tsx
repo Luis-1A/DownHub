@@ -42,7 +42,7 @@ import {
 import { registrarDownloadGlobal, falaFechamentoCiclo } from './lib/contadorDownloads';
 // Teddy (código do repo do Luis, components/teddy-screen): só a cena da
 // madrugada entra, lazy — fora das 23h-05h57 nem carrega.
-const MadrugadaScene = lazy(() => import('./components/teddy-screen/MadrugadaScene'));
+const MadrugadaScene = lazy(() => import('./motores/teddy-urso-fofoqueiro/teddy-screen/MadrugadaScene'));
 // Mesversário (dia 27): chapéu + cenário de festa + frase. Só visual.
 import { mesversarioDe } from './lib/mesversario';
 import {
