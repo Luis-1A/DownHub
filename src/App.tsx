@@ -265,7 +265,7 @@ const urlDownloadQualidade = (m: ExtractedMedia, q: MediaQuality): string => {
 // orelhas no formato mp3; óculos presos na cabeça com o histórico aberto.
 // Ids prefixados com urso6- para não colidir; partes por classe p/ o CSS.
 // ---------------------------------------------------------------------------
-// Horários definidos pelo Luis: 09h-13h óculos, 13h-22h fone,
+// Acessório do Teddy (Luis): 05:57-11h óculos, 11h-14h nada, 14h-20h fone, 20h-23h nada; madrugada e mesversário mandam. ?teddyHora=HH:MM simula o relógio.
 // 22h-09h sono (acorda na interação via dispararHumor).
 function periodoDoDia(d = new Date()): 'manha' | 'tarde' | 'madrugada' {
   const h = d.getHours();
@@ -281,9 +281,9 @@ const FALA_PERIODO = {
 // Teddy dormindo de madrugada (23h-05h57): ele acorda quando o link
 // chega e, nesse horário, o cenário do site inteiro vira noite pra
 // combinar com o quarto dele (classe madrugada-noite no body).
-const ehMadrugadaTeddy = (d = new Date()) => {
-  const minutos = d.getHours() * 60 + d.getMinutes();
-  return minutos >= 23 * 60 || minutos <= 5 * 60 + 57;
+const minutosTeddy = (d = new Date()) => { const m = new URLSearchParams(window.location.search).get('teddyHora')?.match(/^(\d{1,2}):(\d{2})$/); return m ? Number(m[1]) * 60 + Number(m[2]) : d.getHours() * 60 + d.getMinutes(); }; const acessorioTeddy = () => { const min = minutosTeddy(); if (min >= 23 * 60 || min < 5 * 60 + 57) return 'nada'; if (min < 11 * 60) return 'oculos'; if (min < 14 * 60) return 'nada'; if (min < 20 * 60) return 'fone'; return 'nada'; }; const ehMadrugadaTeddy = (d = new Date()) => {
+  const minutos = minutosTeddy(d);
+  return minutos >= 23 * 60 || minutos < 5 * 60 + 57;
 };
 
 function UrsoMascote({
@@ -301,7 +301,7 @@ function UrsoMascote({
 }) {
   return (
     <svg
-      className={`urso ${mesversario ? 'mesversario' : ''} ${!mesversario && (formato === 'mp3' || periodo === 'tarde') ? 'fones' : ''} ${!mesversario && (historyOpen || periodo === 'manha') ? 'oculos' : ''}`}
+      className={`urso ${mesversario ? 'mesversario' : ''} ${!mesversario && acessorioTeddy() === 'fone' ? 'fones' : ''} ${!mesversario && acessorioTeddy() === 'oculos' ? 'oculos' : ''}`} data-acessorio={mesversario ? 'chapeu' : acessorioTeddy()} data-formato={formato} data-historico={historyOpen} data-periodo={periodo}
       data-humor={humor}
       viewBox="0 0 400 400"
       aria-hidden="true"
