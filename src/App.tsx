@@ -1392,11 +1392,11 @@ export function App() {
   const toggleMute = () => {
     if (!videoRef.current) return;
     const nextMute = !isMuted;
-    videoRef.current.muted = nextMute;
+    videoRef.current.muted = nextMute; if (!nextMute) { videoRef.current.volume = 1; videoRef.current.play().catch(() => {}); }
     setIsMuted(nextMute);
   };
 
-  const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleVideoTap = () => { if (isMuted) { toggleMute(); } else { togglePlay(); } }; const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
     const time = parseFloat(e.target.value);
     if (videoRef.current) {
       videoRef.current.currentTime = time;
@@ -2975,7 +2975,7 @@ export function App() {
                       }}
                       onEnded={() => setIsPlaying(false)}
                       playsInline
-                      autoPlay muted className="object-contain cursor-pointer"
+                      autoPlay muted={isMuted} className="object-contain cursor-pointer"
                       style={recorteConteudo ? {
                         position: 'absolute',
                         width: `${100 / recorteConteudo.w}%`,
@@ -2984,7 +2984,7 @@ export function App() {
                         top: `${-100 * recorteConteudo.y / recorteConteudo.h}%`,
                         maxWidth: 'none',
                       } : { width: '100%', height: '100%' }}
-                      onClick={togglePlay}
+                      onClick={handleVideoTap} onVolumeChange={(e) => setIsMuted(e.currentTarget.muted)}
                     />
 
                     {/* Quick overlay play/pause button when paused */}
@@ -2999,7 +2999,7 @@ export function App() {
                     )}
 
                     {/* Sleek bottom controls bar */}
-                    <div className="absolute bottom-0 inset-x-0 p-3 bg-gradient-to-t from-black/90 via-black/50 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col gap-1.5 z-10">
+                    <div className="absolute bottom-0 inset-x-0 p-3 bg-gradient-to-t from-black/90 via-black/50 to-transparent opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex flex-col gap-1.5 z-10">
                       {/* Seek slider */}
                       <input
                         type="range"
@@ -3015,8 +3015,8 @@ export function App() {
                           <button onClick={togglePlay} className="hover:text-[var(--lilac)]">
                             {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
                           </button>
-                          <button onClick={toggleMute} className="hover:text-[var(--lilac)]">
-                            {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                          <button type="button" onClick={toggleMute} aria-label={isMuted ? 'Ativar som' : 'Silenciar'} aria-pressed={!isMuted} title={isMuted ? 'Ativar som' : 'Silenciar'} className="p-2 -m-1 hover:text-[var(--lilac)]">
+                            {isMuted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
                           </button>
                           <span>{formatTime(currentTime)} / {formatTime(duration)}</span>
                         </div>
