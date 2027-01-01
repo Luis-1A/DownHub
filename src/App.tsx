@@ -556,7 +556,7 @@ export function App() {
 
   // Video Player state & adaptive aspect ratio
   const [isPlaying, setIsPlaying] = useState(false);
-  const [isMuted, setIsMuted] = useState(false);
+  const [isMuted, setIsMuted] = useState(true);
   const [volume, setVolume] = useState(1);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -2945,7 +2945,7 @@ export function App() {
                       </>
                     )}
                   </div>
-                ) : media.botChallenge || media.embedUrl ? (
+                ) : media.botChallenge || (media.embedUrl && !media.directVideoUrl) ? (
                   // Embedded player iframe with responsive proportions
                   <iframe
                     src={media.embedUrl || media.directVideoUrl}
@@ -2975,7 +2975,7 @@ export function App() {
                       }}
                       onEnded={() => setIsPlaying(false)}
                       playsInline
-                      className="object-contain cursor-pointer"
+                      autoPlay muted className="object-contain cursor-pointer"
                       style={recorteConteudo ? {
                         position: 'absolute',
                         width: `${100 / recorteConteudo.w}%`,
@@ -3140,7 +3140,7 @@ export function App() {
                   {[
                     { key: 'auto', label: 'Automática', desc: 'Melhor real', minH: 0 },
                     { key: 'max', label: 'Máxima', desc: maxAvailableHeight ? `${maxAvailableHeight}p Nativa` : 'Original', minH: 0 },
-                    { key: '1080p', label: '1080p', desc: 'Full HD', minH: 1080 },
+                    ...[...new Set((media.qualities || []).map((q: any) => parseInt(String(q.quality).match(/(\d{3,4})/)?.[1] || '0', 10)).filter((h: number) => h > 0))].sort((a: number, b: number) => b - a).map((h: number) => ({ key: `${h}p`, label: `${h}p`, desc: 'Real', minH: h })),
                     { key: '720p', label: '720p', desc: 'Boa HD', minH: 720 },
                     { key: '480p', label: '480p', desc: 'Média SD', minH: 480 },
                     { key: '360p', label: '360p', desc: 'Econômica', minH: 360 }
