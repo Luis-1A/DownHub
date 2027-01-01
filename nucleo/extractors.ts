@@ -606,7 +606,7 @@ export interface ExtractedMedia {
   // um vídeo dela no navegador, em vez de fingir que é vídeo.
   mediaType?: 'video' | 'image' | 'audio';
   imageUrl?: string;
-  images?: string[];
+  images?: string[]; carouselItems?: { type: 'video' | 'image'; url: string; thumbnail?: string; width?: number; height?: number; duration?: number }[]; proxyCarouselItems?: { type: 'video' | 'image'; url: string; thumbnail?: string; width?: number; height?: number; duration?: number }[];
   qualities: MediaQuality[];
   views?: string;
   description?: string;
@@ -1475,23 +1475,23 @@ export async function tryInstagramEmbed(
     const registrarEntrega = (tipoMidia: string) =>
       console.log('[downhub] instagram embed entregou', tipoMidia, shortcode);
     if (filhos.length > 1) {
-      const imagens = filhos
+      const itensCarrossel = filhos.map((n: any) => { const video = n.is_video ? urlCdnInstagram(n.video_url) : ''; const capaItem = urlCdnInstagram(n.display_url); const urlItem = video || capaItem; return urlItem ? { type: video ? 'video' as const : 'image' as const, url: urlItem, thumbnail: capaItem || undefined, width: n.dimensions?.width, height: n.dimensions?.height, duration: typeof n.video_duration === 'number' ? n.video_duration : undefined } : null; }).filter(Boolean) as NonNullable<ExtractedMedia['carouselItems']>; const capasCarrossel = filhos
         .map((n: any) => urlCdnInstagram(n.display_url))
         .filter(Boolean);
       const filhoVideo = filhos.find((n: any) => n.is_video && urlCdnInstagram(n.video_url));
-      const videoUrl = filhoVideo ? urlCdnInstagram(filhoVideo.video_url) : '';
-      if (imagens.length) {
+      const videoUrl = filhoVideo ? urlCdnInstagram(filhoVideo.video_url) : ''; const imagens = itensCarrossel.filter((i) => i.type === 'image').map((i) => i.url); const videosCarrossel = itensCarrossel.filter((i) => i.type === 'video');
+      if (itensCarrossel.length) {
         registrarEntrega(videoUrl ? 'carrossel-video' : 'carrossel');
         const resultado: ExtractedMedia = {
           id: shortcode, title: legenda || 'Instagram Carrossel', author: autor, duration: 0,
-          thumbnail: capa || imagens[0], platform: 'instagram', platformLabel: 'Instagram',
+          thumbnail: capa || capasCarrossel[0], platform: 'instagram', platformLabel: 'Instagram',
           directVideoUrl: videoUrl, mediaType: videoUrl ? 'video' : 'image',
-          imageUrl: imagens[0], images: imagens,
+          imageUrl: capasCarrossel[0], images: imagens, carouselItems: itensCarrossel,
           isPhotoMode: imagens.length > 1, photoCount: imagens.length,
           qualities: videoUrl ? [{ quality: 'original', label: 'Original', url: videoUrl, format: 'MP4' }] : [],
           description: descricao,
           sourceUrl: url,
-          note: `Carrossel com ${imagens.length} itens: baixe as fotos uma a uma ou monte um vídeo delas.`
+          note: `Carrossel com ${itensCarrossel.length} itens (${videosCarrossel.length} vídeo(s) e ${imagens.length} foto(s)): escolha qual baixar.`
         };
         if (videoUrl) {
           const sonda = await sondarFn(videoUrl).catch(() => null);
