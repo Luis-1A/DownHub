@@ -1,0 +1,1 @@
+# Backend em Python do DownHub: por enquanto só biblioteca padrão,# sem dependências externas.
