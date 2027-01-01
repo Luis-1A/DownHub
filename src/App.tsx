@@ -2999,8 +2999,7 @@ export function App() {
                     )}
 
                     </div>
-                  </div>
-                ) : (
+                  : (
                   // Fallback poster image
                   <img
                     src={media.thumbnail || 'https://images.unsplash.com/photo-1536240478700-b869070f9279?w=800&auto=format&fit=crop&q=80'}
