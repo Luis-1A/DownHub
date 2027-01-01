@@ -24,7 +24,7 @@
 // memória — nenhum dos dois existe numa função serverless; o código
 // dele fica mantido no núcleo, fora da promessa da tela).
 
-export interface MidiaTela {
+export interface ItemCarrossel { type: 'video' | 'image'; url: string; thumbnail?: string; width?: number; height?: number; duration?: number; } export interface MidiaTela {
   platform?: string;
   mediaType?: string;
   isPhotoMode?: boolean;
@@ -32,7 +32,7 @@ export interface MidiaTela {
   imageUrl?: string;
   proxyImageUrl?: string;
   images?: string[];
-  proxyImages?: string[];
+  proxyImages?: string[]; carouselItems?: ItemCarrossel[]; proxyCarouselItems?: ItemCarrossel[];
   audioUrl?: string;
   proxyAudioUrl?: string;
   downloadAudioUrl?: string;
@@ -41,7 +41,7 @@ export interface MidiaTela {
 const limpas = (lista?: string[]): string[] =>
   Array.isArray(lista) ? [...new Set(lista.filter((u) => typeof u === 'string' && u.trim()))] : [];
 
-/** Fotos da publicação, na ordem, preferindo as URLs via proxy. */
+/** Todos os itens do carrossel, na ordem, sem teto: vídeos e fotos. */ export function itensDoCarrossel(media: MidiaTela | null | undefined): ItemCarrossel[] { if (!media) return []; const viaProxy = Array.isArray(media.proxyCarouselItems) ? media.proxyCarouselItems.filter((i) => i && typeof i.url === 'string' && i.url.trim()) : []; if (viaProxy.length > 0) return viaProxy; return Array.isArray(media.carouselItems) ? media.carouselItems.filter((i) => i && typeof i.url === 'string' && i.url.trim()) : []; } /** Fotos da publicação, na ordem, preferindo as URLs via proxy. */
 export function fotosDaPublicacao(media: MidiaTela | null | undefined): string[] {
   if (!media) return [];
   const viaProxy = limpas(media.proxyImages);
