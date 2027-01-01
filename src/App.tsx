@@ -905,9 +905,9 @@ export function App() {
   // Só link e metadados — o arquivo nunca é guardado de novo.
   const salvarNoHistorico = (item: HistoryItem) => {
     setHistory((prev) => {
-      const anterior = prev.find((h) => h.url === item.url);
-      const completo = { ...item, favorito: anterior?.favorito || item.favorito };
-      const updated = mesclarHistorico(prev, completo, Number.MAX_SAFE_INTEGER);
+      const anterior = prev.find((h) => h.url === item.url || (item.id && h.platform === item.platform && h.id === item.id));
+      const completo = anterior ? { ...anterior, title: item.title || anterior.title, downloadUrl: item.downloadUrl || anterior.downloadUrl } : item; if (anterior) setTimeout(() => dispararHumor('atento', 'Esse já está no seu histórico 🐻', 3500), 600);
+      const updated = anterior ? prev.map((h) => (h.id === anterior.id ? completo : h)) : mesclarHistorico(prev, completo, Number.MAX_SAFE_INTEGER);
       salvarRegistro(completo).catch(() => {
         setErroBiblioteca('Não consegui salvar este link na biblioteca (armazenamento cheio ou indisponível). O download não foi afetado.');
       });
