@@ -79,7 +79,7 @@ export default async function handler(req: any, res: any) {
       ? media.images.map((u: string, i: number) => u.startsWith('http') ? `/api/proxy?url=${encodeURIComponent(u)}&filename=${encodeURIComponent(safeTitle + `_${i + 1}.jpg`)}` : u)
       : undefined;
 
-    return res.status(200).json({
+    const proxyCarouselItems = Array.isArray(media.carouselItems) ? media.carouselItems.map((item, i) => ({ ...item, url: item.url.startsWith('http') ? `/api/proxy?url=${encodeURIComponent(item.url)}&filename=${encodeURIComponent(safeTitle + '_' + (i + 1) + (item.type === 'video' ? '.mp4' : '.jpg'))}` : item.url, thumbnail: item.thumbnail?.startsWith('http') ? `/api/proxy?url=${encodeURIComponent(item.thumbnail)}&filename=${encodeURIComponent(safeTitle + '_' + (i + 1) + '.jpg')}` : item.thumbnail })) : undefined; return res.status(200).json({
       success: true,
       media: {
         ...media,
@@ -88,7 +88,7 @@ export default async function handler(req: any, res: any) {
         proxyVideoUrl,
         proxyAudioUrl,
         proxyImageUrl,
-        proxyImages,
+        proxyImages, proxyCarouselItems,
         qualities: (media.qualities || []).map((q) => {
           const nomeQ = `${safeTitle}_${q.quality}.${(q.format || (media.mediaType === 'audio' ? 'M4A' : 'MP4')).toLowerCase()}`;
           // Qualidade só-vídeo (YouTube acima de 360p: acodec 'none')
