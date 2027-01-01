@@ -2975,7 +2975,7 @@ export function App() {
                       }}
                       onEnded={() => setIsPlaying(false)}
                       playsInline
-                      autoPlay muted={isMuted} className="object-contain cursor-pointer"
+                      preload="metadata" muted={isMuted} className="object-contain cursor-pointer"
                       style={recorteConteudo ? {
                         position: 'absolute',
                         width: `${100 / recorteConteudo.w}%`,
@@ -2990,7 +2990,7 @@ export function App() {
                     {/* Quick overlay play/pause button when paused */}
                     {!isPlaying && (
                       <button
-                        onClick={togglePlay}
+                        onClick={handleVideoTap}
                         className="absolute inset-0 m-auto w-16 h-16 rounded-full bg-black/60 backdrop-blur-md border border-white/20 text-white grid place-items-center cursor-pointer hover:scale-105 active:scale-95 transition-transform"
                         aria-label="Reproduzir vídeo"
                       >
@@ -2998,40 +2998,6 @@ export function App() {
                       </button>
                     )}
 
-                    {/* Sleek bottom controls bar */}
-                    <div className="absolute bottom-0 inset-x-0 p-3 bg-gradient-to-t from-black/90 via-black/50 to-transparent opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex flex-col gap-1.5 z-10">
-                      {/* Seek slider */}
-                      <input
-                        type="range"
-                        min={0}
-                        max={duration || 100}
-                        value={currentTime}
-                        onChange={handleSeek}
-                        className="w-full h-1 bg-white/20 accent-[var(--lilac)] rounded-lg cursor-pointer"
-                      />
-
-                      <div className="flex items-center justify-between text-xs text-white/90">
-                        <div className="flex items-center gap-3">
-                          <button onClick={togglePlay} className="hover:text-[var(--lilac)]">
-                            {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
-                          </button>
-                          <button type="button" onClick={toggleMute} aria-label={isMuted ? 'Ativar som' : 'Silenciar'} aria-pressed={!isMuted} title={isMuted ? 'Ativar som' : 'Silenciar'} className="p-2 -m-1 hover:text-[var(--lilac)]">
-                            {isMuted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
-                          </button>
-                          <span>{formatTime(currentTime)} / {formatTime(duration)}</span>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          {videoDims && (
-                            <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] uppercase font-mono">
-                              {videoDims.width}x{videoDims.height}
-                            </span>
-                          )}
-                          <button onClick={toggleFullscreen} className="hover:text-[var(--lilac)]">
-                            <Maximize2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
                     </div>
                   </div>
                 ) : (
