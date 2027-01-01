@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback, lazy } from 'react';
 import {
   Download,
   Play,
@@ -50,12 +50,12 @@ import {
   type RegistroBiblioteca
 } from './lib/biblioteca';
 import { ModoAssistir } from './components/ModoAssistir';
-import { CenarioFesta, ChapeuAniversario } from './components/MesversarioFesta';
+
 
 // O urso mascote do DownHub se chama Teddy.
 import { REDES, detectarRede, YOUTUBE_DESATIVADO, isYouTubeUrl } from './motores/download-pega-tudo/detectarRede';
 
-import { periodoDoDia, FALA_PERIODO, minutosTeddy, acessorioTeddy, ehMadrugadaTeddy, UrsoMascote } from './motores/teddy-urso-fofoqueiro/UrsoMascote';
+import { periodoDoDia, FALA_PERIODO, minutosTeddy, acessorioTeddy, ehMadrugadaTeddy } from './motores/teddy-urso-fofoqueiro/UrsoMascote';
 
 import type { MediaQuality, ExtractedMedia, HistoryItem } from './motores/download-pega-tudo/tipos';
 
@@ -64,6 +64,7 @@ import { qualidadesSemMarca, nomeArquivoVideo, urlRemuxServidor, urlDownloadPadr
 import { CabecalhoSite } from './motores/site-casa-do-downhub/CabecalhoSite';
 import { HistoricoDrawer } from './motores/site-casa-do-downhub/HistoricoDrawer';
 import { FundoCenario } from './motores/site-casa-do-downhub/FundoCenario';
+import { PalcoUrso } from './motores/teddy-urso-fofoqueiro/PalcoUrso';
 
 const NOME_URSO = 'Teddy';
 
@@ -2013,58 +2014,8 @@ export function App() {
       {/* MAIN CONTAINER */}
       <main className="w-full max-w-[620px] mx-auto px-5 pt-8 pb-16 flex-1 flex flex-col justify-start">
         {/* MASCOTE URSO + BALÃO DE FALA */}
-        <div className={`palco ${festaMesversario ? 'palco-festa' : ''}`}>
-          {festaMesversario && <CenarioFesta />}
-          <button
-            type="button"
-            onClick={handleUrsoClick}
-            className="urso-botao"
-            aria-label={`Falar com o ${NOME_URSO}`}
-            title={`Toque no ${NOME_URSO} para fazer carinho!`}
-          >
-            {teddy === 'acordado' ? (
-              <UrsoMascote humor={festaMesversario && humor === 'sono' ? 'normal' : humor} formato={formato} historyOpen={historyOpen} periodo={periodo} mesversario={festaMesversario} />
-            ) : (
-              <span className="teddy-palco">
-                <Suspense fallback={<UrsoMascote humor="sono" formato="mp4" historyOpen={false} periodo="madrugada" />}>
-                  <MadrugadaScene
-                    mood="normal"
-                    hasHeadphones={false}
-                    hasGlasses={false}
-                    speech={null}
-                    soundEnabled={false}
-                    wakeTriggerId={teddyWakeId}
-                    sleepTriggerId={0}
-                    onWakeComplete={teddyAcordou}
-                    onWakeNow={acordarTeddy}
-                    onSleepNow={() => {}}
-                    onHeadClick={acordarTeddy}
-                    onBellyClick={acordarTeddy}
-                    showControls={false}
-                  />
-                </Suspense>
-              </span>
-            )}
-          </button>
-
-          {/* Speech bubble - dismissible on click */}
-          <div
-            className={`balao ${balaoFala ? 'on' : ''}`}
-            onClick={() => {
-              setBalaoFala(null);
-              setHumor('normal');
-            }}
-            style={{
-              cursor: balaoFala ? 'pointer' : 'default',
-              pointerEvents: balaoFala ? 'auto' : 'none'
-            }}
-            title={balaoFala ? 'Toque para fechar a fala' : undefined}
-            role="status"
-            aria-live="polite"
-          >
-            {balaoFala}
-          </div>
-        </div>
+        
+        <PalcoUrso festaMesversario={festaMesversario} handleUrsoClick={handleUrsoClick} nomeUrso={NOME_URSO} teddy={teddy} humor={humor} formato={formato} historyOpen={historyOpen} periodo={periodo} MadrugadaScene={MadrugadaScene} teddyWakeId={teddyWakeId} teddyAcordou={teddyAcordou} acordarTeddy={acordarTeddy} balaoFala={balaoFala} setBalaoFala={setBalaoFala} setHumor={setHumor} />
 
         {/* HERO TITLE */}
         <h1 className="text-[clamp(2.3rem,8.5vw,3.6rem)] leading-none font-extrabold tracking-tight mb-7 text-balance">
