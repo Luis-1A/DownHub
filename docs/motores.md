@@ -42,3 +42,9 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - App pedaco 1 FEITO 180a453 + 5856ae6: `REDES`, `detectarRede`, `YOUTUBE_DESATIVADO`, `isYouTubeUrl` em `src/motores/download-pega-tudo/detectarRede.ts`; App importa do motor. Checks 2/2 nos dois; mesmo teste real 200% passou.
 - App pedaco 2 FEITO b4e973d: Teddy literal (sem redesenhar) em `src/motores/teddy-urso-fofoqueiro/UrsoMascote.tsx` com `periodoDoDia`, `FALA_PERIODO`, `minutosTeddy`, `acessorioTeddy`, `ehMadrugadaTeddy`, `UrsoMascote`; App importa do motor. Checks 2/2; Teddy Boa tarde literal, baixar/pre-via/carrossel 9/historico 32 ok.
 - Pendente: resto do `App.tsx` um pedaco por commit (historico/logo/paginas para `site-casa-do-downhub`), Python so endpoint pequeno se sobrar janela sem risco; `nucleo/extractors.ts` NAO migra para Python nesta janela (risco alto). `api/contador.py` ja e Python.
+
+## Estado real em 01/01/2027 (main apos bf328c2)
+
+- App pedaco 3 FEITO 4072b67: tipos `MediaQuality`, `ExtractedMedia`, `HistoryItem` em `src/motores/download-pega-tudo/tipos.ts` (import type de `RegistroBiblioteca` da biblioteca); App usa `import type`. Checks 2/2, teste real 200% (baixar melhoria 720x900->900x1124, previa parada play central, carrossel, historico 32, Teddy).
+- App pedaco 4 FEITO bf328c2: helpers `qualidadesSemMarca`, `nomeArquivoVideo`, `urlRemuxServidor`, `urlDownloadPadrao`, `urlDownloadQualidade` em `src/motores/download-pega-tudo/urlsDownload.ts`; App importa do motor. Checks 2/2, baixar com melhoria ok, previa parada, historico 32, Teddy ok. Nunca impedir baixar preservado.
+- `App.tsx` caiu para cerca de 3.456 linhas; o grosso restante e o componente `App` (historico/logo/paginas dentro dele) para `site-casa-do-downhub`, um pedaco por commit. Python so endpoint pequeno se sobrar janela sem risco; `nucleo/extractors.ts` nao migra nesta janela.
