@@ -12,7 +12,7 @@ export interface RegistroBiblioteca {
   url: string;
   downloadUrl: string;
   timestamp: number;
-  format: 'video' | 'audio';
+  format: 'video' | 'audio' | 'album'; fotos?: string[]; musicaUrl?: string;
   favorito?: boolean;
 }
 
@@ -70,7 +70,7 @@ function normalizar(bruto: any): RegistroBiblioteca | null {
     url: bruto.url,
     downloadUrl: String(bruto.downloadUrl || ''),
     timestamp: Number(bruto.timestamp) || Date.now(),
-    format: bruto.format === 'audio' ? 'audio' : 'video',
+    format: bruto.format === 'audio' || bruto.format === 'album' ? bruto.format : 'video', fotos: Array.isArray(bruto.fotos) ? bruto.fotos.filter((f: any) => typeof f === 'string' && f) : undefined, musicaUrl: typeof bruto.musicaUrl === 'string' && bruto.musicaUrl ? bruto.musicaUrl : undefined,
     favorito: !!bruto.favorito,
   };
 }
@@ -160,7 +160,7 @@ export async function carregarBiblioteca(): Promise<ResultadoCarga> {
 export async function salvarRegistro(item: RegistroBiblioteca): Promise<void> {
   const db = await abrirDb();
   try {
-    const registro = normalizar(item) || item; const todos = (await transacao<any[]>(db, 'readonly', (loja) => loja.getAll())).map(normalizar).filter(Boolean) as RegistroBiblioteca[]; const existente = todos.find((r) => r.url === registro.url || (registro.id && r.platform === registro.platform && r.id === registro.id)); const duplicados = todos.filter((r) => r.url === registro.url && existente && r.id !== existente.id); for (const dup of duplicados) await transacao(db, 'readwrite', (loja) => loja.delete(dup.id)); const final = existente ? { ...registro, id: existente.id, favorito: registro.favorito ?? existente.favorito, timestamp: existente.timestamp } : registro; await transacao(db, 'readwrite', (loja) => loja.put(final));
+    const registro = normalizar(item) || item; const todos = (await transacao<any[]>(db, 'readonly', (loja) => loja.getAll())).map(normalizar).filter(Boolean) as RegistroBiblioteca[]; const existente = todos.find((r) => r.url === registro.url || (registro.id && r.platform === registro.platform && r.id === registro.id)); const duplicados = todos.filter((r) => r.url === registro.url && existente && r.id !== existente.id); for (const dup of duplicados) await transacao(db, 'readwrite', (loja) => loja.delete(dup.id)); const final = existente ? { ...registro, id: existente.id, favorito: registro.favorito ?? existente.favorito, fotos: registro.fotos?.length ? registro.fotos : existente.fotos, musicaUrl: registro.musicaUrl || existente.musicaUrl, format: registro.format === 'album' ? 'album' : existente.format === 'album' && !registro.fotos?.length ? 'album' : registro.format, timestamp: existente.timestamp } : registro; await transacao(db, 'readwrite', (loja) => loja.put(final));
   } finally {
     db.close();
   }
