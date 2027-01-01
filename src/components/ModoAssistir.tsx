@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Star, Share2, ExternalLink, ChevronUp, ChevronDown } from 'lucide-react';
+import { X, Heart, Share2, ExternalLink, ChevronUp, ChevronDown } from 'lucide-react';
 import type { RegistroBiblioteca } from '../lib/biblioteca';
 
 /**
@@ -60,7 +60,7 @@ export function ModoAssistir({ itens, indiceInicial = 0, ehFavorito, alternarFav
   const [carregando, setCarregando] = useState(true);
   const [deslize, setDeslize] = useState(0);
   const toqueY = useRef<number | null>(null);
-  const item = itens[indice];
+  const item = itens[indice];   useEffect(() => { const prox = itens[indice + 1]; if (!prox) return; const alvo = urlIncorporada(prox) || prox.downloadUrl; if (!alvo) return; const l = document.createElement('link'); l.rel = 'prefetch'; l.href = alvo; document.head.appendChild(l); return () => { l.remove(); }; }, [indice, itens]);
 
   const ir = (novo: number) => {
     if (novo < 0 || novo >= itens.length) return;
@@ -177,7 +177,7 @@ export function ModoAssistir({ itens, indiceInicial = 0, ehFavorito, alternarFav
           aria-pressed={favorito}
           className="modo-assistir-btn"
         >
-          <Star className={`w-6 h-6 ${favorito ? 'fill-[#ffd166] text-[#ffd166]' : ''}`} />
+          <Heart className={`w-6 h-6 ${favorito ? 'fill-[#ff4d6d] text-[#ff4d6d]' : ''}`} />
         </button>
         <button type="button" onClick={compartilhar} aria-label="Compartilhar link" className="modo-assistir-btn">
           <Share2 className="w-6 h-6" />
