@@ -54,6 +54,14 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - `site-casa-do-downhub` cabecalho: 1a2b21f falhou ao abrir menu (faltavam imports `Film` e `Music`), revertido em 6894038; refeito conferindo icones em 9b83693 `CabecalhoSite.tsx` e passou no teste real 200% (menu, Audio/Video, historico 32, previa parada play central, carrossel 9, baixar melhoria 720x900 para 900x1124).
 
 
+## Estado real em 02/01/2027 (handleVideoTap)
+
+- handleVideoTap movido para src/motores/visual-tapa-na-cara/playerAcoes.ts como handleVideoTapDe(deps, e) em 84d86c9; wrapper no App. Deps reais: togglePlay, toggleMute, isMuted. Gate tsc sem Cannot find name/module e build verdes antes do commit. Oficial e copia Cloudflare ok, aviso topo-centro presente.
+- Limpeza dos workflows temporarios tap commitada, execucao na fila do Actions por mais de 8 minutos; conferir/apagar na proxima rodada se ainda estiver pendente.
+- Endpoint real: GET /api/remux sem parametros respondeu ok:false URLs de video e audio necessarias. Vivo, esperado.
+- Pendente: resto App/logo/paginas JSX, backend com midia real, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
+
+
 ## Estado real em 02/01/2027 (handleSeek)
 
 - handleSeek movido para src/motores/visual-tapa-na-cara/playerAcoes.ts como handleSeekDe(deps, e) em 5741d62; wrapper no App. Deps reais: videoRef, setCurrentTime. Gate tsc sem Cannot find name/module e build verdes antes do commit. Oficial e copia Cloudflare ok, aviso topo-centro presente.
