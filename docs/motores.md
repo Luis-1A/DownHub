@@ -196,3 +196,11 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Copia Cloudflare e oficial testados ok depois. Workflow temp-consolidar-teddy apagado em f48a558.
 - Nota gate: Cannot find module pre-existente fora de src/ em testes/melhorar-video.test.mts (../src/lib/melhorarQualidade) nao bloqueia src; corrigir esse teste numa rodada propria.
 - Pendente ate 08/01/2027 17:44: resto App/logo/paginas um pedaco por commit com gate tsc, docs estado real, backend Python endpoint a endpoint com teste real, AI Studio quando cota liberar.
+
+
+## Estado real em 02/01/2027 constantes urso e auditoria
+- Oficial confirmado inicio/fim: aviso topo-centro, logo, hero e formulario ok. Copia Cloudflare ok.
+- Auditoria temp-audit-app lida: App 1526 linhas; workflow apagado depois da leitura.
+- FEITO 8c1ed72 app constantes urso no motor teddy: NOME_URSO e YOUTUBE_AVISO_URSO em src/motores/teddy-urso-fofoqueiro/constantesUrso.ts, import no App. Gate tsc sem Cannot find name/module e build verdes antes do commit. Gemini consultado; AI Studio em cota.
+- Workflows temp-const-urso e temp-audit-app apagados. Endpoint GET /api/contador ok:true total:144.
+- Pendente ate 08/01/2027 17:44: resto App/logo/paginas um pedaco por commit com gate tsc, docs estado real, backend Python endpoint a endpoint teste funcional, AI Studio quando liberar.
