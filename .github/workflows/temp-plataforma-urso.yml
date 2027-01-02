@@ -28,9 +28,11 @@ jobs:
                       break
               j+=1
           bloco=a[i:j]
-          assert 'mapa' in bloco
+          assert 'mapa' in bloco, bloco[:200]
           novo='export type PlataformaUrso = string;\n\n'+bloco.replace('const plataformaUrso','export const plataformaUrso',1)+'\n'
-          pathlib.Path('src/motores/teddy-urso/plataformaUrso.ts').write_text(novo)
+          destino=pathlib.Path('src/motores/teddy-urso/plataformaUrso.ts')
+          destino.parent.mkdir(parents=True, exist_ok=True)
+          destino.write_text(novo)
           a=a[:i]+'const plataformaUrso = plataformaUrsoMotor;'+a[j:]
           ancora="from './motores/download-pega-tudo/urlsMelhores';"
           assert ancora in a
