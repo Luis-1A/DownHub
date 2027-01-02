@@ -2176,7 +2176,7 @@ export function App() {
                   </details>)}
 
 
-            <BotoesFoto media={media} fotoAtual={fotoAtual} dispararHumor={dispararHumor} fotoMaximaPct={fotoMaximaPct} cancelarFotoRef={cancelarFotoRef} baixarFotoMaxima={baixarFotoMaxima} />
+            <BotoesFoto media={media} fotoAtual={fotoAtual} dispararHumor={dispararHumor} fotoMaximaPct={fotoMaximaPct} cancelarFotoRef={cancelarFotoRef} baixarFotoMaxima={baixarFotoMaxima} fotosPublicacao={fotosPublicacao} fotoIndice={fotoIndice} />
 
                   {MOSTRAR_CRIAR_VIDEO && !media.somenteCapa && (<div className="order-1 grid gap-2.5">
                   <div>

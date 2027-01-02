@@ -1,7 +1,7 @@
 import { Download } from 'lucide-react';
 
 export function BotoesFoto(props: any) {
-  const { media, fotoAtual, dispararHumor, fotoMaximaPct, cancelarFotoRef, baixarFotoMaxima } = props;
+  const { media, fotoAtual, dispararHumor, fotoMaximaPct, cancelarFotoRef, baixarFotoMaxima, fotosPublicacao, fotoIndice } = props;
   return (
     <>
                   <a
