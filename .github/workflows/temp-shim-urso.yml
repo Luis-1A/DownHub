@@ -21,14 +21,20 @@ jobs:
           shim=Path('src/lib/'+nome+'.ts')
           alvo=Path('src/motores/teddy-urso-fofoqueiro/'+nome+'.ts')
           assert shim.exists() and alvo.exists()
-          print(shim.read_text())
           assert 'motores/teddy-urso-fofoqueiro/'+nome in shim.read_text()
-          for p in Path('src').rglob('*'):
-              if p.suffix in ('.ts','.tsx') and p!=shim:
+          arquivos=[]
+          for raiz in ('src','testes'):
+              arquivos += list(Path(raiz).rglob('*'))
+          for p in arquivos:
+              if p.suffix in ('.ts','.tsx','.mts') and p!=shim:
                   t=p.read_text()
-                  novo=re.sub(r"(['\"])(?:\.{1,2}/)+lib/"+nome+r"(['\"])", lambda m: m.group(1)+ (lambda r: r if r.startswith('.') else './'+r)(os.path.relpath(alvo.with_suffix(''), p.parent)) + m.group(2), t)
+                  def troca(m,p=p):
+                      rel=os.path.relpath(alvo.with_suffix(''), p.parent)
+                      if not rel.startswith('.'): rel='./'+rel
+                      return m.group(1)+rel+(m.group(2) or '')+m.group(3)
+                  novo=re.sub(r"(['\"])(?:\.{1,2}/)+(?:src/)?lib/"+nome+r"(\.ts)?(['\"])", troca, t)
                   if novo!=t: p.write_text(novo); print('import',p)
-          restantes=[str(p) for p in Path('src').rglob('*') if p.suffix in ('.ts','.tsx') and p!=shim and 'lib/'+nome in p.read_text()]
+          restantes=[str(p) for p in arquivos if p.suffix in ('.ts','.tsx','.mts') and p!=shim and 'lib/'+nome in p.read_text()]
           assert not restantes, restantes
           shim.unlink(); print('ok shim',nome)
           PY
@@ -44,6 +50,6 @@ jobs:
           git checkout -- package-lock.json 2>/dev/null || rm -f package-lock.json
           git config user.name "Luis-1A"
           git config user.email "actions@github.com"
-          git add src
+          git add src testes
           git commit -m "app ursoCerebro direto do motor sem shim"
           git push
