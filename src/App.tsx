@@ -89,13 +89,7 @@ import { lerRelatorioHeader as lerRelatorioHeaderMotor, dispararDownloadBlob as 
 import { calcularBestVideoUrl, calcularBestAudioUrl } from './motores/download-pega-tudo/urlsMelhores';
 import { plataformaUrso as plataformaUrsoMotor } from './motores/teddy-urso-fofoqueiro/plataformaUrso';
 import { plataformasDaBiblioteca, filtrarItensBiblioteca } from './motores/site-casa-do-downhub/bibliotecaFiltro';
-
-const NOME_URSO = 'Teddy';
-
-
-const YOUTUBE_AVISO_URSO =
-  'Oi, sou eu, o urso do DownHub! 🐻 O YouTube tá indisponível no momento — o antibot dele barra nossos downloads de forma intermitente. Se tentar, pode cair só no player e na capa. TikTok e Instagram eu baixo pra você! 💚';
-
+import { NOME_URSO, YOUTUBE_AVISO_URSO } from './motores/teddy-urso-fofoqueiro/constantesUrso';
 
 export function App() {
   const [url, setUrl] = useState('');
