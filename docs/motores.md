@@ -85,3 +85,7 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Endpoint teste real 02/01: `GET /api/stream` sem url respondeu ok:false, error:"Informe a URL." (esperado, vivo). Endpoints contador/resolve/batch/proxy/remux/stream testados.
 
 - Seletor de som FEITO 3e7c27e: `SeletorSomFoto.tsx` no motor download-pega-tudo, JSX movido do App com props; build verde antes, copia recarregada/conferida, workflow temporario apagado. Gemini na rodada; AI Studio em cota.
+
+
+## Estado real em 02/01/2027 foto maxima
+- baixarFotoMaxima FEITO no motor download-pega-tudo/quadroFoto.ts com wrapper no App; build verde antes do commit, copia Cloudflare testada com aviso topo-centro, hero e formulario. Workflow temporario apagado. Sem reverter: duas falhas de script corrigidas na mesma rodada. Oficial intacto, Vercel em rate limit, confirmar deploy quando liberar. Pendente: resto App/logo/paginas, backend Python endpoint a endpoint, ate 08/01/2027 17:44.
