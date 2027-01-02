@@ -82,6 +82,7 @@ import { InfoMidia } from './motores/visual-tapa-na-cara/InfoMidia';
 import { PreviaMidia } from './motores/visual-tapa-na-cara/PreviaMidia';
 import { BotoesFoto } from './motores/download-pega-tudo/BotoesFoto';
 import { CriarVideoFoto } from './motores/download-pega-tudo/CriarVideoFoto';
+import { quadroSequencia, desenharFoto9x16 } from './motores/download-pega-tudo/quadroFoto';
 
 const NOME_URSO = 'Teddy';
 
@@ -1066,24 +1067,6 @@ export function App() {
     ? `Baixar vídeo das ${fotosPublicacao.length} fotos` : 'Baixar vídeo da foto';
   // Sequência do vídeo: TODAS as fotos, tempo dividido igualmente,
   // crossfade curto entre uma e outra (Luis, 22/dez/2026).
-  const quadroSequencia = (tempoSeg: number, duracaoSeg: number, totalFotos: number) => {
-    const porFoto = duracaoSeg / Math.max(1, totalFotos);
-    const idx = Math.min(totalFotos - 1, Math.floor(tempoSeg / porFoto));
-    const fade = Math.min(0.4, porFoto * 0.25);
-    const resto = tempoSeg - idx * porFoto;
-    const alpha = idx < totalFotos - 1 && resto > porFoto - fade
-      ? (resto - (porFoto - fade)) / fade : 0;
-    return { idx, alpha: Math.max(0, Math.min(1, alpha)) };
-  };
-  const desenharFoto9x16 = (ctx: CanvasRenderingContext2D, img: any, largura: number, altura: number) => {
-    const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
-    const escalaFundo = Math.max(largura / iw, altura / ih) * 1.1;
-    ctx.filter = 'blur(40px) brightness(0.7)';
-    ctx.drawImage(img, (largura - iw * escalaFundo) / 2, (altura - ih * escalaFundo) / 2, iw * escalaFundo, ih * escalaFundo);
-    ctx.filter = 'none';
-    const escalaFoto = Math.min(largura / iw, altura / ih);
-    ctx.drawImage(img, (largura - iw * escalaFoto) / 2, (altura - ih * escalaFoto) / 2, iw * escalaFoto, ih * escalaFoto);
-  };
   const musicaPublicacao = musicaDaPublicacao(media);
   // Som do vídeo construído: padrão é o áudio enviado pela pessoa; sem ele,
   // a música da publicação; sem nenhum, constrói sem som (nunca bloqueia).
