@@ -386,3 +386,10 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Workflows temp-audit2, temp-melhoria-auto, temp-melhoria-auto2 e temp-melhoria-auto3 apagados.
 - Endpoint teste real 02/01: GET /api/batch sem urls respondeu success:false Lista de URLs necessaria (esperado, vivo).
 - Pendente ate 08/01/2027 17:44: resto App/logo/paginas um pedaco por commit com gate tsc, docs estado real, backend Python endpoint a endpoint com teste real, AI Studio quando cota liberar.
+
+## Estado real em 02/01/2027 (olharPara)
+
+- `olharPara` movido do App para `src/motores/teddy-urso-fofoqueiro/olharPara.ts` como `olharParaDe(deps, x, y)`, dep `teddyRef`, wrapper mantendo nome no App. Commit `2077221`. Gate tsc sem Cannot find name/module e build verdes antes do commit do pedaco. Primeira tentativa falhou no gate por capturar so `x`; corrigido pra frente com `(x, y)`, sem reverter.
+- Oficial e copia Cloudflare testados ok: aviso amarelo/laranja topo-centro, logo, hero e formulario. Workflows temporarios apagados (pasta .github/workflows removida).
+- Endpoint real testado: GET /api/batch sem links -> success:false, Lista de URLs necessaria. Esperado, vivo.
+- Falta: resto App/logo/paginas um pedaco por commit (teddyAcordou, olharParaInput, dispararHumor, acordarTeddy, resolverEsperaTeddy, JSX), backend Python endpoint a endpoint com teste funcional mais profundo, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
