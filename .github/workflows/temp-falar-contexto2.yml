@@ -1,0 +1,41 @@
+name: temp-falar-contexto2
+on: {push: {paths: ['.github/workflows/temp-falar-contexto2.yml']}}
+permissions: {contents: write}
+jobs:
+  mover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 20}
+      - name: Mover falarContexto
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          deps='dispararHumor, salvarMemoriaUrso, lerMemoriaUrso, proximaFala, humor, humorDoContexto'
+          p=Path('src/App.tsx'); ls=p.read_text().splitlines(True)
+          i=next(n for n,l in enumerate(ls) if 'const falarContexto' in l)
+          j=next(n for n in range(i+1,len(ls)) if ls[n].strip()=='};' or re.match(r'^\s*\},', ls[n]))
+          bloco=ls[i:j+1]; assert len(bloco)<20, bloco; print(''.join(bloco))
+          alvo=Path('src/motores/teddy-urso-fofoqueiro/falarContexto.ts')
+          alvo.write_text('export const falarContextoDe = (deps: any, contexto: any, duracaoMs: any = 8000) => { const {'+deps+'} = deps;\n'+''.join(bloco[1:-1])+'};\n')
+          ls[i:j+1]=['  const falarContexto = useCallback((contexto: any, duracaoMs: number = 8000) => falarContextoDe({'+deps+'}, contexto, duracaoMs), ['+deps+']);\n']
+          ls.insert(0, "import { falarContextoDe } from './motores/teddy-urso-fofoqueiro/falarContexto';\n")
+          p.write_text(''.join(ls))
+          PY
+      - run: npm install --no-audit --no-fund
+      - name: Gate tsc
+        run: |
+          npx tsc --noEmit --skipLibCheck > /tmp/tsc.txt 2>&1 || true
+          grep -E 'Cannot find (name|module)' /tmp/tsc.txt || echo GATE_OK
+          ! grep -E 'Cannot find (name|module)' /tmp/tsc.txt
+      - run: npm run build
+      - name: Commit pedaco
+        run: |
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git checkout -- package-lock.json 2>/dev/null || rm -f package-lock.json
+          git add src/App.tsx src/motores/teddy-urso-fofoqueiro/falarContexto.ts
+          git commit -m 'app falarContexto no motor teddy'
+          git push
