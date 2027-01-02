@@ -55,6 +55,13 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - `site-casa-do-downhub` historico FEITO edc0211: `HistoricoDrawer.tsx` (icones X, Trash2, Star, Play, Download), passou 200%.
 - `site-casa-do-downhub` fundo FEITO a41461f: `FundoCenario.tsx` (aurora, floresta, vagalumes, sem props), passou 200%.
 - Pendente dentro da semana: resto do `App.tsx` um pedaco por commit (hero/formulario, lote, resultado/carrossel, logo/paginas), backend Python endpoint a endpoint com teste real, `docs/motores.md` sempre no estado real. Nada fica de fora sem avisar o motivo.
+
+
+## Estado real em 02/01/2027 teste melhorar-video e contador
+- Oficial confirmado inicio/fim: aviso topo-centro, hero e formulario ok. Copia Cloudflare ok.
+- FEITO 8e0e3ce teste melhorar video import motor: testes/melhorar-video.test.mts import corrigido de ../src/lib/melhorarQualidade.ts para ../src/motores/download-pega-tudo/melhorarQualidade.ts. Gate tsc sem Cannot find name/module (geral), teste real rodado com tsx+ffmpeg no runner (primeira tentativa 7/8 por falta de ffmpeg no runner, corrigido instalando ffmpeg), build verde antes do commit. Gemini consultado.
+- Backend Python teste real: GET /api/contador no oficial respondeu ok:true total:144 periodo:144 ciclo:0 inicio 2026-12-28 fim 2027-01-12.
+- Workflow temp-teste-import apagado. Pendente ate 08/01/2027 17:44: resto App/logo/paginas um pedaco por commit gate tsc, docs estado real, backend endpoint a endpoint, AI Studio quando cota liberar.
 - Regra: um pedaco por commit, conferir icones/identificadores antes, deploy verde e teste real 200% antes do proximo; falhou, reverte so aquele commit e para na ultima versao boa.
 
 
