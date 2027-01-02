@@ -1,0 +1,46 @@
+name: temp deps melhoria
+on: push
+permissions:
+  contents: write
+jobs:
+  mover:
+    if: contains(github.event.head_commit.message, 'workflow deps melhoria temp') || contains(github.event.head_commit.message, 'corrigir deps melhoria temp')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Deps melhorarArquivoLocal
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          mh=pathlib.Path('src/motores/download-pega-tudo/melhoriaHelpers.ts'); s=mh.read_text()
+          velho='export const melhorarArquivoLocal = async (file: File) => {'
+          novo='export const melhorarArquivoLocal = async (file: File, deps: any) => {\nconst { melhorando, cancelarMelhoriaRef, setMelhorando, setRelatorioMelhoria, setError, dispararHumor, modoMelhoria } = deps;'
+          assert velho in s
+          s=s.replace(velho,novo,1)
+          s=s.replace('lerRelatorioHeader(resp)','lerRelatorioHeader(resp, modoMelhoria)',1)
+          mh.write_text(s)
+          ap=pathlib.Path('src/App.tsx'); a=ap.read_text()
+          velho2='const melhorarArquivoLocal = melhorarArquivoLocalMotor;'
+          novo2='const melhorarArquivoLocal = (file: File) => melhorarArquivoLocalMotor(file, { melhorando, cancelarMelhoriaRef, setMelhorando, setRelatorioMelhoria, setError, dispararHumor, modoMelhoria });'
+          assert velho2 in a, 'wrapper melhorar nao achado'
+          a=a.replace(velho2,novo2,1)
+          ap.write_text(a)
+          print('ok deps melhoria')
+          PY
+      - run: npm install --no-audit --no-fund
+      - name: Gate tsc nomes
+        run: |
+          npx tsc --noEmit --skipLibCheck > /tmp/tsc.txt 2>&1 || true
+          grep -E 'src/App.tsx|melhoriaHelpers' /tmp/tsc.txt | head -n 40 || true
+          if grep -E 'src/App.tsx|melhoriaHelpers' /tmp/tsc.txt | grep -q 'Cannot find name'; then echo FALTA_NOME; exit 1; fi
+      - run: npm run build
+      - name: Commitar pedaco
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add src/App.tsx src/motores/download-pega-tudo/melhoriaHelpers.ts
+          git commit -m "corrigir deps melhorar arquivo local"
+          git push
