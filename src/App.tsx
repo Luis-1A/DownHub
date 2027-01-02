@@ -1315,6 +1315,101 @@ const baixarMelhorado = async () => {
 const downloadSpecs = useMemo(() => calcularDownloadSpecs(media, selectedQuality, selectedVolume, maxAvailableHeight), [media, selectedQuality, selectedVolume, maxAvailableHeight]);
 const topQualityLabel = useMemo(() => topQualityLabelDe(media), [media]);
 const playerStyle = useMemo(() => playerStyleDe(aspectRatio, recorteConteudo), [aspectRatio, recorteConteudo]);
+const ehFavorito = (u: string) => favoritos.some((f) => f.url === u);
+const alternarFavorito = (item: HistoryItem) => {
+    const vaiFavoritar = !ehFavorito(item.url);
+    const atualizado = { ...item, favorito: vaiFavoritar };
+    setFavoritos((prev) =>
+      vaiFavoritar
+        ? [atualizado, ...prev.filter((f) => f.url !== item.url)]
+        : prev.filter((f) => f.url !== item.url)
+    );
+    setHistory((prev) => {
+      const existe = prev.some((h) => h.url === item.url);
+      const lista = existe
+        ? prev.map((h) => (h.url === item.url ? { ...h, favorito: vaiFavoritar } : h))
+        : [atualizado, ...prev];
+      const gravado = lista.find((h) => h.url === item.url) || atualizado;
+      salvarRegistro(gravado).catch(() => {
+        setErroBiblioteca('Não consegui salvar o favorito (armazenamento cheio ou indisponível).');
+      });
+      return lista;
+    });
+    if (vaiFavoritar) {
+      try { salvarMemoriaUrso(registrarFavorito(lerMemoriaUrso())); } catch {}
+      falarContexto('favorito', 3500);
+    } else {
+      dispararHumor('normal', 'Tirei dos favoritos!', 2000);
+    }
+  };
+const ratioConteudo = aspectRatio && recorteConteudo
+    ? aspectRatio * recorteConteudo.w / recorteConteudo.h
+    : aspectRatio;
+const handleColar = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text && text.trim()) {
+        const clean = text.trim();
+        setUrl(clean);
+        setError(null);
+        olharParaInput();
+        if (/^https?:\/\//i.test(clean)) acordarTeddy();
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+
+        if (isYouTubeUrl(clean)) {
+          setMostrarAvisoYouTube(true);
+          dispararHumor('triste', YOUTUBE_AVISO_URSO, 12000);
+        } else setMostrarAvisoYouTube(false);
+        const rede = detectarRede(clean);
+        if (rede) {
+          falarContexto(`plataformaDetectada:${plataformaUrso(rede)}` as ContextoFala, 8000);
+        } else {
+          falarContexto('colouLink', 8000);
+        }
+      }
+    } catch {
+      setError('Não foi possível acessar a área de transferência. Cole o link manualmente no campo.');
+      dispararHumor('confuso', 'Toque no campo e cole o link', 6000);
+    }
+  };
+const handleUrlChange = (val: string) => {
+    setUrl(val);
+    setError(null);
+    olharParaInput();
+
+    const clean = val.trim();
+    if (!clean) {
+      if (teddyRef.current === 'acordado') dispararHumor('feliz', 'Oi! Cole um link aqui 👇', 10000);
+      return;
+    }
+    if (/^https?:\/\//i.test(clean)) acordarTeddy(); // acorda e baixa junto, sem travar
+    // O urso avisa na hora: YouTube fora do ar, sem nem tentar baixar.
+    if (isYouTubeUrl(clean)) {
+      setMostrarAvisoYouTube(true);
+      dispararHumor('triste', YOUTUBE_AVISO_URSO, 12000);
+    } else setMostrarAvisoYouTube(false);
+    const rede = detectarRede(clean);
+    if (rede) {
+      falarContexto(`plataformaDetectada:${plataformaUrso(rede)}` as ContextoFala, 8000);
+    } else if (/^https?:\/\/[^\s/]+\.[^\s/]+\/\S+/.test(clean)) {
+      // Só com link completo (com caminho): durante a digitação a URL
+      // parcial não faz o urso falar genérico antes da plataforma casar.
+      dispararHumor('atento', 'Esse site eu posso tentar!', 8000);
+    }
+  };
+const handleFormatoChange = (novoFormato: 'mp4' | 'mp3') => {
+    setFormato(novoFormato);
+    if (novoFormato === 'mp3') {
+      dispararHumor('feliz', 'Só o som! 🎧', 6000);
+    } else {
+      dispararHumor('feliz', 'Vídeo, bora! 🎬', 6000);
+    }
+  };
+const alternarTema = () => {
+    setTema((t) => (t === 'escuro' ? 'claro' : 'escuro'));
+    dispararHumor('feliz', tema === 'escuro' ? 'Modo claro! ☀️' : 'Modo escuro de volta! 🌙', 2500);
+  };
 return (
     <div className={`min-h-screen text-[var(--ink)] flex flex-col justify-between selection:bg-[var(--lilac)] selection:text-[#10201b] ${noiteMadrugada ? 'madrugada-noite' : ''}`}>
 
