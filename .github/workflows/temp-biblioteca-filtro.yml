@@ -28,8 +28,8 @@ jobs:
           pathlib.Path('src/motores/site-casa-do-downhub/bibliotecaFiltro.ts').write_text(plat+'\n\n'+itens+'\n')
           wrapper="const plataformasBiblioteca = useMemo(() => plataformasDaBiblioteca(history), [history]);\nconst itensBiblioteca = useMemo(() => filtrarItensBiblioteca(history, buscaBiblioteca, plataformaBiblioteca, dataBiblioteca), [history, buscaBiblioteca, plataformaBiblioteca, dataBiblioteca]);\n"
           s=s[:ini]+wrapper+s[fim:]
-          ancora="from './motores/site-casa-do-downhub/Biblioteca';"
-          assert ancora in s, 'ancora biblioteca'
+          ancora="from './motores/download-pega-tudo/urlsMelhores';"
+          assert ancora in s, 'ancora urls'
           s=s.replace(ancora,ancora+"\nimport { plataformasDaBiblioteca, filtrarItensBiblioteca } from './motores/site-casa-do-downhub/bibliotecaFiltro';",1)
           p.write_text(s)
           print('ok biblioteca filtro')
