@@ -54,6 +54,15 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - `site-casa-do-downhub` cabecalho: 1a2b21f falhou ao abrir menu (faltavam imports `Film` e `Music`), revertido em 6894038; refeito conferindo icones em 9b83693 `CabecalhoSite.tsx` e passou no teste real 200% (menu, Audio/Video, historico 32, previa parada play central, carrossel 9, baixar melhoria 720x900 para 900x1124).
 
 
+## Estado real em 02/01/2027 (salvarNoHistorico)
+
+- Auditoria temp-audit4: App com 1388 linhas.
+- salvarNoHistorico movido para src/motores/biblioteca-gaveta-sem-fundo/historicoAcoes.ts como salvarNoHistoricoDe(deps, item) em 5e9ad30; wrapper no App. Deps reais: setHistory, salvarRegistro, setErroBiblioteca, history, mesclarHistorico, dispararHumor. Gate tsc sem Cannot find name/module e build verdes antes do commit. Oficial e copia Cloudflare testados ok, aviso topo-centro presente.
+- Workflows temporarios apagados em 6f140fa.
+- Endpoint real: GET /api/contador ok:true total:144.
+- Pendente: resto App/logo/paginas um pedaco por commit, backend endpoint a endpoint com midia real, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
+
+
 ## Estado real em 02/01/2027 instalarApp
 - Oficial confirmado inicio/fim: aviso topo-centro, logo, hero e formulario ok. Copia Cloudflare ok.
 - FEITO ef3d636 app instalarApp no motor site: instalarAppDe(deps) em src/motores/site-casa-do-downhub/instalarApp.ts, wrapper no App. Gate tsc sem Cannot find name/module e build verdes antes do commit, primeira tentativa. Gemini consultado; AI Studio em cota.
