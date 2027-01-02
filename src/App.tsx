@@ -44,7 +44,7 @@ import { registrarDownloadGlobal, falaFechamentoCiclo } from './motores/download
 // madrugada entra, lazy — fora das 23h-05h57 nem carrega.
 const MadrugadaScene = lazy(() => import('./motores/teddy-urso-fofoqueiro/teddy-screen/MadrugadaScene'));
 // Mesversário (dia 27): chapéu + cenário de festa + frase. Só visual.
-import { mesversarioDe } from './lib/mesversario';
+import { mesversarioDe } from './motores/teddy-urso-fofoqueiro/mesversario';
 import {
   carregarBiblioteca, salvarRegistro, removerRegistro, limparBiblioteca,
   type RegistroBiblioteca
