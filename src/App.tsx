@@ -87,6 +87,7 @@ import { SeletorSomFoto } from './motores/download-pega-tudo/SeletorSomFoto';
 import { quadroSequencia, desenharFoto9x16, tierDoAparelho, estimativaVideoFotoTexto, resolverSomVideoFoto, baixarVideoFotoPronto, construirVideoFotoMediaRecorder as construirVideoFotoMediaRecorderMotor, construirVideoFotoFfmpeg as construirVideoFotoFfmpegMotor, construirVideoFoto as construirVideoFotoMotor, baixarFotoMaxima as baixarFotoMaximaMotor } from './motores/download-pega-tudo/quadroFoto';
 import { lerRelatorioHeader as lerRelatorioHeaderMotor, dispararDownloadBlob as dispararDownloadBlobMotor, melhorarArquivoLocal as melhorarArquivoLocalMotor, sondarDimensoes as sondarDimensoesMotor, dimensoesOk as dimensoesOkMotor, duracaoOk as duracaoOkMotor } from './motores/download-pega-tudo/melhoriaHelpers';
 import { calcularBestVideoUrl, calcularBestAudioUrl } from './motores/download-pega-tudo/urlsMelhores';
+import { plataformaUrso as plataformaUrsoMotor } from './motores/teddy-urso/plataformaUrso';
 import { plataformasDaBiblioteca, filtrarItensBiblioteca } from './motores/site-casa-do-downhub/bibliotecaFiltro';
 
 const NOME_URSO = 'Teddy';
@@ -365,17 +366,7 @@ export function App() {
       dispararHumor(humorDoContexto(contexto) as typeof humor, undefined, duracaoMs);
     }
   }, [dispararHumor]);
-  const plataformaUrso = (rede: string): PlataformaUrso => {
-    const mapa: Record<string, PlataformaUrso> = {
-      'TikTok': 'tiktok', 'Instagram': 'instagram', 'Kwai': 'kwai',
-      'Telegram': 'telegram', 'Pinterest': 'pinterest', 'Facebook': 'facebook',
-      'SoundCloud': 'soundcloud', 'Threads': 'threads', 'Bluesky': 'bluesky',
-      'Streamable': 'streamable', 'Internet Archive': 'archive',
-      'Wikimedia Commons': 'wikimedia',
-      'X (Twitter)': 'x', 'YouTube': 'youtube-pausado'
-    };
-    return mapa[rede] || 'desconhecida';
-  };
+  const plataformaUrso = plataformaUrsoMotor;
 
   // Contador global agregado: clique em qualquer link de download
   // direto conta 1 (sem link/IP/usuário). Downloads montados no
