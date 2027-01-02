@@ -82,7 +82,7 @@ import { InfoMidia } from './motores/visual-tapa-na-cara/InfoMidia';
 import { PreviaMidia } from './motores/visual-tapa-na-cara/PreviaMidia';
 import { BotoesFoto } from './motores/download-pega-tudo/BotoesFoto';
 import { CriarVideoFoto } from './motores/download-pega-tudo/CriarVideoFoto';
-import { quadroSequencia, desenharFoto9x16, tierDoAparelho, estimativaVideoFotoTexto, resolverSomVideoFoto, baixarVideoFotoPronto, construirVideoFotoMediaRecorder as construirVideoFotoMediaRecorderMotor, construirVideoFotoFfmpeg as construirVideoFotoFfmpegMotor } from './motores/download-pega-tudo/quadroFoto';
+import { quadroSequencia, desenharFoto9x16, tierDoAparelho, estimativaVideoFotoTexto, resolverSomVideoFoto, baixarVideoFotoPronto, construirVideoFotoMediaRecorder as construirVideoFotoMediaRecorderMotor, construirVideoFotoFfmpeg as construirVideoFotoFfmpegMotor, construirVideoFoto as construirVideoFotoMotor } from './motores/download-pega-tudo/quadroFoto';
 
 const NOME_URSO = 'Teddy';
 
@@ -1092,148 +1092,7 @@ export function App() {
   // (depois fica em cache). MP4 H.264+AAC garantido pra aparelho sem
   // WebCodecs/AAC. Retorna false se falhar, pra cair no MediaRecorder.
   const construirVideoFotoFfmpeg = () => construirVideoFotoFfmpegMotor({ podeMontar: Boolean(media && fotoAtual), fotosPublicacao, duracaoVideoFoto, somVideoFoto, tierAparelho, setConstruindoVideo, setErroVideoFoto, setVideoFotoUrl, setProgressoVideoFoto, setVideoFotoExt, dispararHumor, baixarVideoFotoProntoLocal });
-  const construirVideoFoto = async () => {
-    if (!media || !fotoAtual || construindoVideo) return;
-    const W = window as any;
-    if (!W.VideoEncoder || !W.VideoFrame) {
-      if (!(await construirVideoFotoFfmpeg())) await construirVideoFotoMediaRecorder();
-      return;
-    }
-    setConstruindoVideo(true);
-    setErroVideoFoto(null);
-    setVideoFotoUrl(null);
-    setProgressoVideoFoto(0);
-    dispararHumor('pensando', 'Montando seu vídeo das fotos… 🎬');
-    try {
-      // Todas as fotos via proxy do site (sem CORS), como ImageBitmap
-      const bitmaps = await Promise.all(fotosPublicacao.map(async (src) => {
-        const r = await fetch(src);
-        if (!r.ok) throw new Error('Não consegui carregar uma foto pra montar o vídeo.');
-        return createImageBitmap(await r.blob());
-      }));
-
-      // Som escolhido (enviado pela pessoa ou música da publicação),
-      // decodificado pra cortar/repetir/fade
-      let audioBuf: AudioBuffer | null = null;
-      if (somVideoFoto) {
-        try {
-          const resp = await fetch(somVideoFoto);
-          if (resp.ok) {
-            const actx = new (window.AudioContext || (window as any).webkitAudioContext)();
-            audioBuf = await actx.decodeAudioData(await resp.arrayBuffer());
-            actx.close().catch(() => {});
-          }
-        } catch { audioBuf = null; }
-      }
-
-      const duracaoSeg = Math.max(1, Math.min(60, duracaoVideoFoto)); // som curto repete em loop
-
-      // 9:16, fundo desfocado + foto inteira no meio; cai pra 540x960 se preciso
-      const desenharQuadro = (largura: number, altura: number, bitmap: ImageBitmap) => {
-        const canvas = document.createElement('canvas');
-        canvas.width = largura;
-        canvas.height = altura;
-        desenharFoto9x16(canvas.getContext('2d')!, bitmap, largura, altura);
-        return canvas;
-      };
-
-      const fpsTier = tierAparelho === 'fraco' ? 15 : tierAparelho === 'medio' ? 24 : 30;
-      const tamanhos = tierAparelho === 'fraco' ? [[540, 960], [360, 640]] as const : [[720, 1280], [540, 960]] as const;
-      let largura: number = tamanhos[0][0];
-      let altura: number = tamanhos[0][1];
-      let configVideo: any = null;
-      for (const [w, h] of tamanhos) {
-        for (const codec of ['avc1.640028', 'avc1.4D4028', 'avc1.42001f']) {
-          const cfg = { codec, width: w, height: h, bitrate: w >= 720 ? 4_000_000 : 2_000_000, framerate: fpsTier };
-          try {
-            const suporte = await W.VideoEncoder.isConfigSupported(cfg);
-            if (suporte?.supported) { largura = w; altura = h; configVideo = cfg; break; }
-          } catch {}
-        }
-        if (configVideo) break;
-      }
-      if (!configVideo) throw new Error('sem-webcodecs');
-
-      // AAC nativo falta em alguns navegadores (Firefox): registra o
-      // encoder AAC extra (WASM pequeno, so no clique) antes de desistir.
-      const { Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource, canEncodeAudio } = await import('mediabunny');
-      if (audioBuf && !(await canEncodeAudio('aac').catch(() => false))) {
-        const { registerAacEncoder } = await import('@mediabunny/aac-encoder');
-        registerAacEncoder();
-        if (!(await canEncodeAudio('aac').catch(() => false))) audioBuf = null;
-      }
-      // Som escolhido mas nao decodificou/AAC indisponivel: nunca
-      // entregar mudo fingindo que tem musica. Proxima camada tenta.
-      if (somVideoFoto && !audioBuf) throw new Error('audio-sem-suporte');
-      const output = new Output({
-        format: new Mp4OutputFormat({ fastStart: 'in-memory' }),
-        target: new BufferTarget(),
-      });
-      const canvas = document.createElement('canvas');
-      canvas.width = largura;
-      canvas.height = altura;
-      const ctxQuadro = canvas.getContext('2d')!;
-      const videoSource = new CanvasSource(canvas, {
-        codec: 'avc',
-        bitrate: largura >= 720 ? 4_000_000 : 2_000_000,
-        keyFrameInterval: 2,
-      });
-      output.addVideoTrack(videoSource, { frameRate: fpsTier });
-      let audioSource: any = null;
-      if (audioBuf) {
-        audioSource = new AudioBufferSource({ codec: 'aac', bitrate: 128_000 });
-        output.addAudioTrack(audioSource);
-      }
-      await output.start();
-      const quadros = bitmaps.map((b) => desenharQuadro(largura, altura, b));
-      const fps = fpsTier;
-      const totalFrames = Math.round(duracaoSeg * fps);
-      for (let i = 0; i < totalFrames; i++) {
-        const { idx, alpha } = quadroSequencia(i / fps, duracaoSeg, quadros.length);
-        ctxQuadro.globalAlpha = 1;
-        ctxQuadro.drawImage(quadros[idx], 0, 0);
-        if (alpha > 0 && quadros[idx + 1]) {
-          ctxQuadro.globalAlpha = alpha;
-          ctxQuadro.drawImage(quadros[idx + 1], 0, 0);
-          ctxQuadro.globalAlpha = 1;
-        }
-        await videoSource.add(i / fps, 1 / fps);
-        if (i % 15 === 0) setProgressoVideoFoto(Math.round((i / totalFrames) * (audioBuf ? 80 : 95)));
-      }
-      if (audioBuf && audioSource) {
-        // Audio cortado/loop/fade na duracao exata do video
-        const canais = Math.min(2, audioBuf.numberOfChannels);
-        const totalAmostras = Math.floor(duracaoSeg * audioBuf.sampleRate);
-        const fadeAmostras = Math.min(audioBuf.sampleRate, totalAmostras);
-        const actx = new (window.AudioContext || (window as any).webkitAudioContext)();
-        const cortado = actx.createBuffer(canais, totalAmostras, audioBuf.sampleRate);
-        for (let c = 0; c < canais; c++) {
-          const origem = audioBuf.getChannelData(c);
-          const destino = cortado.getChannelData(c);
-          for (let i = 0; i < totalAmostras; i++) {
-            const ganho = i > totalAmostras - fadeAmostras ? (totalAmostras - i) / fadeAmostras : 1;
-            destino[i] = origem[i % audioBuf.length] * ganho;
-          }
-        }
-        actx.close().catch(() => {});
-        await audioSource.add(cortado);
-      }
-      await output.finalize();
-      const blob = new Blob([(output.target as any).buffer], { type: 'video/mp4' });
-      setVideoFotoExt('mp4');
-      baixarVideoFotoProntoLocal(blob, 'mp4');
-      setProgressoVideoFoto(100);
-      dispararHumor('festa', audioBuf ? 'Vídeo montado com som! 🎬🎵' : 'Vídeo montado! 🎬', 4000);
-    } catch (err: any) {
-      // Fallback honesto em camadas: ffmpeg.wasm, depois MediaRecorder
-      setConstruindoVideo(false);
-      if (!(await construirVideoFotoFfmpeg())) await construirVideoFotoMediaRecorder();
-      return;
-    } finally {
-      setConstruindoVideo(false);
-    }
-  };
-
+  const construirVideoFoto = () => construirVideoFotoMotor({ podeMontar: Boolean(media && fotoAtual && !construindoVideo), fotosPublicacao, duracaoVideoFoto, somVideoFoto, tierAparelho, setConstruindoVideo, setErroVideoFoto, setVideoFotoUrl, setProgressoVideoFoto, setVideoFotoExt, dispararHumor, baixarVideoFotoProntoLocal, construirVideoFotoFfmpeg, construirVideoFotoMediaRecorder });
   // Best video & audio download targets with custom quality & volume params
   const bestVideoUrl = useMemo(() => {
     if (!media) return '';
