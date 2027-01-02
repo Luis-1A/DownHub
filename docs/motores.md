@@ -55,6 +55,15 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - `site-casa-do-downhub` historico FEITO edc0211: `HistoricoDrawer.tsx` (icones X, Trash2, Star, Play, Download), passou 200%.
 
 
+## Estado real em 02/01/2027 toggleFullscreen
+- Oficial confirmado inicio/fim: aviso topo-centro, logo, hero e formulario ok. Copia Cloudflare ok.
+- FEITO 0ae7287 app toggleFullscreen no motor visual: toggleFullscreenDe(deps) em playerAcoes.ts, dep real playerContainerRef, wrapper no App. Gate tsc sem Cannot find name/module e build verdes antes do commit. Gemini consultado; AI Studio em cota.
+- Falha corrigida pra frente sem reverter: deps chutadas nao existiam; gate mostrou playerContainerRef.
+- Workflows temp-fullscreen, temp-fullscreen2 e temp-clean-full apagados.
+- Endpoint Python teste real 02/01: GET /api/contador respondeu ok:true total:144 periodo:144 ciclo:0 inicio 2026-12-28 fim 2027-01-12.
+- Pendente ate 08/01/2027 17:44: resto App/logo/paginas um pedaco por commit com gate tsc, docs estado real, backend Python endpoint a endpoint, AI Studio quando cota liberar.
+
+
 ## Estado real em 02/01/2027 toggleMute
 - Oficial confirmado inicio/fim: aviso topo-centro, logo, hero e formulario ok. Copia Cloudflare ok.
 - FEITO 688e777 app toggleMute no motor visual: toggleMuteDe(deps) em src/motores/visual-tapa-na-cara/playerAcoes.ts, deps reais videoRef,isMuted,setIsMuted, wrapper no App. Gate tsc sem Cannot find name/module e build verdes antes do commit. Gemini consultado; AI Studio em cota.
