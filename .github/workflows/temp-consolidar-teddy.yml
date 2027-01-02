@@ -1,0 +1,57 @@
+name: temp-consolidar-teddy
+on:
+  push:
+    paths: ['.github/workflows/temp-consolidar-teddy.yml']
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Consolidar pasta teddy
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          src=Path('src/motores/teddy-urso/plataformaUrso.ts')
+          dst=Path('src/motores/teddy-urso-fofoqueiro/plataformaUrso.ts')
+          assert src.exists(), 'origem nao existe'
+          assert not dst.exists(), 'destino ja existe'
+          texto=src.read_text()
+          texto=texto.replace('../teddy-urso-fofoqueiro/','./')
+          dst.parent.mkdir(parents=True, exist_ok=True)
+          dst.write_text(texto)
+          src.unlink()
+          try:
+              src.parent.rmdir()
+          except OSError:
+              pass
+          for p in Path('src').rglob('*'):
+              if p.suffix in ('.ts','.tsx') and p.is_file():
+                  t=p.read_text()
+                  novo=t.replace('motores/teddy-urso/plataformaUrso','motores/teddy-urso-fofoqueiro/plataformaUrso').replace('./teddy-urso/plataformaUrso','./teddy-urso-fofoqueiro/plataformaUrso')
+                  if novo!=t:
+                      p.write_text(novo); print('import ajustado',p)
+          restantes=[str(p) for p in Path('src').rglob('*') if p.suffix in ('.ts','.tsx') and 'teddy-urso/plataformaUrso' in p.read_text()]
+          assert not restantes, restantes
+          assert 'teddy-urso-fofoqueiro/plataformaUrso' in Path('src/App.tsx').read_text()
+          print('ok consolidar teddy')
+          PY
+      - run: npm install --no-audit --no-fund
+      - name: Gate tsc
+        run: |
+          npx tsc --noEmit --skipLibCheck > /tmp/tsc.txt 2>&1 || true
+          cat /tmp/tsc.txt
+          if grep -E "Cannot find name|Cannot find module" /tmp/tsc.txt; then exit 1; fi
+      - run: npm run build
+      - name: Commit
+        run: |
+          rm -f package-lock.json
+          git config user.name "Luis-1A"
+          git config user.email "actions@github.com"
+          git add src
+          git commit -m "app consolidar pasta teddy plataforma urso"
+          git push
