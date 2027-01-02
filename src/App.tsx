@@ -68,6 +68,7 @@ import { PalcoUrso } from './motores/teddy-urso-fofoqueiro/PalcoUrso';
 import { FormularioLink } from './motores/site-casa-do-downhub/FormularioLink';
 import { AvisoYouTube } from './motores/site-casa-do-downhub/AvisoYouTube';
 import { LoteLinks } from './motores/site-casa-do-downhub/LoteLinks';
+import { ErroLink } from './motores/site-casa-do-downhub/ErroLink';
 
 const NOME_URSO = 'Teddy';
 
@@ -2030,14 +2031,7 @@ export function App() {
 
         <LoteLinks loteAberto={loteAberto} loteSecaoRef={loteSecaoRef} setLoteAberto={setLoteAberto} loteTexto={loteTexto} setLoteTexto={setLoteTexto} processarLote={processarLote} loteCarregando={loteCarregando} loteResultados={loteResultados} />
 
-        {/* ERROR MESSAGE DISPLAY */}
-        {error && (
-          <div className="mt-5 p-4 rounded-2xl border border-[rgba(255,143,163,0.4)] bg-[rgba(255,143,163,0.1)] text-[var(--bad)] text-sm leading-relaxed flex items-start gap-3 animate-entrance">
-            <div className="mt-0.5">⚠️</div>
-            <div className="flex-1">{error}</div>
-          </div>
-        )}
-
+      <ErroLink error={error} />
         {/* ============================================================
            RESULT CARD & ADAPTIVE VIDEO PLAYER
            ============================================================ */}
