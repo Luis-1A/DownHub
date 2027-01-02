@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, lazy } from 'react';
+import { toggleMuteDe } from './motores/visual-tapa-na-cara/playerAcoes';
 import { limparHistoricoTotalDe, removerDoHistoricoDe } from './motores/biblioteca-gaveta-sem-fundo/historicoAcoes';
 import {
   Download,
@@ -885,12 +886,7 @@ const favoritoDaMidia = (m: ExtractedMedia): HistoryItem => ({
     }
   };
 
-  const toggleMute = () => {
-    if (!videoRef.current) return;
-    const nextMute = !isMuted;
-    videoRef.current.muted = nextMute; if (!nextMute) { videoRef.current.volume = 1; videoRef.current.play().catch(() => {}); }
-    setIsMuted(nextMute);
-  };
+  const toggleMute = () => toggleMuteDe({videoRef, isMuted, setIsMuted});
 
   const handleVideoTap = () => { if (isMuted) { toggleMute(); } else { togglePlay(); } }; const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
     const time = parseFloat(e.target.value);
