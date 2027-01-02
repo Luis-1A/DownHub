@@ -36,3 +36,10 @@ export const estimativaVideoFotoTexto = (tierAparelho: 'fraco' | 'medio' | 'fort
   const fator = tierAparelho === 'fraco' ? 0.8 : tierAparelho === 'medio' ? 0.45 : 0.25;
   return `monta no aparelho • leva ~${Math.max(2, Math.round(dur * fator))}s`;
 };
+
+// Resolucao do som do video da foto (pura, sem estado): mesma logica que estava no App.
+export const resolverSomVideoFoto = (fonteSom: string, audioEnviado: { url: string; nome?: string } | null | undefined, musicaPublicacao: string) => {
+  const somVideoFoto = fonteSom === 'nenhum' ? '' : fonteSom === 'enviado' ? (audioEnviado?.url || '') : fonteSom === 'publicacao' ? musicaPublicacao : (audioEnviado?.url || musicaPublicacao);
+  const rotuloSomVideoFoto = !somVideoFoto ? 'sem som' : audioEnviado && somVideoFoto === audioEnviado.url ? '\u{1F3B5} ' + (audioEnviado.nome || 'audio enviado') : '\u{1F3B5} Música da publicacao';
+  return { somVideoFoto, rotuloSomVideoFoto };
+};

@@ -82,7 +82,7 @@ import { InfoMidia } from './motores/visual-tapa-na-cara/InfoMidia';
 import { PreviaMidia } from './motores/visual-tapa-na-cara/PreviaMidia';
 import { BotoesFoto } from './motores/download-pega-tudo/BotoesFoto';
 import { CriarVideoFoto } from './motores/download-pega-tudo/CriarVideoFoto';
-import { quadroSequencia, desenharFoto9x16, tierDoAparelho, estimativaVideoFotoTexto } from './motores/download-pega-tudo/quadroFoto';
+import { quadroSequencia, desenharFoto9x16, tierDoAparelho, estimativaVideoFotoTexto, resolverSomVideoFoto } from './motores/download-pega-tudo/quadroFoto';
 
 const NOME_URSO = 'Teddy';
 
@@ -1070,13 +1070,7 @@ export function App() {
   const musicaPublicacao = musicaDaPublicacao(media);
   // Som do vídeo construído: padrão é o áudio enviado pela pessoa; sem ele,
   // a música da publicação; sem nenhum, constrói sem som (nunca bloqueia).
-  const somVideoFoto = fonteSom === 'nenhum' ? ''
-    : fonteSom === 'enviado' ? (audioEnviado?.url || '')
-    : fonteSom === 'publicacao' ? musicaPublicacao
-    : (audioEnviado?.url || musicaPublicacao);
-  const rotuloSomVideoFoto = !somVideoFoto ? 'sem som'
-    : somVideoFoto === audioEnviado?.url ? `seu áudio (${audioEnviado.nome})`
-    : 'música da publicação';
+  const { somVideoFoto, rotuloSomVideoFoto } = resolverSomVideoFoto(fonteSom, audioEnviado, musicaPublicacao);
   // Sistema pra todos: tier pelo aparelho (memoria/nucleos/WebCodecs),
   // nao por um modelo especifico. Fraco monta menor e com menos fps;
   // sem WebCodecs/AAC cai pro MediaRecorder; foto sempre baixavel.
