@@ -1,0 +1,50 @@
+name: temp-colar
+on:
+  push:
+    paths: ['.github/workflows/temp-colar.yml']
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Mover colar
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          app=Path('src/App.tsx'); linhas=app.read_text().splitlines()
+          ini=next(i for i,l in enumerate(linhas) if 'const handleColar' in l)
+          fim=next(i for i in range(ini+1,len(linhas)) if 'const handleUrlChange' in linhas[i])
+          bloco=linhas[ini:fim]
+          while bloco and not bloco[-1].strip(): bloco.pop()
+          print('\n'.join(bloco))
+          deps=['setUrl','olharParaInput','dispararHumor']
+          corpo=bloco[1:-1]
+          alvo=Path('src/motores/site-casa-do-downhub/colar.ts')
+          assert not alvo.exists()
+          alvo.write_text("export const handleColarDe = async (deps: any) => {\n  const { setUrl, olharParaInput, dispararHumor } = deps;\n"+'\n'.join(corpo)+"\n};\n")
+          ind=linhas[ini][:len(linhas[ini])-len(linhas[ini].lstrip())]
+          resto=linhas[:ini]+[ind+'const handleColar = () => handleColarDe({ setUrl, olharParaInput, dispararHumor });']+linhas[fim:]
+          imp="import { handleColarDe } from './motores/site-casa-do-downhub/colar';"
+          pos=max(j for j,l in enumerate(resto) if l.startswith('import ')); resto.insert(pos+1,imp)
+          app.write_text('\n'.join(resto)+'\n'); print('ok')
+          PY
+      - run: npm install --no-audit --no-fund
+      - name: Gate e build
+        run: |
+          npx tsc --noEmit --skipLibCheck > /tmp/tsc.txt 2>&1 || true
+          cat /tmp/tsc.txt
+          if grep -E "Cannot find name|Cannot find module" /tmp/tsc.txt; then exit 1; fi
+          npm run build
+      - name: Commit
+        run: |
+          git checkout -- package-lock.json 2>/dev/null || rm -f package-lock.json
+          git config user.name "Luis-1A"
+          git config user.email "actions@github.com"
+          git add src
+          git commit -m "app handleColar no motor site"
+          git push
