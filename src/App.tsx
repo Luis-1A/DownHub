@@ -90,6 +90,7 @@ import { calcularBestVideoUrl, calcularBestAudioUrl } from './motores/download-p
 import { plataformaUrso as plataformaUrsoMotor } from './motores/teddy-urso-fofoqueiro/plataformaUrso';
 import { plataformasDaBiblioteca, filtrarItensBiblioteca } from './motores/site-casa-do-downhub/bibliotecaFiltro';
 import { NOME_URSO, YOUTUBE_AVISO_URSO } from './motores/teddy-urso-fofoqueiro/constantesUrso';
+import { ehFavoritoDe } from './motores/biblioteca-gaveta-sem-fundo/favoritos';
 
 export function App() {
   const [url, setUrl] = useState('');
@@ -1300,7 +1301,7 @@ const baixarMelhorado = async () => {
 const downloadSpecs = useMemo(() => calcularDownloadSpecs(media, selectedQuality, selectedVolume, maxAvailableHeight), [media, selectedQuality, selectedVolume, maxAvailableHeight]);
 const topQualityLabel = useMemo(() => topQualityLabelDe(media), [media]);
 const playerStyle = useMemo(() => playerStyleDe(aspectRatio, recorteConteudo), [aspectRatio, recorteConteudo]);
-const ehFavorito = (u: string) => favoritos.some((f) => f.url === u);
+const ehFavorito = (url: string) => ehFavoritoDe(favoritos, url);
 const alternarFavorito = (item: HistoryItem) => {
     const vaiFavoritar = !ehFavorito(item.url);
     const atualizado = { ...item, favorito: vaiFavoritar };
