@@ -1,3 +1,4 @@
+import { falarContextoDe } from './motores/teddy-urso-fofoqueiro/falarContexto';
 import { handleUrsoClickDe } from './motores/teddy-urso-fofoqueiro/ursoClick';
 import React, { useState, useEffect, useRef, useMemo, useCallback, lazy } from 'react';
 import { instalarAppDe } from './motores/site-casa-do-downhub/instalarApp';
@@ -357,15 +358,7 @@ export function App() {
 
   // Urso inteligente: fala variada por contexto, sem repetir a última,
   // com memória local do uso (só neste aparelho) e sugestão quando cabe.
-  const falarContexto = useCallback((contexto: ContextoFala, duracaoMs: number = 8000) => {
-    try {
-      const { fala, memoria: nova } = proximaFala(lerMemoriaUrso(), contexto);
-      salvarMemoriaUrso(nova);
-      dispararHumor(humorDoContexto(contexto) as typeof humor, fala, duracaoMs);
-    } catch {
-      dispararHumor(humorDoContexto(contexto) as typeof humor, undefined, duracaoMs);
-    }
-  }, [dispararHumor]);
+  const falarContexto = useCallback((contexto: any, duracaoMs: number = 8000) => falarContextoDe({dispararHumor, salvarMemoriaUrso, lerMemoriaUrso, proximaFala, humor, humorDoContexto}, contexto, duracaoMs), [dispararHumor, salvarMemoriaUrso, lerMemoriaUrso, proximaFala, humor, humorDoContexto]);
   const plataformaUrso = plataformaUrsoMotor;
 
   // Contador global agregado: clique em qualquer link de download
