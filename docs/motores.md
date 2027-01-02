@@ -68,3 +68,6 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 
 - Foto/slideshow pedaco FEITO 0a50e36: `tierDoAparelho()` e `estimativaVideoFotoTexto(tier, duracao)` em `quadroFoto.ts` (eram IIFEs no App); build verde antes do commit, copia Cloudflare recarregada e conferida, workflow temporario apagado depois. Gemini e AI Studio revisaram a rodada.
 - Backend Python teste real 02/01: `GET /api/contador` no oficial respondeu ok:true, total:143, periodo:143, ciclo:0 (inicio 2026-12-28, fim 2027-01-12). Unico `.py` em `api/` e `contador.py`; resto da api e TS (batch, proxy, remux, resolve, stream) — testar endpoint a endpoint nas proximas rodadas sem derrubar o oficial.
+
+- Foto/slideshow pedaco FEITO 485b71a: `resolverSomVideoFoto(fonteSom, audioEnviado, musicaPublicacao)` em `quadroFoto.ts`; build verde antes, copia recarregada/conferida, workflow temporario apagado. Gemini e AI Studio na rodada.
+- Endpoint teste real 02/01: `GET /api/resolve` sem url respondeu ok:false, error:"Informe a URL do video." (erro esperado, endpoint vivo). Faltam batch/proxy/remux/stream com teste real.
