@@ -54,6 +54,14 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - `site-casa-do-downhub` cabecalho: 1a2b21f falhou ao abrir menu (faltavam imports `Film` e `Music`), revertido em 6894038; refeito conferindo icones em 9b83693 `CabecalhoSite.tsx` e passou no teste real 200% (menu, Audio/Video, historico 32, previa parada play central, carrossel 9, baixar melhoria 720x900 para 900x1124).
 
 
+## Estado real em 02/01/2027 (togglePlay)
+
+- togglePlay movido para src/motores/visual-tapa-na-cara/playerAcoes.ts como togglePlayDe(deps) em 17e726a; wrapper no App. Deps reais: videoRef, isPlaying, setIsPlaying, dispararHumor, playPromiseRef. Gate tsc sem Cannot find name/module e build verdes antes do commit. Oficial e copia Cloudflare ok, aviso topo-centro presente.
+- Workflows temporarios apagados.
+- Endpoint real: GET /api/batch sem links respondeu success:false Lista de URLs necessaria. Vivo, esperado.
+- Pendente: resto App/logo/paginas (handleVideoTap/handleSeek e JSX), backend com midia real, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
+
+
 ## Estado real em 02/01/2027 (handleUrsoClick)
 
 - handleUrsoClick movido para src/motores/teddy-urso-fofoqueiro/ursoClick.ts como handleUrsoClickDe(deps) em d8b8159; wrapper no App. Deps reais: dispararHumor, falarContexto, acordarTeddy, teddyRef, balaoFala, tapTimesRef, setHumor, setBalaoFala, speechIdRef. Gate tsc sem Cannot find name/module e build verdes antes do commit. Oficial e copia Cloudflare ok, aviso topo-centro presente.
