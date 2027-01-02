@@ -18,15 +18,17 @@ jobs:
           from pathlib import Path
           p = Path('src/App.tsx')
           linhas = p.read_text().splitlines(keepends=True)
-          assert 'ADAPTIVE' in linhas[2051], linhas[2051]
-          assert linhas[2156].strip() == '</div>', linhas[2156]
-          assert '<InfoMidia' in linhas[2158], linhas[2158]
+          inicio = next(i for i, l in enumerate(linhas) if 'ADAPTIVE' in l)
+          fim = next(i for i, l in enumerate(linhas) if i > inicio and '<InfoMidia' in l)
+          print('inicio', inicio + 1, linhas[inicio])
+          print('fim InfoMidia', fim + 1, linhas[fim][:80])
+          print('antes fim', ''.join(linhas[fim-4:fim]))
+          assert 100 <= fim - inicio <= 115, fim - inicio
           texto = ''.join(linhas)
           assert texto.count("import { InfoMidia }") == 1
           assert 'PreviaMidia' not in texto
           tag = "            <PreviaMidia playerStyle={playerStyle} ehFoto={ehFoto} fotoAtual={fotoAtual} media={media} fotosPublicacao={fotosPublicacao} fotoIndice={fotoIndice} setFotoIndice={setFotoIndice} setVideoFotoUrl={setVideoFotoUrl} setVideoDims={setVideoDims} setAspectRatio={setAspectRatio} videoRef={videoRef} handleVideoMetadata={handleVideoMetadata} detectarBarras={detectarBarras} setIsPlaying={setIsPlaying} setCurrentTime={setCurrentTime} isMuted={isMuted} recorteConteudo={recorteConteudo} handleVideoTap={handleVideoTap} setIsMuted={setIsMuted} isPlaying={isPlaying} />\n\n"
-          novas = linhas[:2051] + [tag] + linhas[2157:]
-          saida = ''.join(novas)
+          saida = ''.join(linhas[:inicio] + [tag] + linhas[fim:])
           alvo = "import { InfoMidia } from './motores/visual-tapa-na-cara/InfoMidia';\n"
           assert alvo in saida
           saida = saida.replace(alvo, alvo + "import { PreviaMidia } from './motores/visual-tapa-na-cara/PreviaMidia';\n", 1)
