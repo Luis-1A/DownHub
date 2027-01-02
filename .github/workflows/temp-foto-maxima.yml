@@ -1,0 +1,54 @@
+name: temp foto maxima
+on:
+  push:
+    paths: ['.github/workflows/temp-foto-maxima.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  mover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Mover baixarFotoMaxima
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          app_p = pathlib.Path('src/App.tsx')
+          app = app_p.read_text()
+          ini = app.index('  const baixarFotoMaxima = async () => {')
+          fim = app.index('  // Best video & audio download targets')
+          bloco = app[ini:fim]
+          assert 'melhorarFotoMaxima' in bloco
+          linhas = [l[2:] if l.startswith('  ') else l for l in bloco.rstrip().split('\n')]
+          corpo = '\n'.join(linhas)
+          deps = "export const baixarFotoMaxima = async (deps: { pode: boolean; fotoAtual: string | null; titulo: string | undefined; setFotoMaximaPct: (v: number | null) => void; cancelarFotoRef: { current: boolean }; dispararHumor: (...args: any[]) => void }) => {\n  const { fotoAtual, setFotoMaximaPct, cancelarFotoRef, dispararHumor } = deps;"
+          corpo = corpo.replace('const baixarFotoMaxima = async () => {', deps, 1)
+          corpo = corpo.replace('if (!fotoAtual || fotoMaximaPct !== null) return;', 'if (!deps.pode || !fotoAtual) return;', 1)
+          corpo = corpo.replace("(media?.title || 'foto')", "(deps.titulo || 'foto')", 1)
+          corpo = corpo.replace("import('./motores/download-pega-tudo/melhorarFotoMaxima')", "import('./melhorarFotoMaxima')", 1)
+          destino = pathlib.Path('src/motores/download-pega-tudo/quadroFoto.ts')
+          atual = destino.read_text()
+          assert 'baixarFotoMaxima' not in atual
+          destino.write_text(atual.rstrip() + '\n\n// Foto em qualidade maxima (mesma logica do App, deps explicitas).\n' + corpo + '\n')
+          chamada = '  const baixarFotoMaxima = () => baixarFotoMaximaMotor({ pode: fotoMaximaPct === null, fotoAtual, titulo: media?.title, setFotoMaximaPct, cancelarFotoRef, dispararHumor });\n'
+          novo = app[:ini] + chamada + app[fim:]
+          ancora = 'construirVideoFoto as construirVideoFotoMotor }'
+          assert novo.count(ancora) == 1
+          novo = novo.replace(ancora, 'construirVideoFoto as construirVideoFotoMotor, baixarFotoMaxima as baixarFotoMaximaMotor }', 1)
+          app_p.write_text(novo)
+          print('movido ok')
+          PY
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - name: Commitar so se o build passou
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add src/App.tsx src/motores/download-pega-tudo/quadroFoto.ts
+          git diff --cached --stat
+          git commit -m 'app foto maxima motor'
+          git push
