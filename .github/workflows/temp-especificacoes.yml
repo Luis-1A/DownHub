@@ -20,7 +20,7 @@ jobs:
               i=s.index(a); j=s.index(b,i); return s[i:j]
           def memo(txt, cab):
               txt=re.sub(r'const \w+ = useMemo\(\(\) => \{', cab, txt.strip(), count=1)
-              txt=re.sub(r'\}, \[[^\]]*\]\);\s*$','};',txt)
+              txt=txt[:txt.rindex('}, [')]+'};'
               assert 'useMemo' not in txt, txt[:200]
               return txt
           maxb=memo(bloco('const maxAvailableHeight','const downloadSpecs'),'export const calcularMaxAvailableHeight = (media: any, videoDims: any) => {')
