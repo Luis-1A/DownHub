@@ -25,6 +25,7 @@ jobs:
           arquivos=[]
           for raiz in ('src','testes'):
               arquivos += list(Path(raiz).rglob('*'))
+          padrao=r"(['\"])(?:\.{1,2}/)+(?:src/)?lib/"+nome+r"(\.ts)?(['\"])"
           for p in arquivos:
               if p.suffix in ('.ts','.tsx','.mts') and p!=shim:
                   t=p.read_text()
@@ -32,9 +33,10 @@ jobs:
                       rel=os.path.relpath(alvo.with_suffix(''), p.parent)
                       if not rel.startswith('.'): rel='./'+rel
                       return m.group(1)+rel+(m.group(2) or '')+m.group(3)
-                  novo=re.sub(r"(['\"])(?:\.{1,2}/)+(?:src/)?lib/"+nome+r"(\.ts)?(['\"])", troca, t)
+                  novo=re.sub(padrao, troca, t)
+                  novo=novo.replace('src/lib/'+nome,'src/motores/teddy-urso-fofoqueiro/'+nome)
                   if novo!=t: p.write_text(novo); print('import',p)
-          restantes=[str(p) for p in arquivos if p.suffix in ('.ts','.tsx','.mts') and p!=shim and 'lib/'+nome in p.read_text()]
+          restantes=[str(p) for p in arquivos if p.suffix in ('.ts','.tsx','.mts') and p!=shim and re.search(padrao, p.read_text())]
           assert not restantes, restantes
           shim.unlink(); print('ok shim',nome)
           PY
