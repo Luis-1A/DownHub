@@ -432,3 +432,11 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Limpeza dos workflows temporarios commitada, conferir na proxima rodada.
 - Endpoint real testado: GET /api/resolve sem URL -> success:false, Por favor, insira uma URL valida. Esperado, vivo.
 - Falta: resto App/logo/paginas um pedaco por commit (acordarTeddy, JSX), backend Python endpoint a endpoint com teste funcional mais profundo, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
+
+## Estado real em 02/01/2027 (acordarTeddy)
+
+- Oficial no ar colando/digitar confirmado; copia Cloudflare ok. Aviso amarelo/laranja topo-centro, logo, hero e formulario ok.
+- `acordarTeddy` movido do App para `src/motores/teddy-urso-fofoqueiro/acordarTeddy.ts` como `acordarTeddyDe(deps, ...args)`, dep real incluindo `setTeddyWakeId`, wrapper mantendo nome no App. Commit `5c40afc`. Gate tsc ampliado sem Cannot find name/module/shorthand/type-as-value e build verdes antes do commit do pedaco. Primeira tentativa falhou no gate por dep incompleta; corrigido pra frente sem reverter.
+- Limpeza dos workflows temporarios commitada, conferir na proxima rodada.
+- Endpoint real testado: GET /api/batch sem links -> success:false, Lista de URLs necessaria. Esperado, vivo.
+- Falta: resto App/logo/paginas um pedaco por commit (JSX/hero/formulario/lote/resultado/carrossel/logo/paginas; nova auditoria do App), backend Python endpoint a endpoint com teste funcional mais profundo, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
