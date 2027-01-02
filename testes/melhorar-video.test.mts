@@ -21,7 +21,7 @@ import {
   EFICIENCIA,
   analisarBlurRgba,
   planejarMelhoria,
-} from '../src/lib/melhorarQualidade.ts';
+} from '../src/motores/download-pega-tudo/melhorarQualidade.ts';
 
 const execFileAsync = promisify(execFile);
 
