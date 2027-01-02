@@ -17,18 +17,19 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           alvo=Path('src/motores/download-pega-tudo/melhorarQualidade.ts')
-          assert alvo.exists(), 'alvo nao existe'
+          assert alvo.exists()
           txt=alvo.read_text()
           for nome in ('EFICIENCIA','analisarBlurRgba','planejarMelhoria'):
               assert nome in txt, nome
           p=Path('testes/melhorar-video.test.mts')
-          t=p.read_text()
-          velho='../src/lib/melhorarQualidade.ts'
+          t=p.read_text(); velho='../src/lib/melhorarQualidade.ts'
           assert velho in t
           p.write_text(t.replace(velho,'../src/motores/download-pega-tudo/melhorarQualidade.ts'))
           print('ok import teste')
           PY
       - run: npm install --no-audit --no-fund
+      - name: Instalar ffmpeg teste
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - name: Gate tsc e teste real
         run: |
           npx tsc --noEmit --skipLibCheck > /tmp/tsc.txt 2>&1 || true
