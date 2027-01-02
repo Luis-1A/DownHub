@@ -1,3 +1,4 @@
+import { resolverEsperaTeddyDe } from './motores/teddy-urso-fofoqueiro/resolverEsperaTeddy';
 import { teddyAcordouDe } from './motores/teddy-urso-fofoqueiro/teddyAcordou';
 import { olharParaDe, olharParaInputDe } from './motores/teddy-urso-fofoqueiro/olharPara';
 import { falarContextoDe } from './motores/teddy-urso-fofoqueiro/falarContexto';
@@ -253,10 +254,7 @@ export function App() {
   // Fim da animação de acordar: o vídeo só é entregue depois que ela acaba
   // (a busca roda em paralelo; a entrega espera a timeline terminar).
   const teddyWakeWaitRef = useRef<{ promise: Promise<void>; resolve: () => void } | null>(null);
-  const resolverEsperaTeddy = useCallback(() => {
-    teddyWakeWaitRef.current?.resolve();
-    teddyWakeWaitRef.current = null;
-  }, []);
+  const resolverEsperaTeddy = (...args: any[]) => resolverEsperaTeddyDe({ teddyWakeWaitRef }, ...args);
 
   const [noiteMadrugada, setNoiteMadrugada] = useState(ehMadrugadaTeddy);
   useEffect(() => {
