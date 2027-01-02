@@ -504,3 +504,11 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Workflows temporarios apagados (Actions: No workflows found).
 - Endpoint real: GET /api/remux sem parametros -> URLs de video/audio necessarias. Esperado, vivo.
 - Falta: baixarMelhorado, JSX/logo/paginas, backend teste funcional mais profundo, AI Studio quando liberar. Prazo 08/01/2027 17:44.
+
+## Estado real em 02/01/2027 (baixarMelhorado)
+
+- Oficial no ar colando confirmado; aviso topo-centro, logo, hero e formulario ok.
+- `baixarMelhorado` movido do App para `src/motores/download-pega-tudo/baixarMelhorado.ts` como `baixarMelhoradoDe(deps,...args)` async, wrapper no App, em `f869947`. Tentativas v1-v2 falharam no gate (deps fantasmas/faltantes) e foram corrigidas pra frente sem reverter. Gate tsc ampliado e build verdes antes do commit v3.
+- Workflows temporarios apagados (Actions: No workflows found).
+- Endpoint real: GET /api/stream sem fonte -> Fonte nao suportada. Esperado, vivo.
+- Falta: JSX/logo/paginas do App, backend teste funcional mais profundo, AI Studio quando liberar. Prazo 08/01/2027 17:44.
