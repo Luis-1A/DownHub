@@ -1,3 +1,4 @@
+import { teddyAcordouDe } from './motores/teddy-urso-fofoqueiro/teddyAcordou';
 import { olharParaDe, olharParaInputDe } from './motores/teddy-urso-fofoqueiro/olharPara';
 import { falarContextoDe } from './motores/teddy-urso-fofoqueiro/falarContexto';
 import { handleUrsoClickDe } from './motores/teddy-urso-fofoqueiro/ursoClick';
@@ -342,20 +343,7 @@ export function App() {
     return teddyWakeWaitRef.current?.promise ?? Promise.resolve();
   }, [acordarTeddy]);
 
-  const teddyAcordou = useCallback(() => {
-    resolverEsperaTeddy();
-    setTeddy('acordado');
-    teddyRef.current = 'acordado';
-    const currentId = ++speechIdRef.current;
-    setHumor('feliz');
-    setBalaoFala('Tá tarde... mas eu faço isso por você. 🥱❤️');
-    setTimeout(() => {
-      if (currentId === speechIdRef.current) {
-        setHumor('normal');
-        setBalaoFala(null);
-      }
-    }, 6500);
-  }, [resolverEsperaTeddy]);
+  const teddyAcordou = (...args: any[]) => teddyAcordouDe({ teddyRef, setHumor, setBalaoFala, speechIdRef, resolverEsperaTeddy, setTeddy }, ...args);
 
   // Urso inteligente: fala variada por contexto, sem repetir a última,
   // com memória local do uso (só neste aparelho) e sugestão quando cabe.
