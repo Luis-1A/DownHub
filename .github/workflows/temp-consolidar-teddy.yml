@@ -16,12 +16,15 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
           p=Path('src/motores/download-pega-tudo/quadroFoto.ts')
           t=p.read_text()
-          velho='if (!media || !fotoAtual || fotoMaximaPct !== null) return;'
-          assert velho in t
-          p.write_text(t.replace(velho,'if (!pode) return;'))
-          print('ok foto maxima pode')
+          linhas=[l for l in t.splitlines() if 'fotoMaximaPct' in l]
+          print(linhas)
+          novo,n=re.subn(r'if \([^\n]*fotoMaximaPct[^\n]*\) return;','if (!deps.pode) return;',t)
+          assert n==1, n
+          p.write_text(novo)
+          print('ok foto maxima')
           PY
       - run: npm install --no-audit --no-fund
       - name: Gate e build 1
