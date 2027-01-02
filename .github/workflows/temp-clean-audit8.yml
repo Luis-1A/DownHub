@@ -1,0 +1,13 @@
+name: temp-clean-audit8
+on: push
+permissions:
+ contents: write
+jobs:
+ a:
+  runs-on: ubuntu-latest
+  steps:
+   - uses: actions/checkout@v4
+   - run: |
+      git config user.name bot; git config user.email bot@bot
+      rm -f .github/workflows/temp-audit8.yml .github/workflows/temp-clean-audit8.yml
+      git add -A; git commit -m clean-audit8; git push
