@@ -91,6 +91,7 @@ import { plataformaUrso as plataformaUrsoMotor } from './motores/teddy-urso-fofo
 import { plataformasDaBiblioteca, filtrarItensBiblioteca } from './motores/site-casa-do-downhub/bibliotecaFiltro';
 import { NOME_URSO, YOUTUBE_AVISO_URSO } from './motores/teddy-urso-fofoqueiro/constantesUrso';
 import { ehFavoritoDe, alternarFavoritoDe } from './motores/biblioteca-gaveta-sem-fundo/favoritos';
+import { calcularRatioConteudo } from './motores/visual-tapa-na-cara/especificacoesMidia';
 
 export function App() {
   const [url, setUrl] = useState('');
@@ -1303,9 +1304,7 @@ const topQualityLabel = useMemo(() => topQualityLabelDe(media), [media]);
 const playerStyle = useMemo(() => playerStyleDe(aspectRatio, recorteConteudo), [aspectRatio, recorteConteudo]);
 const ehFavorito = (url: string) => ehFavoritoDe(favoritos, url);
 const alternarFavorito = (item: HistoryItem) => alternarFavoritoDe({ ehFavorito, setFavoritos, setHistory, salvarRegistro, setErroBiblioteca, salvarMemoriaUrso, registrarFavorito, lerMemoriaUrso, falarContexto, dispararHumor }, item);
-const ratioConteudo = aspectRatio && recorteConteudo
-    ? aspectRatio * recorteConteudo.w / recorteConteudo.h
-    : aspectRatio;
+const ratioConteudo = calcularRatioConteudo(aspectRatio, recorteConteudo);
 const handleColar = async () => {
     try {
       const text = await navigator.clipboard.readText();

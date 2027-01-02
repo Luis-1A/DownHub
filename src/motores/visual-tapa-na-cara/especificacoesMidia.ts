@@ -82,3 +82,6 @@ const ratioConteudo = aspectRatio && recorteConteudo
       margin: '0 auto',
     };
   };
+export const calcularRatioConteudo = (aspectRatio: any, recorteConteudo: any) => (aspectRatio && recorteConteudo
+    ? aspectRatio * recorteConteudo.w / recorteConteudo.h
+    : aspectRatio);
