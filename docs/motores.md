@@ -496,3 +496,11 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Proximo menor pedaco seguro sugerido: `baixarVideo` (809-866) antes do JSX, um commit, gate tsc ampliado + build.
 - Workflows temporarios apagados. Endpoint real: GET /api/proxy sem URL -> URL necessaria e publica. Esperado, vivo.
 - Falta: baixarVideo, baixarMelhorado, JSX/logo/paginas, backend teste funcional mais profundo, AI Studio quando liberar. Prazo 08/01/2027 17:44.
+
+## Estado real em 02/01/2027 (baixarVideo)
+
+- Oficial no ar colando confirmado; aviso topo-centro, logo, hero e formulario ok.
+- `baixarVideo` movido do App para `src/motores/download-pega-tudo/baixarVideo.ts` como `baixarVideoDe(deps,...args)` async, wrapper no App, em `7e20555`. Tentativas v1-v2 falharam no gate (deps fantasmas/faltantes e import dinamico) e foram corrigidas pra frente sem reverter. Gate tsc ampliado e build verdes antes do commit v3.
+- Workflows temporarios apagados (Actions: No workflows found).
+- Endpoint real: GET /api/remux sem parametros -> URLs de video/audio necessarias. Esperado, vivo.
+- Falta: baixarMelhorado, JSX/logo/paginas, backend teste funcional mais profundo, AI Studio quando liberar. Prazo 08/01/2027 17:44.
