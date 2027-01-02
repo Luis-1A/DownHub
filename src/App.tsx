@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, lazy } from 'react';
+import { instalarAppDe } from './motores/site-casa-do-downhub/instalarApp';
 import { copiarLinkDiretoDe } from './motores/site-casa-do-downhub/copiarLink';
 import { toggleMuteDe, toggleFullscreenDe } from './motores/visual-tapa-na-cara/playerAcoes';
 import { limparHistoricoTotalDe, removerDoHistoricoDe } from './motores/biblioteca-gaveta-sem-fundo/historicoAcoes';
@@ -572,17 +573,7 @@ const favoritoDaMidia = (m: ExtractedMedia): HistoryItem => ({
   const copiarLinkDireto = async () => copiarLinkDiretoDe({media, setCopied, bestVideoUrl, bestAudioUrl, url, dispararHumor, setError, copied, setLinkCopiado});
 
   // Instalar o app (PWA): abre o prompt do navegador quando disponível
-  const instalarApp = async () => {
-    if (promptInstalar) {
-      try {
-        promptInstalar.prompt();
-        await promptInstalar.userChoice;
-        setPromptInstalar(null);
-        return;
-      } catch {}
-    }
-    dispararHumor('atento', 'No iPhone: Compartilhar → "Adicionar à Tela de Início". No Android/PC, procure "Instalar app" no menu do navegador! 🐻', 9000);
-  };
+  const instalarApp = async () => instalarAppDe({promptInstalar, setPromptInstalar, setMostrarInstalar, dispararHumor, deferredPrompt, setDeferredPrompt});
 
   // Download em lote: vários links de uma vez (usa /api/batch, que já existia no servidor)
   const processarLote = async () => {
