@@ -1,0 +1,14 @@
+name: temp-clean-falar
+on: {push: {paths: ['.github/workflows/temp-clean-falar.yml']}}
+permissions: {contents: write}
+jobs:
+  limpar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git rm -f .github/workflows/temp-audit5.yml .github/workflows/temp-falar-contexto.yml .github/workflows/temp-falar-contexto2.yml .github/workflows/temp-clean-falar.yml
+          git commit -m 'limpeza workflows temporarios falar'
+          git push
