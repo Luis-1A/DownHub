@@ -581,7 +581,7 @@ export function App() {
 
   // Biblioteca: lista da aba atual com busca/filtros, do mais novo pro antigo.
   const plataformasBiblioteca = useMemo(() => plataformasDaBiblioteca(history), [history]);
-const itensBiblioteca = useMemo(() => filtrarItensBiblioteca(history, buscaBiblioteca, plataformaBiblioteca, dataBiblioteca), [history, buscaBiblioteca, plataformaBiblioteca, dataBiblioteca]);
+const itensBiblioteca = useMemo(() => filtrarItensBiblioteca(history, buscaBiblioteca, abaDrawer, favoritos, filtroPlataforma, filtroData), [history, buscaBiblioteca, abaDrawer, favoritos, filtroPlataforma, filtroData]);
 const favoritoDaMidia = (m: ExtractedMedia): HistoryItem => ({
     id: m.id || Date.now().toString(),
     title: m.title,
