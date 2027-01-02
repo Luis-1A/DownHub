@@ -518,3 +518,6 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 
 ## MusicaFoto 02/01/2027
 - Commit 82e4a4b: bloco inline musica da publicacao extraido para src/motores/download-pega-tudo/MusicaFoto.tsx, deps musicaPublicacao/media/Music/Download/dispararHumor/mostrarAvisoMusicaFoto. Gate tsc ampliado sem Cannot find name/module/shorthand/type-as-value e build verdes antes commit. Tentativas v1 ancora && errada e v2 import nao inserido corrigidas pra frente sem reverter. Oficial colando ok, workflows temporarios apagados, endpoint /api/resolve vivo erro esperado sem URL.
+
+## AssistirArea 02/01/2027
+- Commit 773f88f: wrapper inline ModoAssistir extraido para src/motores/visual-tapa-na-cara/AssistirArea.tsx, deps assistindo/ModoAssistir/ehFavorito/alternarFavorito/setAssistindo/removerDoHistorico. Gate tsc ampliado e build verdes antes commit. Oficial colando ok, workflows temporarios apagados, endpoint /api/batch vivo erro esperado sem links.
