@@ -33,7 +33,7 @@ import {
   proximaFala, humorDoContexto, sugestaoDoUrso, lerMemoriaUrso,
   salvarMemoriaUrso, registrarDownload, registrarErro, registrarFavorito,
   type ContextoFala, type Plataforma as PlataformaUrso
-} from './lib/ursoCerebro';
+} from './motores/teddy-urso-fofoqueiro/ursoCerebro';
 import {
   fotosDaPublicacao, fotosAoLadoDoVideo, itensDoCarrossel, ehFotoPrincipal, ehSlideshowFotos, ehPhotoModeTikTok,
   musicaDaPublicacao, mostrarAvisoMusicaFoto, mostrarSomDoVideo,

@@ -1,4 +1,4 @@
-// Testes do cérebro do urso (src/lib/ursoCerebro.ts).
+// Testes do cérebro do urso (src/motores/teddy-urso-fofoqueiro/ursoCerebro.ts).
 // Rodar com: npx tsx --test testes/urso-cerebro.test.mts
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,13 +26,13 @@ import {
   registrarUso,
   salvarMemoriaUrso,
   sugestaoDoUrso,
-} from '../src/lib/ursoCerebro.ts';
+} from '../src/motores/teddy-urso-fofoqueiro/ursoCerebro.ts';
 import type {
   ArmazenamentoMinimo,
   ContextoFala,
   MemoriaUrso,
   Plataforma,
-} from '../src/lib/ursoCerebro.ts';
+} from '../src/motores/teddy-urso-fofoqueiro/ursoCerebro.ts';
 
 const AGORA = new Date('2026-12-20T12:00:00').getTime();
 const DIA = 24 * 60 * 60 * 1000;
