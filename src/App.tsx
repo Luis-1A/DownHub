@@ -1,3 +1,4 @@
+import { handleUrsoClickDe } from './motores/teddy-urso-fofoqueiro/ursoClick';
 import React, { useState, useEffect, useRef, useMemo, useCallback, lazy } from 'react';
 import { instalarAppDe } from './motores/site-casa-do-downhub/instalarApp';
 import { copiarLinkDiretoDe } from './motores/site-casa-do-downhub/copiarLink';
@@ -471,28 +472,7 @@ export function App() {
   // parecia não fazer nada — e o alvo era só o <img>, que no celular pode
   // ser engolido pelo arrastar da imagem. Agora o clique vai no <button>
   // que envolve o mascote, com draggable desligado.)
-  const handleUrsoClick = () => {
-    if (teddyRef.current === 'dormindo') { acordarTeddy(); return; }
-    if (balaoFala) {
-      tapTimesRef.current = [];
-      speechIdRef.current++; // invalida qualquer fechamento automático pendente
-      setBalaoFala(null);
-      setHumor('normal');
-      return;
-    }
-    const now = Date.now();
-    tapTimesRef.current = tapTimesRef.current.filter((t) => now - t < 2500).concat(now);
-    // Sem fechamento automático (duracaoMs 0): o balão aberto pelo toque no
-    // urso só some ao tocar no urso ou no balão. Com o auto-close de 3s, o
-    // segundo toque podia cair depois do fechamento automático e reabrir o
-    // balão em vez de fechá-lo — foi o que o reteste viu (abre, não fecha).
-    if (tapTimesRef.current.length >= 5) {
-      tapTimesRef.current = [];
-      dispararHumor('tonto', 'Tô tonto… 😵', 0);
-    } else {
-      dispararHumor('cocegas', 'Hihi! Cócegas!', 0);
-    }
-  };
+  const handleUrsoClick =  () => handleUrsoClickDe({dispararHumor, falarContexto, acordarTeddy, teddyRef, balaoFala, tapTimesRef, setHumor, setBalaoFala, speechIdRef});
 
   // Biblioteca só no aparelho (IndexedDB, sem nuvem, sem teto de 30).
   // Na primeira vez migra histórico/favoritos antigos do localStorage.
