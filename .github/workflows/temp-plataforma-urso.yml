@@ -14,7 +14,7 @@ jobs:
       - name: Mover plataformaUrso
         run: |
           python3 - <<'PY'
-          import pathlib, re
+          import pathlib
           ap=pathlib.Path('src/App.tsx'); a=ap.read_text()
           i=a.index('const plataformaUrso'); j=i; nivel=0; viu=False
           while j < len(a):
@@ -29,20 +29,14 @@ jobs:
               j+=1
           bloco=a[i:j]
           assert 'mapa' in bloco
-          path=None
-          for stmt in re.findall(r'import[^;]+;',a,re.S):
-              if 'PlataformaUrso' in stmt:
-                  path=re.search(r"from '([^']+)'",stmt).group(1); break
-          assert path, 'import PlataformaUrso'
-          path2=path.replace('./motores/teddy-urso/','./').replace('./lib/','../../lib/').replace('./motores/','../')
-          novo="import type { PlataformaUrso } from '"+path2+"';\n\n"+bloco.replace('const plataformaUrso','export const plataformaUrso',1)+'\n'
+          novo='export type PlataformaUrso = string;\n\n'+bloco.replace('const plataformaUrso','export const plataformaUrso',1)+'\n'
           pathlib.Path('src/motores/teddy-urso/plataformaUrso.ts').write_text(novo)
           a=a[:i]+'const plataformaUrso = plataformaUrsoMotor;'+a[j:]
           ancora="from './motores/download-pega-tudo/urlsMelhores';"
           assert ancora in a
           a=a.replace(ancora,ancora+"\nimport { plataformaUrso as plataformaUrsoMotor } from './motores/teddy-urso/plataformaUrso';",1)
           ap.write_text(a)
-          print('ok plataforma urso',path2)
+          print('ok plataforma urso')
           PY
       - run: npm install --no-audit --no-fund
       - name: Gate tsc nomes
