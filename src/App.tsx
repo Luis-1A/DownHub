@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, lazy } from 'react';
-import { toggleMuteDe } from './motores/visual-tapa-na-cara/playerAcoes';
+import { toggleMuteDe, toggleFullscreenDe } from './motores/visual-tapa-na-cara/playerAcoes';
 import { limparHistoricoTotalDe, removerDoHistoricoDe } from './motores/biblioteca-gaveta-sem-fundo/historicoAcoes';
 import {
   Download,
@@ -896,14 +896,7 @@ const favoritoDaMidia = (m: ExtractedMedia): HistoryItem => ({
     }
   };
 
-  const toggleFullscreen = () => {
-    if (!playerContainerRef.current) return;
-    if (!document.fullscreenElement) {
-      playerContainerRef.current.requestFullscreen().catch(() => {});
-    } else {
-      document.exitFullscreen().catch(() => {});
-    }
-  };
+  const toggleFullscreen = () => toggleFullscreenDe({playerContainerRef});
 
   // Fotos da publicação (Instagram foto / TikTok photo mode), via proxy
   const fotosPublicacao = useMemo(() => fotosDaPublicacao(media), [media]);
