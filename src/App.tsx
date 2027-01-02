@@ -87,7 +87,7 @@ import { SeletorSomFoto } from './motores/download-pega-tudo/SeletorSomFoto';
 import { quadroSequencia, desenharFoto9x16, tierDoAparelho, estimativaVideoFotoTexto, resolverSomVideoFoto, baixarVideoFotoPronto, construirVideoFotoMediaRecorder as construirVideoFotoMediaRecorderMotor, construirVideoFotoFfmpeg as construirVideoFotoFfmpegMotor, construirVideoFoto as construirVideoFotoMotor, baixarFotoMaxima as baixarFotoMaximaMotor } from './motores/download-pega-tudo/quadroFoto';
 import { lerRelatorioHeader as lerRelatorioHeaderMotor, dispararDownloadBlob as dispararDownloadBlobMotor, melhorarArquivoLocal as melhorarArquivoLocalMotor, sondarDimensoes as sondarDimensoesMotor, dimensoesOk as dimensoesOkMotor, duracaoOk as duracaoOkMotor } from './motores/download-pega-tudo/melhoriaHelpers';
 import { calcularBestVideoUrl, calcularBestAudioUrl } from './motores/download-pega-tudo/urlsMelhores';
-import { plataformaUrso as plataformaUrsoMotor } from './motores/teddy-urso/plataformaUrso';
+import { plataformaUrso as plataformaUrsoMotor } from './motores/teddy-urso-fofoqueiro/plataformaUrso';
 import { plataformasDaBiblioteca, filtrarItensBiblioteca } from './motores/site-casa-do-downhub/bibliotecaFiltro';
 
 const NOME_URSO = 'Teddy';
