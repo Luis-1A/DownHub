@@ -351,7 +351,7 @@ export const construirVideoFoto = async (deps: { podeMontar: boolean; fotosPubli
 // Foto em qualidade maxima (mesma logica do App, deps explicitas).
 export const baixarFotoMaxima = async (deps: { pode: boolean; fotoAtual: string; titulo: string | undefined; setFotoMaximaPct: (v: number) => void; cancelarFotoRef: { current: AbortController | null }; dispararHumor: (...args: any[]) => void }) => {
   const { fotoAtual, setFotoMaximaPct, cancelarFotoRef, dispararHumor } = deps;
-  if (!media || !fotoAtual || fotoMaximaPct) return;
+  if (!deps.pode) return;
   const controle = new AbortController();
   cancelarFotoRef.current = controle;
   setFotoMaximaPct(1);
