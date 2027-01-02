@@ -1,0 +1,53 @@
+name: temp ffmpeg foto
+on:
+  push:
+    paths: ['.github/workflows/temp-ffmpeg-foto.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  mover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Mover ffmpeg foto para quadroFoto
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          app_p = pathlib.Path('src/App.tsx')
+          app = app_p.read_text()
+          ini = app.index('  const construirVideoFotoFfmpeg = async (): Promise<boolean> => {')
+          fim = app.index('  const construirVideoFoto = async () => {')
+          bloco = app[ini:fim]
+          assert 'montarFotoFfmpeg' in bloco
+          linhas = [l[2:] if l.startswith('  ') else l for l in bloco.rstrip().split('\n')]
+          corpo = '\n'.join(linhas)
+          deps = "export const construirVideoFotoFfmpeg = async (deps: { podeMontar: boolean; fotosPublicacao: string[]; duracaoVideoFoto: number; somVideoFoto: string; tierAparelho: 'fraco' | 'medio' | 'forte'; setConstruindoVideo: (v: boolean) => void; setErroVideoFoto: (v: string | null) => void; setVideoFotoUrl: (v: string | null) => void; setProgressoVideoFoto: (v: number) => void; setVideoFotoExt: (v: 'mp4' | 'webm') => void; dispararHumor: (...args: any[]) => void; baixarVideoFotoProntoLocal: (blob: Blob, ext: string) => void }): Promise<boolean> => {\n  const { fotosPublicacao, duracaoVideoFoto, somVideoFoto, tierAparelho, setConstruindoVideo, setErroVideoFoto, setVideoFotoUrl, setProgressoVideoFoto, setVideoFotoExt, dispararHumor, baixarVideoFotoProntoLocal } = deps;"
+          corpo = corpo.replace('const construirVideoFotoFfmpeg = async (): Promise<boolean> => {', deps, 1)
+          corpo = corpo.replace('if (!media || !fotoAtual) return false;', 'if (!deps.podeMontar) return false;', 1)
+          corpo = corpo.replace("import('./motores/download-pega-tudo/montarFotoFfmpeg')", "import('./montarFotoFfmpeg')", 1)
+          destino = pathlib.Path('src/motores/download-pega-tudo/quadroFoto.ts')
+          atual = destino.read_text()
+          assert 'construirVideoFotoFfmpeg' not in atual
+          destino.write_text(atual.rstrip() + '\n\n// Camada 2: ffmpeg.wasm (mesma logica do App, deps explicitas).\n' + corpo + '\n')
+          chamada = '  const construirVideoFotoFfmpeg = () => construirVideoFotoFfmpegMotor({ podeMontar: Boolean(media && fotoAtual), fotosPublicacao, duracaoVideoFoto, somVideoFoto, tierAparelho, setConstruindoVideo, setErroVideoFoto, setVideoFotoUrl, setProgressoVideoFoto, setVideoFotoExt, dispararHumor, baixarVideoFotoProntoLocal });\n'
+          novo = app[:ini] + chamada + app[fim:]
+          ancora = 'construirVideoFotoMediaRecorder as construirVideoFotoMediaRecorderMotor }'
+          assert novo.count(ancora) == 1
+          novo = novo.replace(ancora, 'construirVideoFotoMediaRecorder as construirVideoFotoMediaRecorderMotor, construirVideoFotoFfmpeg as construirVideoFotoFfmpegMotor }', 1)
+          app_p.write_text(novo)
+          print('movido ok')
+          PY
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - name: Commitar so se o build passou
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add src/App.tsx src/motores/download-pega-tudo/quadroFoto.ts
+          git diff --cached --stat
+          git commit -m 'app ffmpeg foto motor'
+          git push
