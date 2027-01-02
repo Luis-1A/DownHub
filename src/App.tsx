@@ -48,7 +48,7 @@ import { mesversarioDe } from './motores/teddy-urso-fofoqueiro/mesversario';
 import {
   carregarBiblioteca, salvarRegistro, removerRegistro, limparBiblioteca,
   type RegistroBiblioteca
-} from './lib/biblioteca';
+} from './motores/biblioteca-gaveta-sem-fundo/biblioteca';
 import { ModoAssistir } from './components/ModoAssistir';
 
 

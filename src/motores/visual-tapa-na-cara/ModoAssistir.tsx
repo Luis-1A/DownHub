@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Heart, Share2, ExternalLink, ChevronUp, ChevronDown, Volume2, Trash2 } from 'lucide-react'; import { PlayerFotos } from './PlayerFotos';
-import type { RegistroBiblioteca } from '../../lib/biblioteca'; const PRE_CARREGAR = 5; // próximos 5 players preparados em segundo plano
+import type { RegistroBiblioteca } from '../biblioteca-gaveta-sem-fundo/biblioteca'; const PRE_CARREGAR = 5; // próximos 5 players preparados em segundo plano
 
 /**
  * URL de incorporação oficial da plataforma, quando existe.

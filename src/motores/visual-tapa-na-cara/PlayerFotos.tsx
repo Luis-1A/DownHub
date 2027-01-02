@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Heart, Trash2, Pause, Play, ChevronLeft, ChevronRight, Volume2, VolumeX, Repeat } from 'lucide-react';
-import type { RegistroBiblioteca } from '../../lib/biblioteca';
+import type { RegistroBiblioteca } from '../biblioteca-gaveta-sem-fundo/biblioteca';
 
 interface Props {
   item: RegistroBiblioteca;
