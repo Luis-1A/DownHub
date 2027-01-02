@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback, lazy } from '
 import { instalarAppDe } from './motores/site-casa-do-downhub/instalarApp';
 import { copiarLinkDiretoDe } from './motores/site-casa-do-downhub/copiarLink';
 import { toggleMuteDe, toggleFullscreenDe } from './motores/visual-tapa-na-cara/playerAcoes';
-import { limparHistoricoTotalDe, removerDoHistoricoDe } from './motores/biblioteca-gaveta-sem-fundo/historicoAcoes';
+import { limparHistoricoTotalDe, removerDoHistoricoDe, salvarNoHistoricoDe } from './motores/biblioteca-gaveta-sem-fundo/historicoAcoes';
 import {
   Download,
   Play,
@@ -536,17 +536,7 @@ export function App() {
 
   // Salva o link na biblioteca local (IndexedDB, sem limite de registros).
   // Só link e metadados — o arquivo nunca é guardado de novo.
-  const salvarNoHistorico = (item: HistoryItem) => {
-    setHistory((prev) => {
-      const anterior = prev.find((h) => h.url === item.url || (item.id && h.platform === item.platform && h.id === item.id));
-      const completo = anterior ? { ...anterior, title: item.title || anterior.title, downloadUrl: item.downloadUrl || anterior.downloadUrl, thumbnail: item.thumbnail || anterior.thumbnail, format: item.format === 'album' ? 'album' : anterior.format, fotos: item.fotos?.length ? item.fotos : anterior.fotos, musicaUrl: item.musicaUrl || anterior.musicaUrl } : item; if (anterior) setTimeout(() => dispararHumor('atento', 'Esse já está no seu histórico 🐻', 3500), 600);
-      const updated = anterior ? prev.map((h) => (h.id === anterior.id ? completo : h)) : mesclarHistorico(prev, completo, Number.MAX_SAFE_INTEGER);
-      salvarRegistro(completo).catch(() => {
-        setErroBiblioteca('Não consegui salvar este link na biblioteca (armazenamento cheio ou indisponível). O download não foi afetado.');
-      });
-      return updated;
-    });
-  };
+  const salvarNoHistorico =  (item: any) => salvarNoHistoricoDe({setHistory, salvarRegistro, setErroBiblioteca, history, mesclarHistorico, dispararHumor}, item);
 
   const limparHistoricoTotal = () => limparHistoricoTotalDe({setHistory,setFavoritos,limparBiblioteca,dispararHumor,falarContexto,salvarMemoriaUrso,lerMemoriaUrso,setErroBiblioteca,ContextoFala});
   const removerDoHistorico = (item: any) => removerDoHistoricoDe({setHistory, setFavoritos, removerRegistro, setErroBiblioteca}, item);
