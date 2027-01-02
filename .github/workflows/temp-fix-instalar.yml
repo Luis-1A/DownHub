@@ -1,0 +1,52 @@
+name: temp fix instalar
+on: {push: {branches: [main], paths: ['.github/workflows/temp-fix-instalar.yml']}}
+permissions: {contents: write}
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 20}
+      - name: auditar e corrigir instalarApp
+        run: |
+          python3 - <<'PY'
+          import re, pathlib, sys
+          p=pathlib.Path('src/App.tsx'); app=p.read_text()
+          for n,l in enumerate(app.splitlines(),1):
+              if re.search(r'instalar|deferred|prompt',l,re.I): print(n,l.strip()[:220])
+          motor=pathlib.Path('src/motores/site-casa-do-downhub/instalarApp.ts')
+          if motor.exists(): print('MOTOR',motor.read_text()[:1200])
+          pares=[('deferredPrompt','setDeferredPrompt'),('mostrarInstalar','setMostrarInstalar')]
+          mudou=False
+          for var,setter in pares:
+              if re.search(r'const \[[^\]]*\b'+setter+r'\b',app):
+                  print(setter,'ja definido'); continue
+              novo,n=re.subn(r'(const \[\s*'+var+r'\s*)(\])',r'\1, '+setter+r'\2',app,count=1)
+              if n:
+                  app=novo; mudou=True; print('setter acrescentado',setter); continue
+              setters=re.findall(r'const \[[^,\]]+,\s*(set[A-Za-z0-9_$]+)\s*\]',app)
+              print('setters',setters)
+              cand=[s for s in setters if ('Prompt' in s or 'Deferred' in s) ] if 'Deferred' in setter else [s for s in setters if 'Instalar' in s or 'Install' in s]
+              print('cand',setter,cand)
+              if len(cand)==1:
+                  app=re.sub(r'\b'+setter+r'(\s*[,}])',setter+': '+cand[0]+r'\1',app)
+                  mudou=True; print('mapeado',setter,cand[0])
+          print('mudou',mudou)
+          if not mudou: sys.exit(1)
+          p.write_text(app)
+          PY
+      - run: npm install --no-audit --no-fund
+      - name: gate tsc
+        run: |
+          npx tsc --noEmit --skipLibCheck > /tmp/tsc.txt 2>&1 || true
+          cat /tmp/tsc.txt
+          if grep -E 'Cannot find name|Cannot find module|shorthand property' /tmp/tsc.txt; then exit 1; fi
+      - run: npm run build
+      - name: commit
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git checkout -- package-lock.json 2>/dev/null || rm -f package-lock.json
+          git add src/App.tsx
+          git commit -m 'fix: setters instalarApp no escopo do App' && git push
