@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, lazy } from 'react';
-import { limparHistoricoTotalDe } from './motores/biblioteca-gaveta-sem-fundo/historicoAcoes';
+import { limparHistoricoTotalDe, removerDoHistoricoDe } from './motores/biblioteca-gaveta-sem-fundo/historicoAcoes';
 import {
   Download,
   Play,
@@ -546,13 +546,7 @@ export function App() {
   };
 
   const limparHistoricoTotal = () => limparHistoricoTotalDe({setHistory,setFavoritos,limparBiblioteca,dispararHumor,falarContexto,salvarMemoriaUrso,lerMemoriaUrso,setErroBiblioteca,ContextoFala});
-  const removerDoHistorico = (item: HistoryItem) => {
-    setHistory((prev) => prev.filter((h) => h.id !== item.id));
-    setFavoritos((prev) => prev.filter((f) => f.id !== item.id));
-    removerRegistro(item.id).catch(() => {
-      setErroBiblioteca('Não consegui remover este registro do armazenamento.');
-    });
-  };
+  const removerDoHistorico = (item: any) => removerDoHistoricoDe({setHistory, setFavoritos, removerRegistro, setErroBiblioteca}, item);
 
   // Detect network label for badge
   const redeDetectada = useMemo(() => detectarRede(url.trim()), [url]);

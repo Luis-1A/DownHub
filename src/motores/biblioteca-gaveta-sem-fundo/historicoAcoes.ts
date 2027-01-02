@@ -7,3 +7,10 @@ export const limparHistoricoTotalDe = (deps: any) => { const {setHistory,setFavo
     });
     dispararHumor('feliz', 'Histórico limpo!', 2500);
 };
+export const removerDoHistoricoDe = (deps: any, item: any) => { const {setHistory, setFavoritos, removerRegistro, setErroBiblioteca} = deps;
+    setHistory((prev) => prev.filter((h) => h.id !== item.id));
+    setFavoritos((prev) => prev.filter((f) => f.id !== item.id));
+    removerRegistro(item.id).catch(() => {
+      setErroBiblioteca('Não consegui remover este registro do armazenamento.');
+    });
+};
