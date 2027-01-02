@@ -54,6 +54,14 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - `site-casa-do-downhub` cabecalho: 1a2b21f falhou ao abrir menu (faltavam imports `Film` e `Music`), revertido em 6894038; refeito conferindo icones em 9b83693 `CabecalhoSite.tsx` e passou no teste real 200% (menu, Audio/Video, historico 32, previa parada play central, carrossel 9, baixar melhoria 720x900 para 900x1124).
 - `site-casa-do-downhub` historico FEITO edc0211: `HistoricoDrawer.tsx` (icones X, Trash2, Star, Play, Download), passou 200%.
 - `site-casa-do-downhub` fundo FEITO a41461f: `FundoCenario.tsx` (aurora, floresta, vagalumes, sem props), passou 200%.
+
+
+## Estado real em 02/01/2027 alternarTema handlers
+- Oficial inicio/fim ok aviso topo-centro logo hero formulario. Copia Cloudflare ok.
+- Auditoria handlers lida: App 1495 linhas; handleColar deps setUrl/olharParaInput/dispararHumor, handleUrlChange setUrl/setError/olharParaInput, handleFormatoChange setFormato/dispararHumor.
+- FEITO 5475ce6 app alternarTema no motor site: alternarTemaDe({tema,setTema,dispararHumor}) em site-casa-do-downhub/tema.ts, wrapper no App. Gate tsc sem Cannot find name/module e build verdes antes commit. Gemini consultado; AI Studio em cota.
+- Workflows temp-handlers/temp-tema apagados. Endpoint GET /api/remux: URLs de video/audio necessarias (vivo esperado).
+- Pendente ate 08/01/2027 17:44 resto App/logo/paginas handlers, docs, backend Python funcional, AI Studio liberar.
 - Pendente dentro da semana: resto do `App.tsx` um pedaco por commit (hero/formulario, lote, resultado/carrossel, logo/paginas), backend Python endpoint a endpoint com teste real, `docs/motores.md` sempre no estado real. Nada fica de fora sem avisar o motivo.
 
 
