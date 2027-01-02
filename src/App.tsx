@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, lazy } from 'react';
+import { copiarLinkDiretoDe } from './motores/site-casa-do-downhub/copiarLink';
 import { toggleMuteDe, toggleFullscreenDe } from './motores/visual-tapa-na-cara/playerAcoes';
 import { limparHistoricoTotalDe, removerDoHistoricoDe } from './motores/biblioteca-gaveta-sem-fundo/historicoAcoes';
 import {
@@ -568,19 +569,7 @@ const favoritoDaMidia = (m: ExtractedMedia): HistoryItem => ({
   });
 
   // Copiar link direto do download (URL absoluta, pronta para colar)
-  const copiarLinkDireto = async () => {
-    const alvo = bestVideoUrl || bestAudioUrl;
-    if (!alvo) return;
-    const absoluto = alvo.startsWith('http') ? alvo : `${window.location.origin}${alvo}`;
-    try {
-      await navigator.clipboard.writeText(absoluto);
-      setLinkCopiado(true);
-      setTimeout(() => setLinkCopiado(false), 2500);
-      dispararHumor('feliz', 'Link direto copiado! 📋', 2500);
-    } catch {
-      setError('Não foi possível copiar o link. Copie manualmente da barra de endereços do download.');
-    }
-  };
+  const copiarLinkDireto = async () => copiarLinkDiretoDe({media, setCopied, bestVideoUrl, bestAudioUrl, url, dispararHumor, setError, copied, setLinkCopiado});
 
   // Instalar o app (PWA): abre o prompt do navegador quando disponível
   const instalarApp = async () => {
