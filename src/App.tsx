@@ -1,3 +1,4 @@
+import { dispararHumorDe } from './motores/teddy-urso-fofoqueiro/dispararHumor';
 import { resolverEsperaTeddyDe } from './motores/teddy-urso-fofoqueiro/resolverEsperaTeddy';
 import { teddyAcordouDe } from './motores/teddy-urso-fofoqueiro/teddyAcordou';
 import { olharParaDe, olharParaInputDe } from './motores/teddy-urso-fofoqueiro/olharPara';
@@ -292,26 +293,7 @@ export function App() {
   const processarLinkRef = useRef<((u: string) => void) | null>(null);
 
   // Controlled speech trigger: generous duration so speeches don't disappear prematurely
-  const dispararHumor = useCallback((novoHumor: typeof humor, fala?: string, duracaoMs: number = 8000) => {
-    const currentId = ++speechIdRef.current;
-    setHumor(novoHumor);
-    // Teddy dormindo/acordando de madrugada: nada de balão falando por ele
-    // antes de acordar (nem timer que apague a fala dele ao acordar).
-    if (teddyRef.current !== 'acordado') return;
-    if (fala) {
-      setBalaoFala(fala);
-      if (duracaoMs > 0) {
-        setTimeout(() => {
-          if (currentId === speechIdRef.current) {
-            setHumor(humorBaseRef.current as typeof humor);
-            setBalaoFala(null);
-          }
-        }, duracaoMs);
-      }
-    } else {
-      setBalaoFala(null);
-    }
-  }, []);
+  const dispararHumor = (...args: any[]) => dispararHumorDe({ humorBaseRef, teddyRef, humor, setHumor, setBalaoFala, speechIdRef }, ...args);
 
   // Acorda o Teddy uma vez por sessão: lençol sai, ele senta/levanta no
   // mesmo palco e fala a frase da madrugada. Segundo link não repete.
