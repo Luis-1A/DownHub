@@ -1,0 +1,56 @@
+name: temp som foto
+on:
+  push:
+    paths: ['.github/workflows/temp-som-foto.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  mover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Mover resolucao do som para quadroFoto
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          app_p = pathlib.Path('src/App.tsx')
+          app = app_p.read_text()
+          ini = app.index('  const somVideoFoto = ')
+          fim = app.index('  // Sistema pra todos')
+          bloco = app[ini:fim]
+          assert 'const rotuloSomVideoFoto = ' in bloco and 'fonteSom' in bloco
+          funcao = '''
+          // Resolucao do som do video da foto (pura, sem estado): mesma logica que estava no App.
+          export const resolverSomVideoFoto = (fonteSom: string, audioEnviado: { url: string; nome?: string } | null | undefined, musicaPublicacao: string) => {
+            const somVideoFoto = fonteSom === 'nenhum' ? '' : fonteSom === 'enviado' ? (audioEnviado?.url || '') : fonteSom === 'publicacao' ? musicaPublicacao : (audioEnviado?.url || musicaPublicacao);
+            const rotuloSomVideoFoto = !somVideoFoto ? 'sem som' : audioEnviado && somVideoFoto === audioEnviado.url ? '\\u{1F3B5} ' + (audioEnviado.nome || 'audio enviado') : '\\u{1F3B5} M\u00fasica da publicacao';
+            return { somVideoFoto, rotuloSomVideoFoto };
+          };
+          '''
+          destino = pathlib.Path('src/motores/download-pega-tudo/quadroFoto.ts')
+          atual = destino.read_text()
+          assert 'resolverSomVideoFoto' not in atual
+          destino.write_text(atual.rstrip() + '\n' + funcao)
+          chamada = '  const { somVideoFoto, rotuloSomVideoFoto } = resolverSomVideoFoto(fonteSom, audioEnviado, musicaPublicacao);\n'
+          novo = app[:ini] + chamada + app[fim:]
+          ancora = "import { quadroSequencia, desenharFoto9x16, tierDoAparelho, estimativaVideoFotoTexto } from './motores/download-pega-tudo/quadroFoto';"
+          assert novo.count(ancora) == 1
+          novo = novo.replace(ancora, "import { quadroSequencia, desenharFoto9x16, tierDoAparelho, estimativaVideoFotoTexto, resolverSomVideoFoto } from './motores/download-pega-tudo/quadroFoto';", 1)
+          assert novo.count('const somVideoFoto =') == 0
+          app_p.write_text(novo)
+          print('movido ok')
+          PY
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - name: Commitar so se o build passou
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add src/App.tsx src/motores/download-pega-tudo/quadroFoto.ts
+          git diff --cached --stat
+          git commit -m 'app som foto motor'
+          git push
