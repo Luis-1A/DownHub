@@ -58,6 +58,10 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Regra: um pedaco por commit, conferir icones/identificadores antes, deploy verde e teste real 200% antes do proximo; falhou, reverte so aquele commit e para na ultima versao boa.
 
 
+## Estado real em 02/01/2027 especificacoes midia
+- FEITO em 3b7b6fb app especificacoes midia motor: calcularMaxAvailableHeight, calcularDownloadSpecs, topQualityLabelDe, formatTime, playerStyleDe em motores/visual-tapa-na-cara/especificacoesMidia.ts, wrappers useMemo no App. Gemini consultado. Build verde antes do commit, copia Cloudflare testada aviso topo-centro/hero/formulario, workflow temporario apagado. Oficial intacto, Vercel rate limit. Pendente resto App/logo/paginas, backend Python endpoint a endpoint, ate 08/01/2027 17:44.
+
+
 ## Estado real em 02/01/2027 (main apos 31dab6d)
 - Aviso amarelo/laranja topo-centro em toda entrada: no ar no oficial e na copia.
 - Foto/slideshow: `CriarVideoFoto` corrigido em cec5a0d (fechos do JSX); workflow temporario apagado em 91037e5.
