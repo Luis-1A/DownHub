@@ -472,3 +472,11 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Workflows temporarios apagados (limpeza concluida nas Actions).
 - Endpoint Python real: GET /api/contador -> ok:true, total:144, periodo:144.
 - Falta: processarLink, detectarBarras, JSX/logo/paginas, backend teste funcional mais profundo, AI Studio quando liberar. Prazo 08/01/2027 17:44.
+
+## Estado real em 02/01/2027 (detectarBarras)
+
+- Oficial no ar colando confirmado; aviso topo-centro, logo, hero e formulario ok.
+- `detectarBarras` movido do App para `src/motores/visual-tapa-na-cara/detectarBarras.ts` como `detectarBarrasDe(deps,v)`, recursao preservada, wrapper no App, em `d34cef0`. Gate tsc ampliado e build verdes antes do commit.
+- Workflows temporarios apagados (limpeza concluida nas Actions).
+- Endpoint real: GET /api/resolve sem URL -> insira URL valida. Esperado, vivo.
+- Falta: processarLink, JSX/logo/paginas, backend teste funcional mais profundo, AI Studio quando liberar. Prazo 08/01/2027 17:44.
