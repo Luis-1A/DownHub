@@ -1,4 +1,4 @@
-export const instalarAppDe = async (deps: any) => { const {promptInstalar, setPromptInstalar, setMostrarInstalar, dispararHumor, deferredPrompt, setDeferredPrompt} = deps;
+export const instalarAppDe = async (deps: any) => { const { promptInstalar, setPromptInstalar, dispararHumor } = deps;
     if (promptInstalar) {
       try {
         promptInstalar.prompt();

@@ -520,7 +520,7 @@ const favoritoDaMidia = (m: ExtractedMedia): HistoryItem => ({
   const copiarLinkDireto = async () => copiarLinkDiretoDe({media, setCopied, bestVideoUrl, bestAudioUrl, url, dispararHumor, setError, copied, setLinkCopiado});
 
   // Instalar o app (PWA): abre o prompt do navegador quando disponível
-  const instalarApp = async () => instalarAppDe({promptInstalar, setPromptInstalar, setMostrarInstalar, dispararHumor, deferredPrompt, setDeferredPrompt});
+  const instalarApp = async () => instalarAppDe({ promptInstalar, setPromptInstalar, dispararHumor });
 
   // Download em lote: vários links de uma vez (usa /api/batch, que já existia no servidor)
   const processarLote = async () => {
