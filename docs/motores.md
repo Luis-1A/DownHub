@@ -53,6 +53,15 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Prazo do Luis: 1 semana, ate 08/01/2027 17:44 America/Sao_Paulo, com calma e sem falhas.
 
 
+## Estado real em 02/01/2027 (handleVideoMetadata)
+
+- Limpeza anterior CONFIRMADA concluida (pasta .github/workflows removida antes desta rodada).
+- handleVideoMetadata movido para src/motores/visual-tapa-na-cara/playerAcoes.ts como handleVideoMetadataDe(deps) em b79cc3e; wrapper no App. Deps reais: videoRef, setDuration, setCurrentTime, setVideoDims, setAspectRatio. Gate tsc sem Cannot find name/module e build verdes antes do commit. Oficial e copia Cloudflare ok, aviso topo-centro presente.
+- Limpeza temp-video-metadata/temp-video-metadata2 commitada, na fila do Actions; conferir na proxima rodada.
+- Endpoint real: GET /api/resolve sem URL respondeu success:false Por favor, insira uma URL valida. Vivo, esperado.
+- Pendente resto App/logo/paginas, backend com midia real, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
+
+
 ## Estado real em 02/01/2027 (auditoria lida, falarContexto)
 
 - Auditoria temp-audit5 LIDA: App com 1319 linhas. Candidatos seguintes: teddyAcordou, olharPara, handleVideoMetadata, dispararHumor, acordarTeddy.
