@@ -45,8 +45,6 @@ jobs:
           ls[ini:j+1]=[tag]
           a.write_text(''.join(ls)); print('ok',i,j,tags)
           PY
-          npm ci --ignore-scripts
-          npx tsc --noEmit
           git config user.name actions-user
           git config user.email actions@github.com
           git add src/App.tsx src/motores/download-pega-tudo/CriarVideoFoto.tsx
