@@ -1,0 +1,47 @@
+name: temp detectar barras
+on: push
+permissions:
+  contents: write
+jobs:
+  mover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: |
+          python3 - <<'PY'
+          import pathlib
+          deps='amostrasBarrasRef, ultimaAmostraRef, setRecorteConteudo'
+          p=pathlib.Path('src/App.tsx'); lines=p.read_text().splitlines()
+          start=[i for i,l in enumerate(lines) if 'const detectarBarras' in l][0]
+          depth=0; end=None
+          for i in range(start,len(lines)):
+              depth+=lines[i].count('{')-lines[i].count('}')
+              if i>start and depth<=0 and ';' in lines[i]:
+                  end=i; break
+          assert end is not None and 30<end-start<90, (start,end)
+          body='\n'.join(lines[start+1:end])
+          for d in deps.split(', '): assert d in body, d
+          motor=pathlib.Path('src/motores/visual-tapa-na-cara/detectarBarras.ts')
+          assert not motor.exists()
+          motor.write_text('export function detectarBarrasDe(deps: any, ...args: any[]) {\n  const { '+deps+' } = deps;\n  const [v] = args;\n  const detectarBarras = (v: any) => detectarBarrasDe(deps, v);\n'+body+'\n}\n')
+          wrapper='  const detectarBarras = (v: any) => detectarBarrasDe({ '+deps+' }, v);'
+          lines[start:end+1]=[wrapper]
+          lines.insert(0, "import { detectarBarrasDe } from './motores/visual-tapa-na-cara/detectarBarras';")
+          p.write_text('\n'.join(lines)+'\n')
+          PY
+      - run: npm install --no-audit --no-fund
+      - run: |
+          npx tsc --noEmit --skipLibCheck > /tmp/tsc.txt 2>&1 || true
+          cat /tmp/tsc.txt
+          if grep -E "Cannot find name|Cannot find module|shorthand property|only refers to a type" /tmp/tsc.txt; then exit 1; fi
+      - run: npm run build
+      - run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git checkout -- package-lock.json 2>/dev/null || rm -f package-lock.json
+          git add src/App.tsx src/motores/visual-tapa-na-cara/detectarBarras.ts
+          git commit -m "refactor: detectarBarras no motor visual"
+          git push
