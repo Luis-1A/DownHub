@@ -1,0 +1,57 @@
+name: temp-altfav
+on:
+  push:
+    paths: ['.github/workflows/temp-altfav.yml']
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Mover alternarFavorito
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          app=Path('src/App.tsx'); linhas=app.read_text().splitlines()
+          ini=next(i for i,l in enumerate(linhas) if 'const alternarFavorito' in l)
+          fim=next(i for i,l in enumerate(linhas) if 'const ratioConteudo' in l)
+          bloco=linhas[ini:fim]
+          while bloco and not bloco[-1].strip(): bloco.pop()
+          print('\n'.join(bloco))
+          assert bloco[-1].strip() in ('};','}'), bloco[-1]
+          for nome in ['salvarRegistro','removerRegistro','dispararHumor','setFavoritos']:
+              assert any(nome in l for l in bloco), nome
+          corpo=bloco[1:-1]
+          alvo=Path('src/motores/biblioteca-gaveta-sem-fundo/favoritos.ts')
+          atual=alvo.read_text()
+          assert 'alternarFavoritoDe' not in atual
+          novo="export const alternarFavoritoDe = (deps: any, item: any) => {\n  const { ehFavorito, setFavoritos, salvarRegistro, removerRegistro, dispararHumor } = deps;\n"+'\n'.join(corpo)+"\n};\n"
+          alvo.write_text(atual.rstrip()+'\n'+novo)
+          ind=linhas[ini][:len(linhas[ini])-len(linhas[ini].lstrip())]
+          wrapper=ind+"const alternarFavorito = (item: HistoryItem) => alternarFavoritoDe({ ehFavorito, setFavoritos, salvarRegistro, removerRegistro, dispararHumor }, item);"
+          resto=linhas[:ini]+[wrapper]+linhas[fim:]
+          s='\n'.join(resto)+'\n'
+          s=s.replace("import { ehFavoritoDe } from './motores/biblioteca-gaveta-sem-fundo/favoritos';", "import { ehFavoritoDe, alternarFavoritoDe } from './motores/biblioteca-gaveta-sem-fundo/favoritos';")
+          assert 'alternarFavoritoDe }' in s
+          app.write_text(s)
+          print('ok alternar')
+          PY
+      - run: npm install --no-audit --no-fund
+      - name: Gate e build
+        run: |
+          npx tsc --noEmit --skipLibCheck > /tmp/tsc.txt 2>&1 || true
+          cat /tmp/tsc.txt
+          if grep -E "Cannot find name|Cannot find module" /tmp/tsc.txt; then exit 1; fi
+          npm run build
+      - name: Commit
+        run: |
+          git checkout -- package-lock.json 2>/dev/null || rm -f package-lock.json
+          git config user.name "Luis-1A"
+          git config user.email "actions@github.com"
+          git add src
+          git commit -m "app alternarFavorito no motor biblioteca"
+          git push
