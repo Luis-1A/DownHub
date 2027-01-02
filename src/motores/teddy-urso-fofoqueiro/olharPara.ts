@@ -11,3 +11,12 @@ export const olharParaDe = (deps: any, x: any, y: any) => { const {teddyRef} = d
       p.style.transform = `translate(${(dx / dist) * maxMove}px, ${(dy / dist) * maxMove}px)`;
     });
 };
+
+
+export function olharParaInputDe(deps: any, ...args: any[]) {
+  const { olharPara, inputRef } = deps;
+    if (inputRef.current) {
+      const r = inputRef.current.getBoundingClientRect();
+      olharPara(r.left + r.width / 2, r.top + r.height / 2);
+    }
+}

@@ -1,4 +1,4 @@
-import { olharParaDe } from './motores/teddy-urso-fofoqueiro/olharPara';
+import { olharParaDe, olharParaInputDe } from './motores/teddy-urso-fofoqueiro/olharPara';
 import { falarContextoDe } from './motores/teddy-urso-fofoqueiro/falarContexto';
 import { handleUrsoClickDe } from './motores/teddy-urso-fofoqueiro/ursoClick';
 import React, { useState, useEffect, useRef, useMemo, useCallback, lazy } from 'react';
@@ -408,12 +408,7 @@ export function App() {
   // Pupil tracking logic: follow pointer or look at specific target
   const olharPara = (x: any, y: any) => olharParaDe({teddyRef}, x, y);
 
-  const olharParaInput = useCallback(() => {
-    if (inputRef.current) {
-      const r = inputRef.current.getBoundingClientRect();
-      olharPara(r.left + r.width / 2, r.top + r.height / 2);
-    }
-  }, [olharPara]);
+  const olharParaInput = (...args: any[]) => olharParaInputDe({ olharPara, inputRef }, ...args);
 
   // Global pointer tracking: ONLY moves the eyes smoothly, no spontaneous talk
   useEffect(() => {
