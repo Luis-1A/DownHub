@@ -53,6 +53,15 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Prazo do Luis: 1 semana, ate 08/01/2027 17:44 America/Sao_Paulo, com calma e sem falhas.
 - `site-casa-do-downhub` cabecalho: 1a2b21f falhou ao abrir menu (faltavam imports `Film` e `Music`), revertido em 6894038; refeito conferindo icones em 9b83693 `CabecalhoSite.tsx` e passou no teste real 200% (menu, Audio/Video, historico 32, previa parada play central, carrossel 9, baixar melhoria 720x900 para 900x1124).
 - `site-casa-do-downhub` historico FEITO edc0211: `HistoricoDrawer.tsx` (icones X, Trash2, Star, Play, Download), passou 200%.
+
+
+## Estado real em 02/01/2027 removerDoHistorico
+- Oficial confirmado inicio/fim: aviso topo-centro, logo, hero e formulario ok. Copia Cloudflare ok.
+- FEITO 3f39f12 app removerDoHistorico no motor biblioteca: removerDoHistoricoDe(deps,item) em historicoAcoes.ts, deps reais setHistory,setFavoritos,removerRegistro,setErroBiblioteca, wrapper no App. Gate tsc sem Cannot find name/module e build verdes antes do commit. Gemini consultado; AI Studio em cota.
+- Falhas corrigidas pra frente sem reverter: comentario apos bloco, import sem espaco e deps incompletas.
+- Workflows temp remover 1-5 e temp-clean apagados; pasta .github/workflows vazia.
+- Endpoint teste real 02/01: GET /api/remux sem parametros respondeu ok:false URLs de video e audio necessarias (esperado, vivo).
+- Pendente ate 08/01/2027 17:44: resto App/logo/paginas um pedaco por commit com gate tsc, docs estado real, backend Python endpoint a endpoint, AI Studio quando cota liberar.
 - `site-casa-do-downhub` fundo FEITO a41461f: `FundoCenario.tsx` (aurora, floresta, vagalumes, sem props), passou 200%.
 
 
