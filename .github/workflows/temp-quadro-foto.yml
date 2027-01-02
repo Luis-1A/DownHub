@@ -21,7 +21,7 @@ jobs:
           app_p = pathlib.Path('src/App.tsx')
           app = app_p.read_text()
           ini = app.index('  const quadroSequencia = ')
-          fim = app.index('  const musicaDoItem = ')
+          fim = app.index('  const musicaPublicacao = ')
           bloco = app[ini:fim]
           assert 'const desenharFoto9x16 = ' in bloco, 'desenhar fora do bloco'
           assert 'musicaDoItem' not in bloco
