@@ -93,6 +93,7 @@ import { NOME_URSO, YOUTUBE_AVISO_URSO } from './motores/teddy-urso-fofoqueiro/c
 import { ehFavoritoDe, alternarFavoritoDe } from './motores/biblioteca-gaveta-sem-fundo/favoritos';
 import { calcularRatioConteudo } from './motores/visual-tapa-na-cara/especificacoesMidia';
 import { alternarTemaDe } from './motores/site-casa-do-downhub/tema';
+import { handleFormatoChangeDe } from './motores/site-casa-do-downhub/formato';
 
 export function App() {
   const [url, setUrl] = useState('');
@@ -1359,14 +1360,7 @@ const handleUrlChange = (val: string) => {
       dispararHumor('atento', 'Esse site eu posso tentar!', 8000);
     }
   };
-const handleFormatoChange = (novoFormato: 'mp4' | 'mp3') => {
-    setFormato(novoFormato);
-    if (novoFormato === 'mp3') {
-      dispararHumor('feliz', 'Só o som! 🎧', 6000);
-    } else {
-      dispararHumor('feliz', 'Vídeo, bora! 🎬', 6000);
-    }
-  };
+const handleFormatoChange = (novoFormato: any) => handleFormatoChangeDe({ setFormato, dispararHumor }, novoFormato);
 const alternarTema = () => alternarTemaDe({ tema, setTema, dispararHumor });
 return (
     <div className={`min-h-screen text-[var(--ink)] flex flex-col justify-between selection:bg-[var(--lilac)] selection:text-[#10201b] ${noiteMadrugada ? 'madrugada-noite' : ''}`}>
