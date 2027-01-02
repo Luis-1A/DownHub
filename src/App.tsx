@@ -82,7 +82,7 @@ import { InfoMidia } from './motores/visual-tapa-na-cara/InfoMidia';
 import { PreviaMidia } from './motores/visual-tapa-na-cara/PreviaMidia';
 import { BotoesFoto } from './motores/download-pega-tudo/BotoesFoto';
 import { CriarVideoFoto } from './motores/download-pega-tudo/CriarVideoFoto';
-import { quadroSequencia, desenharFoto9x16, tierDoAparelho, estimativaVideoFotoTexto, resolverSomVideoFoto } from './motores/download-pega-tudo/quadroFoto';
+import { quadroSequencia, desenharFoto9x16, tierDoAparelho, estimativaVideoFotoTexto, resolverSomVideoFoto, baixarVideoFotoPronto } from './motores/download-pega-tudo/quadroFoto';
 
 const NOME_URSO = 'Teddy';
 
@@ -1080,16 +1080,7 @@ export function App() {
   // inconsistente e pode sair WebM). Caminho principal é WebCodecs abaixo.
   // Um clique em "Baixar vídeo da foto" baixa direto ao terminar
   // (a prévia continua na tela pra baixar de novo se quiser).
-  const baixarVideoFotoPronto = (blob: Blob, ext: string) => {
-    const url = URL.createObjectURL(blob);
-    setVideoFotoUrl(url);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${(media?.title || 'foto').replace(/["\r\n/\\]/g, '_')}-video.${ext}`;
-    document.body.appendChild(a); a.click(); a.remove();
-    registrarDownloadGlobal();
-  };
-
+  const baixarVideoFotoProntoLocal = (blob: Blob, ext: string) => baixarVideoFotoPronto(blob, ext, media?.title, setVideoFotoUrl);
   const construirVideoFotoMediaRecorder = async () => {
     if (!media || !fotoAtual || construindoVideo) return;
     setConstruindoVideo(true);
@@ -1179,7 +1170,7 @@ export function App() {
 
       const blob = new Blob(pedacos, { type: mime || 'video/webm' });
       setVideoFotoExt(ext as 'mp4' | 'webm');
-      baixarVideoFotoPronto(blob, ext);
+      baixarVideoFotoProntoLocal(blob, ext);
       setProgressoVideoFoto(100);
       dispararHumor('festa', somVideoFoto && fonteAudio ? 'Vídeo montado com som! 🎬🎵' : 'Vídeo montado! 🎬', 4000);
     } catch (err: any) {
@@ -1232,7 +1223,7 @@ export function App() {
         },
       });
       setVideoFotoExt('mp4');
-      baixarVideoFotoPronto(blob, 'mp4');
+      baixarVideoFotoProntoLocal(blob, 'mp4');
       setProgressoVideoFoto(100);
       dispararHumor('festa', audio ? 'Vídeo montado com som! 🎬🎵' : 'Vídeo montado! 🎬', 4000);
       return true;
@@ -1372,7 +1363,7 @@ export function App() {
       await output.finalize();
       const blob = new Blob([(output.target as any).buffer], { type: 'video/mp4' });
       setVideoFotoExt('mp4');
-      baixarVideoFotoPronto(blob, 'mp4');
+      baixarVideoFotoProntoLocal(blob, 'mp4');
       setProgressoVideoFoto(100);
       dispararHumor('festa', audioBuf ? 'Vídeo montado com som! 🎬🎵' : 'Vídeo montado! 🎬', 4000);
     } catch (err: any) {

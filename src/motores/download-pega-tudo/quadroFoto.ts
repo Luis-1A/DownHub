@@ -1,3 +1,4 @@
+import { registrarDownloadGlobal } from './contadorDownloads';
 // Motor download-pega-tudo: quadro da foto/slideshow 9:16.
 // Helpers puros (sem estado/hooks), movidos do App sem mudar comportamento.
 
@@ -42,4 +43,15 @@ export const resolverSomVideoFoto = (fonteSom: string, audioEnviado: { url: stri
   const somVideoFoto = fonteSom === 'nenhum' ? '' : fonteSom === 'enviado' ? (audioEnviado?.url || '') : fonteSom === 'publicacao' ? musicaPublicacao : (audioEnviado?.url || musicaPublicacao);
   const rotuloSomVideoFoto = !somVideoFoto ? 'sem som' : audioEnviado && somVideoFoto === audioEnviado.url ? '\u{1F3B5} ' + (audioEnviado.nome || 'audio enviado') : '\u{1F3B5} Música da publicacao';
   return { somVideoFoto, rotuloSomVideoFoto };
+};
+
+// Baixa o video da foto pronto e entrega a URL pra previa (mesma logica do App).
+export const baixarVideoFotoPronto = (blob: Blob, ext: string, titulo: string | undefined, aoPronto: (url: string) => void) => {
+  const url = URL.createObjectURL(blob);
+  aoPronto(url);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${(titulo || 'foto').replace(/["\r\n/\\]/g, '_')}-video.${ext}`;
+  document.body.appendChild(a); a.click(); a.remove();
+  registrarDownloadGlobal();
 };
