@@ -78,8 +78,6 @@ export function CriarVideoFoto(props: any) {
                     </div>
                   )}
                   </div>)}
-                </div>
-              )}
     </>
   );
 }
