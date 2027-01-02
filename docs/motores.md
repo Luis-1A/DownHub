@@ -56,6 +56,13 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - `site-casa-do-downhub` fundo FEITO a41461f: `FundoCenario.tsx` (aurora, floresta, vagalumes, sem props), passou 200%.
 
 
+## Estado real em 02/01/2027 handleUrlChange
+- Oficial inicio/fim ok aviso topo-centro logo hero formulario. Copia Cloudflare ok.
+- FEITO 7f4e664 app handleUrlChange no motor site: handleUrlChangeDe(deps,valor) em site-casa-do-downhub/urlChange.ts, deps reais setUrl/setError/olharParaInput/teddyRef/dispararHumor/acordarTeddy/isYouTubeUrl/setMostrarAvisoYouTube/YOUTUBE_AVISO_URSO/detectarRede/falarContexto/plataformaUrso/ContextoFala, wrapper no App. Tentativas falharam corte de bloco/deps, corrigido pra frente sem reverter. Gate tsc sem Cannot find name/module e build verdes antes commit. Gemini consultado; AI Studio em cota.
+- Workflows temp-urlchange/2/3 apagados. Endpoint GET /api/contador ok:true total:144.
+- Pendente ate 08/01/2027 17:44 resto App/logo/paginas handleColar, docs, backend Python funcional, AI Studio liberar.
+
+
 ## Estado real em 02/01/2027 handleFormatoChange
 - Oficial inicio/fim ok aviso topo-centro logo hero formulario. Copia Cloudflare ok.
 - FEITO c21fae1 app handleFormatoChange no motor site: handleFormatoChangeDe({setFormato,dispararHumor},novoFormato) em site-casa-do-downhub/formato.ts, wrapper no App. Tentativas falharam gate Cannot find name Formato/novoFormato, corrigido pra frente sem reverter. Gate tsc sem Cannot find name/module e build verdes antes commit. Gemini consultado; AI Studio em cota.
