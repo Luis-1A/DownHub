@@ -56,3 +56,12 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - `site-casa-do-downhub` fundo FEITO a41461f: `FundoCenario.tsx` (aurora, floresta, vagalumes, sem props), passou 200%.
 - Pendente dentro da semana: resto do `App.tsx` um pedaco por commit (hero/formulario, lote, resultado/carrossel, logo/paginas), backend Python endpoint a endpoint com teste real, `docs/motores.md` sempre no estado real. Nada fica de fora sem avisar o motivo.
 - Regra: um pedaco por commit, conferir icones/identificadores antes, deploy verde e teste real 200% antes do proximo; falhou, reverte so aquele commit e para na ultima versao boa.
+
+
+## Estado real em 02/01/2027 (main apos 31dab6d)
+- Aviso amarelo/laranja topo-centro em toda entrada: no ar no oficial e na copia.
+- Foto/slideshow: `CriarVideoFoto` corrigido em cec5a0d (fechos do JSX); workflow temporario apagado em 91037e5.
+- Vercel em rate limit de deploy desde 02/01/2027 00:02, retry em 24h (status do commit: "Deployment rate limited — retry in 24 hours"). Oficial segue no ar na versao anterior; nao derrubar. Testar cada pedaco na copia Cloudflare Pages (downhub-60r.pages.dev) e, quando a Vercel liberar, confirmar o deploy no oficial.
+- Foto/slideshow pedaco FEITO 31dab6d: helpers puros `quadroSequencia` e `desenharFoto9x16` movidos do `App.tsx` para `src/motores/download-pega-tudo/quadroFoto.ts`, sem mudar comportamento. Build (`npm run build`) verde antes do commit; Cloudflare Pages "Deployed successfully"; copia aberta e conferida (aviso topo-centro, hero, formulario). Workflow temporario apagado depois.
+- Nota de processo: nao ha `package-lock.json`, entao `npm ci` falha; usar `npm install --no-audit --no-fund` no workflow temporario e nao commitar lockfile.
+- Pendente dentro da semana (ate 08/01/2027 17:44): resto foto/slideshow (construir/baixar video da foto e seletor de som ainda no `App.tsx`), resto App/logo/paginas um pedaco por commit, este docs sempre no estado real e backend Python endpoint a endpoint com teste real. Um pedaco por commit, sem acumular sem teste; falhou, reverte so aquele commit.
