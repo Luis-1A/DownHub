@@ -1,0 +1,17 @@
+name: temp audit7
+on: push
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 - <<'PY'
+          import pathlib,re
+          lines=pathlib.Path('src/App.tsx').read_text().splitlines()
+          print('APP_LINES',len(lines))
+          for i,l in enumerate(lines,1):
+              s=l.strip()
+              if re.match(r'(export )?(function|const) [A-Za-z]',s) or s.startswith('return (') or '{/*' in s or 'className="' in s and i%1==0 and ('header' in s or 'main' in s or 'footer' in s or 'section' in s):
+                  print(i,s[:180])
+          PY
