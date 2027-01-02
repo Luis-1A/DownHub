@@ -46,3 +46,10 @@ export const togglePlayDe =  (deps: any) => { const {videoRef, isPlaying, setIsP
       }
     }
 };
+export const handleSeekDe = (deps: any, e: any) => { const {videoRef, setCurrentTime} = deps;
+    const time = parseFloat(e.target.value);
+    if (videoRef.current) {
+      videoRef.current.currentTime = time;
+      setCurrentTime(time);
+    }
+  };
