@@ -77,3 +77,6 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 
 - Construir foto pedaco FEITO c75cbb4: `construirVideoFotoMediaRecorder(deps)` em `quadroFoto.ts`, wrapper no App; build verde antes, copia recarregada/conferida, workflow temporario apagado. Gemini e AI Studio na rodada.
 - Endpoint teste real 02/01: `GET /api/proxy` sem url respondeu ok:false, error:"Informe a URL." (esperado, vivo). Faltam remux/stream.
+
+- Construir foto pedaco FEITO 67d7920: `construirVideoFotoFfmpeg(deps)` em `quadroFoto.ts`, wrapper no App; build verde antes, copia recarregada/conferida, workflow temporario apagado. Gemini na rodada; AI Studio bateu cota diaria (reseta em ~4h), retomar quando liberar.
+- Endpoint teste real 02/01: `GET /api/remux` respondeu ok:false, error:"Metodo nao suportado." (esperado p/ GET, vivo). Falta stream.
