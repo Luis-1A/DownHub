@@ -57,6 +57,14 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Pendente dentro da semana: resto do `App.tsx` um pedaco por commit (hero/formulario, lote, resultado/carrossel, logo/paginas), backend Python endpoint a endpoint com teste real, `docs/motores.md` sempre no estado real. Nada fica de fora sem avisar o motivo.
 
 
+## Estado real em 02/01/2027 auditoria App
+- Oficial confirmado inicio/fim aviso topo-centro hero formulario ok. Copia Cloudflare ok nas rodadas anteriores.
+- src limpo conferido: so motores/, App.tsx, index.css, main.tsx. Shims lib/components removidos.
+- Auditoria App por workflow temp-audit-app criada (49cd915) mas ficou Queued no GitHub Actions por 9+ min nesta rodada; nao apagar sem ler log na proxima rodada, ou cancelar/apagar se seguir presa. Proximo pedaco seguro sai do log (linhas/imports/funcoes/logo/hero), um por commit gate tsc.
+- Backend Python: contador ok:true total:144 nesta sequencia.
+- Pendente ate 08/01/2027 17:44 resto App/logo/paginas, docs, backend Python, AI Studio quando cota liberar.
+
+
 ## Estado real em 02/01/2027 shim MesversarioFesta e contador
 - Oficial confirmado inicio/fim aviso topo-centro hero formulario ok. Copia Cloudflare ok.
 - FEITO f561024 app MesversarioFesta direto do motor sem shim: imports src+testes para src/motores/teddy-urso-fofoqueiro/MesversarioFesta, shim src/components/MesversarioFesta.tsx apagado. Gate tsc sem Cannot find name/module, build verde antes do commit. Gemini consultado. Shims lib/components removidos: mesversario, ursoCerebro, midiaTela, biblioteca, ModoAssistir, PlayerFotos, MesversarioFesta.
