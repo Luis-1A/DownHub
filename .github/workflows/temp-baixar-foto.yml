@@ -1,0 +1,58 @@
+name: temp baixar foto
+on:
+  push:
+    paths: ['.github/workflows/temp-baixar-foto.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  mover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Mover baixarVideoFotoPronto para quadroFoto
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          app_p = pathlib.Path('src/App.tsx')
+          app = app_p.read_text()
+          ini = app.index('  const baixarVideoFotoPronto = (blob: Blob, ext: string) => {')
+          fim = app.index('  const construirVideoFotoMediaRecorder = ')
+          bloco = app[ini:fim]
+          assert 'registrarDownloadGlobal();' in bloco and 'setVideoFotoUrl(url);' in bloco
+          linhas = [l[2:] if l.startswith('  ') else l for l in bloco.rstrip().split('\n')]
+          corpo = '\n'.join(linhas)
+          corpo = corpo.replace('const baixarVideoFotoPronto = (blob: Blob, ext: string) => {', 'export const baixarVideoFotoPronto = (blob: Blob, ext: string, titulo: string | undefined, aoPronto: (url: string) => void) => {', 1)
+          corpo = corpo.replace('setVideoFotoUrl(url);', 'aoPronto(url);', 1)
+          corpo = corpo.replace("(media?.title || 'foto')", "(titulo || 'foto')", 1)
+          assert 'media?' not in corpo and 'setVideoFotoUrl' not in corpo
+          destino = pathlib.Path('src/motores/download-pega-tudo/quadroFoto.ts')
+          atual = destino.read_text()
+          assert 'baixarVideoFotoPronto' not in atual
+          imp = "import { registrarDownloadGlobal } from './contadorDownloads';\n"
+          if 'contadorDownloads' not in atual:
+              atual = imp + atual
+          destino.write_text(atual.rstrip() + '\n\n// Baixa o video da foto pronto e entrega a URL pra previa (mesma logica do App).\n' + corpo + '\n')
+          chamada = '  const baixarVideoFotoProntoLocal = (blob: Blob, ext: string) => baixarVideoFotoPronto(blob, ext, media?.title, setVideoFotoUrl);\n'
+          novo = app[:ini] + chamada + app[fim:]
+          novo = novo.replace('baixarVideoFotoPronto(blob,', 'baixarVideoFotoProntoLocal(blob,')
+          novo=novo.replace('ProntoLocal(blob, ext, media', 'Pronto(blob, ext, media',1)
+          ancora = 'resolverSomVideoFoto }'
+          assert novo.count(ancora) == 1
+          novo = novo.replace(ancora, 'resolverSomVideoFoto, baixarVideoFotoPronto }', 1)
+          app_p.write_text(novo)
+          print('movido ok')
+          PY
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - name: Commitar so se o build passou
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add src/App.tsx src/motores/download-pega-tudo/quadroFoto.ts
+          git diff --cached --stat
+          git commit -m 'app baixar foto pronto motor'
+          git push
