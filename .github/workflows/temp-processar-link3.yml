@@ -1,0 +1,59 @@
+name: temp processar link3
+on: push
+permissions:
+  contents: write
+jobs:
+  mover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: |
+          python3 - <<'PY'
+          import pathlib,re
+          cand='processarLinkRef url setUrl error setError loading setLoading media setMedia formato setFormato dispararHumor falarContexto acordarTeddy aguardarTeddyAcordar detectarRede isYouTubeUrl YOUTUBE_DESATIVADO YOUTUBE_AVISO_URSO setMostrarAvisoYouTube salvarNoHistorico ehFavorito favoritoDaMidia melhoriaAutomatica melhorarArquivoLocal setMelhorando setRelatorioMelhoria detectarBarras setRecorteConteudo setAspectRatio setVideoDims setCurrentTime setDuration setIsPlaying setIsMuted videoRef teddyRef olharParaInput plataformaUrso salvarMemoriaUrso lerMemoriaUrso registrarDownload setHistory history urlDownloadPadrao bestVideoUrl bestAudioUrl processarLote loteTexto tema setCopied setLinkCopiado registrarContador incrementarContador resolverCliente extrairMidia capacidade validarFrame remuxAudio modoMelhoria setModoMelhoria cancelarMelhoriaRef melhorando relatorioMelhoria setErroBiblioteca salvarRegistro mesclarHistorico qualidadesSemMarca nomeArquivoVideo urlRemuxServidor urlDownloadQualidade REDES alternarFavorito setFavoritos favoritos abaDrawer setAbaDrawer paginaAtual setPaginaAtual promptInstalar setPromptInstalar copiarLinkDireto togglePlay toggleMute humor setHumor balaoFala setBalaoFala speechIdRef olharPara teddyAcordou resolverEsperaTeddy teddyWakeWaitRef humorBaseRef setTeddyWakeId teddyWakeId setTeddy teddy proximaFala humorDoContexto registrarFavorito removerRegistro setLoteCarregando setLoteTexto loteResultados loteCarregando amostrasBarrasRef ultimaAmostraRef recorteConteudo aspectRatio videoDims currentTime duration isPlaying isMuted resultado setResultado carregando setCarregando baixando setBaixando progresso setProgresso qualidade setQualidade fotoAtual setFotoAtual indiceFoto setIndiceFoto setFotos musicaPublicacao audioEnviado fonteSom setFonteSom baixarFotoMaxima fotoMaximaPct setFotoMaximaPct setMostrarHistorico mostrarHistorico setErro setMidia midia setDados dados setStatus status abortRef cancelarRef tentativasRef ultimaUrlRef processandoRef setProcessando processando setFoto fotosAlbum setFotosAlbum indiceAtual setIndiceAtual setQualidadeSelecionada qualidadeSelecionada setFormatoSelecionado setAudioUrl setVideoUrl videoUrl titulo setTitulo setThumbnail setPlataforma autor setAutor setDuracao setLargura setAltura largura altura'.split()
+          p=pathlib.Path('src/App.tsx'); lines=p.read_text().splitlines()
+          start=[i for i,l in enumerate(lines) if re.search(r'const processarLink\s*=',l)][0]
+          first=lines[start]
+          depth=0; end=None
+          for i in range(start,len(lines)):
+              depth+=lines[i].count('{')-lines[i].count('}')
+              if i>start and depth<=0 and ';' in lines[i]:
+                  end=i; break
+          assert end is not None and 50<end-start<220, (start,end,first)
+          body='\n'.join(lines[start+1:end])
+          m=re.search(r'\(([^)]*)\)', first.split('=',1)[1])
+          params=[]
+          if m:
+              for x in m.group(1).split(','):
+                  x=x.strip().split(':')[0].split('=')[0].strip().rstrip('?')
+                  if re.fullmatch(r'[A-Za-z_$][A-Za-z0-9_$]*',x): params.append(x)
+          deps=[c for c in cand if c not in params and re.search(r'\b'+c+r'\b',body)]
+          print('PARAMS',params); print('DEPS',deps)
+          depstr=', '.join(deps)
+          motor=pathlib.Path('src/motores/download-pega-tudo/processarLink.ts')
+          assert not motor.exists()
+          head='export async function processarLinkDe(deps: any, ...args: any[]) {\n'
+          if deps: head+='  const { '+depstr+' } = deps;\n'
+          if params: head+='  const ['+', '.join(params)+'] = args;\n'
+          motor.write_text(head+body+'\n}\n')
+          wrapper='  const processarLink = async (...args: any[]) => processarLinkDe({ '+depstr+' }, ...args);'
+          lines[start:end+1]=[wrapper]
+          lines.insert(0, "import { processarLinkDe } from './motores/download-pega-tudo/processarLink';")
+          p.write_text('\n'.join(lines)+'\n')
+          PY
+      - run: npm install --no-audit --no-fund
+      - run: |
+          npx tsc --noEmit --skipLibCheck > /tmp/tsc.txt 2>&1 || true
+          cat /tmp/tsc.txt
+          if grep -E "Cannot find name|Cannot find module|shorthand property|only refers to a type" /tmp/tsc.txt; then exit 1; fi
+      - run: npm run build
+      - run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git checkout -- package-lock.json 2>/dev/null || rm -f package-lock.json
+          git add src/App.tsx src/motores/download-pega-tudo/processarLink.ts
+          git commit -m "refactor: processarLink no motor download"
+          git push
