@@ -1,7 +1,7 @@
 import { Clock, Download, Film } from 'lucide-react';
 
 export function CriarVideoFoto(props: any) {
-  const { MOSTRAR_CRIAR_VIDEO, media, duracaoVideoFoto, setDuracaoVideoFoto, construirVideoFoto, construindoVideo, progressoVideoFoto, rotuloVideoFoto, fotosPublicacao, musicaPublicacao, erroVideoFoto, videoFotoUrl, videoFotoExt, dispararHumor } = props;
+  const { MOSTRAR_CRIAR_VIDEO, media, duracaoVideoFoto, setDuracaoVideoFoto, construirVideoFoto, construindoVideo, progressoVideoFoto, rotuloVideoFoto, fotosPublicacao, musicaPublicacao, erroVideoFoto, videoFotoUrl, videoFotoExt, dispararHumor, estimativaVideoFoto } = props;
   return (
     <>
                   {MOSTRAR_CRIAR_VIDEO && !media.somenteCapa && (<div className="order-1 grid gap-2.5">

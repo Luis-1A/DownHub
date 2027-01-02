@@ -1493,7 +1493,7 @@ return (
 
             <BotoesFoto media={media} fotoAtual={fotoAtual} dispararHumor={dispararHumor} fotoMaximaPct={fotoMaximaPct} cancelarFotoRef={cancelarFotoRef} baixarFotoMaxima={baixarFotoMaxima} fotosPublicacao={fotosPublicacao} fotoIndice={fotoIndice} />
 
-                  <CriarVideoFoto MOSTRAR_CRIAR_VIDEO={MOSTRAR_CRIAR_VIDEO} media={media} duracaoVideoFoto={duracaoVideoFoto} setDuracaoVideoFoto={setDuracaoVideoFoto} construirVideoFoto={construirVideoFoto} construindoVideo={construindoVideo} progressoVideoFoto={progressoVideoFoto} rotuloVideoFoto={rotuloVideoFoto} fotosPublicacao={fotosPublicacao} musicaPublicacao={musicaPublicacao} erroVideoFoto={erroVideoFoto} videoFotoUrl={videoFotoUrl} videoFotoExt={videoFotoExt} dispararHumor={dispararHumor} />
+                  <CriarVideoFoto estimativaVideoFoto={estimativaVideoFoto} MOSTRAR_CRIAR_VIDEO={MOSTRAR_CRIAR_VIDEO} media={media} duracaoVideoFoto={duracaoVideoFoto} setDuracaoVideoFoto={setDuracaoVideoFoto} construirVideoFoto={construirVideoFoto} construindoVideo={construindoVideo} progressoVideoFoto={progressoVideoFoto} rotuloVideoFoto={rotuloVideoFoto} fotosPublicacao={fotosPublicacao} musicaPublicacao={musicaPublicacao} erroVideoFoto={erroVideoFoto} videoFotoUrl={videoFotoUrl} videoFotoExt={videoFotoExt} dispararHumor={dispararHumor} />
                 </div>
               )}
 
