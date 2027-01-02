@@ -3,7 +3,7 @@ import { handleUrsoClickDe } from './motores/teddy-urso-fofoqueiro/ursoClick';
 import React, { useState, useEffect, useRef, useMemo, useCallback, lazy } from 'react';
 import { instalarAppDe } from './motores/site-casa-do-downhub/instalarApp';
 import { copiarLinkDiretoDe } from './motores/site-casa-do-downhub/copiarLink';
-import { toggleMuteDe, toggleFullscreenDe, togglePlayDe, handleSeekDe, handleVideoTapDe } from './motores/visual-tapa-na-cara/playerAcoes';
+import { toggleMuteDe, toggleFullscreenDe, togglePlayDe, handleSeekDe, handleVideoTapDe, handleVideoMetadataDe } from './motores/visual-tapa-na-cara/playerAcoes';
 import { limparHistoricoTotalDe, removerDoHistoricoDe, salvarNoHistoricoDe } from './motores/biblioteca-gaveta-sem-fundo/historicoAcoes';
 import {
   Download,
@@ -719,15 +719,7 @@ const favoritoDaMidia = (m: ExtractedMedia): HistoryItem => ({
   processarLinkRef.current = processarLink;
 
   // Video loaded metadata -> calculate true original aspect ratio
-  const handleVideoMetadata = (e: React.SyntheticEvent<HTMLVideoElement, Event>) => {
-    const v = e.currentTarget;
-    if (v.videoWidth && v.videoHeight) {
-      const ratio = v.videoWidth / v.videoHeight;
-      setVideoDims({ width: v.videoWidth, height: v.videoHeight });
-      setAspectRatio(ratio);
-    }
-    setDuration(v.duration || 0);
-  };
+  const handleVideoMetadata =  (e: any) => handleVideoMetadataDe({videoRef, setDuration, setCurrentTime, setVideoDims, setAspectRatio}, e);
 
   // Detecta letterbox/pillarbox embutido amostrando quadros reais.
   // Só aceita barras pretas simétricas e grandes, confirmadas em

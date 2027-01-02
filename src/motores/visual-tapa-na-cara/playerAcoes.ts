@@ -54,3 +54,12 @@ export const handleSeekDe = (deps: any, e: any) => { const {videoRef, setCurrent
     }
   };
 export const handleVideoTapDe = (deps: any, e: any) => { const {togglePlay, toggleMute, isMuted} = deps; if (isMuted) { toggleMute(); } else { togglePlay(); } };
+export const handleVideoMetadataDe =  (deps: any, e: any) => { const {videoRef, setDuration, setCurrentTime, setVideoDims, setAspectRatio} = deps;
+    const v = e.currentTarget;
+    if (v.videoWidth && v.videoHeight) {
+      const ratio = v.videoWidth / v.videoHeight;
+      setVideoDims({ width: v.videoWidth, height: v.videoHeight });
+      setAspectRatio(ratio);
+    }
+    setDuration(v.duration || 0);
+};
