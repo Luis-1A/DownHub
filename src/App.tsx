@@ -90,7 +90,7 @@ import { calcularBestVideoUrl, calcularBestAudioUrl } from './motores/download-p
 import { plataformaUrso as plataformaUrsoMotor } from './motores/teddy-urso-fofoqueiro/plataformaUrso';
 import { plataformasDaBiblioteca, filtrarItensBiblioteca } from './motores/site-casa-do-downhub/bibliotecaFiltro';
 import { NOME_URSO, YOUTUBE_AVISO_URSO } from './motores/teddy-urso-fofoqueiro/constantesUrso';
-import { ehFavoritoDe } from './motores/biblioteca-gaveta-sem-fundo/favoritos';
+import { ehFavoritoDe, alternarFavoritoDe } from './motores/biblioteca-gaveta-sem-fundo/favoritos';
 
 export function App() {
   const [url, setUrl] = useState('');
@@ -1302,32 +1302,7 @@ const downloadSpecs = useMemo(() => calcularDownloadSpecs(media, selectedQuality
 const topQualityLabel = useMemo(() => topQualityLabelDe(media), [media]);
 const playerStyle = useMemo(() => playerStyleDe(aspectRatio, recorteConteudo), [aspectRatio, recorteConteudo]);
 const ehFavorito = (url: string) => ehFavoritoDe(favoritos, url);
-const alternarFavorito = (item: HistoryItem) => {
-    const vaiFavoritar = !ehFavorito(item.url);
-    const atualizado = { ...item, favorito: vaiFavoritar };
-    setFavoritos((prev) =>
-      vaiFavoritar
-        ? [atualizado, ...prev.filter((f) => f.url !== item.url)]
-        : prev.filter((f) => f.url !== item.url)
-    );
-    setHistory((prev) => {
-      const existe = prev.some((h) => h.url === item.url);
-      const lista = existe
-        ? prev.map((h) => (h.url === item.url ? { ...h, favorito: vaiFavoritar } : h))
-        : [atualizado, ...prev];
-      const gravado = lista.find((h) => h.url === item.url) || atualizado;
-      salvarRegistro(gravado).catch(() => {
-        setErroBiblioteca('Não consegui salvar o favorito (armazenamento cheio ou indisponível).');
-      });
-      return lista;
-    });
-    if (vaiFavoritar) {
-      try { salvarMemoriaUrso(registrarFavorito(lerMemoriaUrso())); } catch {}
-      falarContexto('favorito', 3500);
-    } else {
-      dispararHumor('normal', 'Tirei dos favoritos!', 2000);
-    }
-  };
+const alternarFavorito = (item: HistoryItem) => alternarFavoritoDe({ ehFavorito, setFavoritos, setHistory, salvarRegistro, setErroBiblioteca, salvarMemoriaUrso, registrarFavorito, lerMemoriaUrso, falarContexto, dispararHumor }, item);
 const ratioConteudo = aspectRatio && recorteConteudo
     ? aspectRatio * recorteConteudo.w / recorteConteudo.h
     : aspectRatio;
