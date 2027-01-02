@@ -1,0 +1,45 @@
+name: temp fix colar2
+on: {push: {branches: [main], paths: ['.github/workflows/temp-fix-colar2.yml']}}
+permissions: {contents: write}
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 20}
+      - name: remover fantasma ContextoFala v2
+        run: |
+          python3 - <<'PY'
+          import re, pathlib
+          def limpar(caminho):
+              q=pathlib.Path(caminho); ls=q.read_text().splitlines(); out=[]; mudou=0
+              for l in ls:
+                  if 'ContextoFala' in l: print(caminho,l.strip()[:260])
+                  if l.strip()=='ContextoFala,':
+                      mudou+=1; continue
+                  novo=l
+                  if 'import' not in l and ': ContextoFala' not in l:
+                      novo=re.sub(r',\s*ContextoFala(?=\s*[,}])','',novo)
+                      novo=re.sub(r'\{\s*ContextoFala\s*,\s*','{ ',novo)
+                  if novo!=l: mudou+=1; print('FIX',caminho,novo.strip()[:260])
+                  out.append(novo)
+              q.write_text('\n'.join(out)+'\n'); return mudou
+          total=sum(limpar(c) for c in ['src/App.tsx','src/motores/site-casa-do-downhub/urlChange.ts','src/motores/site-casa-do-downhub/colar.ts'])
+          print('mudou',total)
+          assert total>0
+          PY
+      - run: npm install --no-audit --no-fund
+      - name: gate tsc
+        run: |
+          npx tsc --noEmit --skipLibCheck > /tmp/tsc.txt 2>&1 || true
+          cat /tmp/tsc.txt
+          if grep -E 'Cannot find name|Cannot find module|shorthand property|only refers to a type' /tmp/tsc.txt; then exit 1; fi
+      - run: npm run build
+      - name: commit
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git checkout -- package-lock.json 2>/dev/null || rm -f package-lock.json
+          git add src/App.tsx src/motores/site-casa-do-downhub/urlChange.ts src/motores/site-casa-do-downhub/colar.ts
+          git commit -m 'fix: campo de link volta a colar e digitar' && git push
