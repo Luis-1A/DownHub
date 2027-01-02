@@ -49,7 +49,7 @@ import {
   carregarBiblioteca, salvarRegistro, removerRegistro, limparBiblioteca,
   type RegistroBiblioteca
 } from './motores/biblioteca-gaveta-sem-fundo/biblioteca';
-import { ModoAssistir } from './components/ModoAssistir';
+import { ModoAssistir } from './motores/visual-tapa-na-cara/ModoAssistir';
 
 
 // O urso mascote do DownHub se chama Teddy.
