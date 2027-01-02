@@ -64,6 +64,7 @@ import { qualidadesSemMarca, nomeArquivoVideo, urlRemuxServidor, urlDownloadPadr
 import { CabecalhoSite } from './motores/site-casa-do-downhub/CabecalhoSite';
 import { HistoricoDrawer } from './motores/site-casa-do-downhub/HistoricoDrawer';
 import { FundoCenario } from './motores/site-casa-do-downhub/FundoCenario';
+import { AvisoAtualizacao } from './motores/site-casa-do-downhub/AvisoAtualizacao';
 import { PalcoUrso } from './motores/teddy-urso-fofoqueiro/PalcoUrso';
 import { FormularioLink } from './motores/site-casa-do-downhub/FormularioLink';
 import { AvisoYouTube } from './motores/site-casa-do-downhub/AvisoYouTube';
@@ -2023,6 +2024,7 @@ export function App() {
     <div className={`min-h-screen text-[var(--ink)] flex flex-col justify-between selection:bg-[var(--lilac)] selection:text-[#10201b] ${noiteMadrugada ? 'madrugada-noite' : ''}`}>
 
       <FundoCenario />
+      <AvisoAtualizacao />
       {/* TOP HEADER */}
       <CabecalhoSite menuAberto={menuAberto} setMenuAberto={setMenuAberto} menuRef={menuRef} alternarTema={alternarTema} tema={tema} melhoriaAutomatica={melhoriaAutomatica} alternarMelhoriaAutomatica={alternarMelhoriaAutomatica} formato={formato} handleFormatoChange={handleFormatoChange} redeDetectada={redeDetectada} setMostrarAvisoYouTube={setMostrarAvisoYouTube} dispararHumor={dispararHumor} setLoteAberto={setLoteAberto} loteSecaoRef={loteSecaoRef} arquivoLocalMelhorarRef={arquivoLocalMelhorarRef} melhorarArquivoLocal={melhorarArquivoLocal} instalarApp={instalarApp} setHistoryOpen={setHistoryOpen} history={history} nomeUrso={NOME_URSO} youtubeAvisoUrso={YOUTUBE_AVISO_URSO} />
 
