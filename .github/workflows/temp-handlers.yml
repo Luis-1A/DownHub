@@ -1,0 +1,21 @@
+name: temp-handlers
+on:
+  push:
+    paths: ['.github/workflows/temp-handlers.yml']
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Auditar handlers
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          linhas=Path('src/App.tsx').read_text().splitlines()
+          print('linhas',len(linhas))
+          for nome in ['handleColar','handleUrlChange','handleFormatoChange','alternarTema']:
+              ini=next(i for i,l in enumerate(linhas) if ('const '+nome) in l)
+              fim=next(i for i in range(ini+1,len(linhas)) if linhas[i].strip().startswith('const ') or linhas[i].strip().startswith('return ('))
+              print('===',nome,ini+1,fim)
+              print('\n'.join(linhas[ini:fim]))
+          PY
