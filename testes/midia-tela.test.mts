@@ -1,4 +1,4 @@
-// Testes das regras de tela (src/lib/midiaTela.ts) — ressalvas da
+// Testes das regras de tela (src/motores/visual-tapa-na-cara/midiaTela.ts) — ressalvas da
 // tela ao vivo de 20/12/2026: carrossel misto do Threads sem botão
 // pras fotos, aviso de música em foto do Threads/Bluesky e
 // histórico local repetindo a mesma mídia.
@@ -18,7 +18,7 @@ import {
   canonicalizarUrlHistorico,
   mesclarHistorico,
   limparDuplicadosHistorico
-} from '../src/lib/midiaTela.ts';
+} from '../src/motores/visual-tapa-na-cara/midiaTela.ts';
 
 // --- (a) carrossel misto: fotos ao lado do vídeo ----------------------------
 

@@ -1,7 +1,7 @@
 import { qualidadesSemMarca } from './urlsDownload';
 import { urlDownloadPadrao } from './urlsDownload';
 import { urlDownloadQualidade } from './urlsDownload';
-import { ehPhotoModeTikTok } from '../../lib/midiaTela';
+import { ehPhotoModeTikTok } from '../visual-tapa-na-cara/midiaTela';
 import type { MediaQuality } from './tipos';
 
 export const calcularBestVideoUrl = (media: any, selectedQuality: any) => {

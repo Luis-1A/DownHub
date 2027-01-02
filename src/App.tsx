@@ -38,7 +38,7 @@ import {
   fotosDaPublicacao, fotosAoLadoDoVideo, itensDoCarrossel, ehFotoPrincipal, ehSlideshowFotos, ehPhotoModeTikTok,
   musicaDaPublicacao, mostrarAvisoMusicaFoto, mostrarSomDoVideo,
   mesclarHistorico, limparDuplicadosHistorico
-} from './lib/midiaTela';
+} from './motores/visual-tapa-na-cara/midiaTela';
 import { registrarDownloadGlobal, falaFechamentoCiclo } from './motores/download-pega-tudo/contadorDownloads';
 // Teddy (código do repo do Luis, components/teddy-screen): só a cena da
 // madrugada entra, lazy — fora das 23h-05h57 nem carrega.

@@ -1,5 +1,5 @@
 import { Music } from 'lucide-react';
-import { mostrarSomDoVideo } from '../../lib/midiaTela';
+import { mostrarSomDoVideo } from '../visual-tapa-na-cara/midiaTela';
 
 // Seletor de som do video da foto (JSX movido do App, mesmas classes/textos).
 export function SeletorSomFoto({ mostrar, media, audioEnviado, setAudioEnviado, setFonteSom, setVideoFotoUrl, musicaPublicacao, somVideoFoto }: any) {
