@@ -1,0 +1,57 @@
+name: temp quadro foto
+on:
+  push:
+    paths: ['.github/workflows/temp-quadro-foto.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  mover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Extrair quadroSequencia e desenharFoto9x16 para o motor
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          app_p = pathlib.Path('src/App.tsx')
+          app = app_p.read_text()
+          ini = app.index('  const quadroSequencia = ')
+          fim = app.index('  const musicaDoItem = ')
+          bloco = app[ini:fim]
+          assert 'const desenharFoto9x16 = ' in bloco, 'desenhar fora do bloco'
+          assert 'musicaDoItem' not in bloco
+          assert app.count('const quadroSequencia = ') == 1
+          assert app.count('const desenharFoto9x16 = ') == 1
+          linhas = [l[2:] if l.startswith('  ') else l for l in bloco.rstrip().split('\n')]
+          corpo = '\n'.join(linhas)
+          corpo = corpo.replace('const quadroSequencia = ', 'export const quadroSequencia = ', 1)
+          corpo = corpo.replace('const desenharFoto9x16 = ', 'export const desenharFoto9x16 = ', 1)
+          cab = '// Motor download-pega-tudo: quadro da foto/slideshow 9:16.\n// Helpers puros (sem estado/hooks), movidos do App sem mudar comportamento.\n\n'
+          destino = pathlib.Path('src/motores/download-pega-tudo/quadroFoto.ts')
+          assert not destino.exists()
+          destino.write_text(cab + corpo + '\n')
+          novo = app[:ini] + app[fim:]
+          ancora = "import { CriarVideoFoto } from './motores/download-pega-tudo/CriarVideoFoto';"
+          assert novo.count(ancora) == 1
+          novo = novo.replace(ancora, ancora + "\nimport { quadroSequencia, desenharFoto9x16 } from './motores/download-pega-tudo/quadroFoto';", 1)
+          assert 'const quadroSequencia = ' not in novo
+          assert 'const desenharFoto9x16 = ' not in novo
+          assert novo.count('quadroSequencia(') >= 1 and novo.count('desenharFoto9x16(') >= 1
+          app_p.write_text(novo)
+          print('extraido ok')
+          PY
+      - run: npm ci
+      - run: npm run build
+      - name: Commitar so se o build passou
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add src/App.tsx src/motores/download-pega-tudo/quadroFoto.ts
+          git diff --cached --stat
+          git commit -m 'app quadro foto motor'
+          git push
