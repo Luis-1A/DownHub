@@ -1,0 +1,54 @@
+name: temp especificacoes
+on: push
+permissions:
+  contents: write
+jobs:
+  mover:
+    if: contains(github.event.head_commit.message, 'workflow especificacoes temp') || contains(github.event.head_commit.message, 'corrigir especificacoes temp')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Mover especificacoes
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          p=pathlib.Path('src/App.tsx'); s=p.read_text()
+          def bloco(a,b):
+              i=s.index(a); j=s.index(b,i); return s[i:j]
+          def memo(txt, cab):
+              txt=re.sub(r'const \w+ = useMemo\(\(\) => \{', cab, txt.strip(), count=1)
+              txt=re.sub(r'\}, \[[^\]]*\]\);\s*$','};',txt)
+              assert 'useMemo' not in txt, txt[:200]
+              return txt
+          maxb=memo(bloco('const maxAvailableHeight','const downloadSpecs'),'export const calcularMaxAvailableHeight = (media: any, videoDims: any) => {')
+          specb=memo(bloco('const downloadSpecs','const topQualityLabel'),'export const calcularDownloadSpecs = (media: any, selectedQuality: any, selectedVolume: any, maxAvailableHeight: any) => {')
+          topb=memo(bloco('const topQualityLabel','// Format seconds'),'export const topQualityLabelDe = (media: any) => {')
+          fmt=bloco('const formatTime','// Player sempre').strip().replace('const formatTime =','export const formatTime =',1)
+          ratio=bloco('const ratioConteudo','const playerStyle').strip()
+          player=memo(bloco('const playerStyle','return ('),'export const playerStyleDe = (aspectRatio: any, recorteConteudo: any) => {')
+          player=player.replace('=> {','=> {\n'+ratio,1)
+          corpo='\n\n'.join([maxb,specb,topb,fmt,player])+'\n'
+          pathlib.Path('src/motores/visual-tapa-na-cara/especificacoesMidia.ts').write_text(corpo)
+          ini=s.index('const maxAvailableHeight')
+          fim=s.index('return (',s.index('const playerStyle'))
+          wrapper="const maxAvailableHeight = useMemo(() => calcularMaxAvailableHeight(media, videoDims), [media, videoDims]);\nconst downloadSpecs = useMemo(() => calcularDownloadSpecs(media, selectedQuality, selectedVolume, maxAvailableHeight), [media, selectedQuality, selectedVolume, maxAvailableHeight]);\nconst topQualityLabel = useMemo(() => topQualityLabelDe(media), [media]);\nconst playerStyle = useMemo(() => playerStyleDe(aspectRatio, recorteConteudo), [aspectRatio, recorteConteudo]);\n"
+          s=s[:ini]+wrapper+s[fim:]
+          ancora="from './motores/visual-tapa-na-cara/InfoMidia';"
+          assert ancora in s
+          imp="\nimport { calcularMaxAvailableHeight, calcularDownloadSpecs, topQualityLabelDe, formatTime, playerStyleDe } from './motores/visual-tapa-na-cara/especificacoesMidia';"
+          s=s.replace(ancora,ancora+imp,1)
+          p.write_text(s)
+          print('ok especificacoes')
+          PY
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - name: Commitar pedaco
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add src/App.tsx src/motores/visual-tapa-na-cara/especificacoesMidia.ts
+          git commit -m "app especificacoes midia motor"
+          git push
