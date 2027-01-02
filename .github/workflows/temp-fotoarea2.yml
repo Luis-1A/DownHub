@@ -1,0 +1,37 @@
+name: temp-fotoarea2
+on: push
+permissions:
+ contents: write
+jobs:
+ a:
+  runs-on: ubuntu-latest
+  steps:
+   - uses: actions/checkout@v4
+   - uses: actions/setup-node@v4
+     with:
+      node-version: 20
+   - run: |
+      python3 - <<'PY'
+      import re,pathlib
+      p=pathlib.Path('src/App.tsx'); L=p.read_text().splitlines()
+      s=[i for i,l in enumerate(L) if i>560 and '{ehFoto &&' in l][0]
+      e=[i for i,l in enumerate(L) if i>s and '<AcoesMidia' in l][0]
+      block=L[s:e]
+      while block and not block[-1].strip(): block.pop()
+      print('BLOCK',s+1,e,len(block)); assert 3<len(block)<25, block
+      body='\n'.join(block)
+      cand='ehFoto fotoAtual MaisOpcoesFoto media musicaPublicacao Music Download dispararHumor mostrarAvisoMusicaFoto SeletorSomFoto MOSTRAR_CRIAR_VIDEO somVideoFoto setSomVideoFoto audioEnviado setAudioEnviado setVideoFotoUrl BotoesFoto fotoMaximaPct baixarFotoMaxima baixarFoto CriarVideoFoto estimativaVideoFoto construindoVideoFoto progressoVideoFoto erroVideoFoto videoFotoUrl duracao setDuracao construirVideoFoto rotuloSomVideoFoto fonteSom setFonteSom'.split()
+      deps=[c for c in cand if re.search(r'\b'+c+r'\b',body)]; print(deps)
+      comp="export function FotoArea(props:any){const {"+','.join(deps)+"}=props.deps; return (<>\n"+body+"\n</>);}\n"
+      pathlib.Path('src/motores/download-pega-tudo/FotoArea.tsx').write_text(comp)
+      indent=L[s][:len(L[s])-len(L[s].lstrip())]
+      L=L[:s]+[indent+'<FotoArea deps={{'+','.join(deps)+'}} />']+L[e:]
+      txt="import { FotoArea } from './motores/download-pega-tudo/FotoArea';\n"+'\n'.join(L)+'\n'
+      p.write_text(txt)
+      PY
+      npm install --no-audit --no-fund
+      npx tsc --noEmit --skipLibCheck > /tmp/tsc.txt 2>&1 || true; grep -E "Cannot find name|Cannot find module|shorthand property|only refers to a type" /tmp/tsc.txt && exit 1 || true
+      npm run build
+      git config user.name bot; git config user.email bot@bot
+      git checkout -- package-lock.json 2>/dev/null || rm -f package-lock.json
+      git add -A; git commit -m "extrair FotoArea para motor download"; git push
