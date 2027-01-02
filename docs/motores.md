@@ -464,3 +464,11 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Workflows temporarios apagados (limpeza concluida nas Actions; pasta pode mostrar cache).
 - Endpoint real: GET /api/stream sem fonte -> Fonte nao suportada. Esperado, vivo.
 - Falta: processarLote, processarLink, detectarBarras, JSX/logo/paginas, backend Python teste funcional, AI Studio quando liberar. Prazo 08/01/2027 17:44.
+
+## Estado real em 02/01/2027 (processarLote)
+
+- Oficial no ar colando confirmado; aviso topo-centro, logo, hero e formulario ok.
+- `processarLote` movido do App para `src/motores/download-pega-tudo/processarLote.ts` como `processarLoteDe(deps,...args)` async, wrapper no App, em `e68a0b5`. Gate tsc ampliado e build verdes antes do commit.
+- Workflows temporarios apagados (limpeza concluida nas Actions).
+- Endpoint Python real: GET /api/contador -> ok:true, total:144, periodo:144.
+- Falta: processarLink, detectarBarras, JSX/logo/paginas, backend teste funcional mais profundo, AI Studio quando liberar. Prazo 08/01/2027 17:44.
