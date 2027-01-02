@@ -512,3 +512,6 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Workflows temporarios apagados (Actions: No workflows found).
 - Endpoint real: GET /api/stream sem fonte -> Fonte nao suportada. Esperado, vivo.
 - Falta: JSX/logo/paginas do App, backend teste funcional mais profundo, AI Studio quando liberar. Prazo 08/01/2027 17:44.
+
+## Auditoria JSX 02/01/2027
+- App.tsx 707 linhas. JSX 580-707 majoritariamente componentes ja nos motores: Cabecalho, Hero, FormularioLink, Lote, Resultado, Rodape, DrawerHistorico, PaginaAtual, ModoAssistir, aviso YouTube. Inline restante menor: bloco musica da foto 629-663 e CriarVideoFoto/SeletorSomFoto 664-679. Proximo candidato seguro: extrair MusicaFoto inline para componente motor download com props. Oficial colando ok, endpoint Python /api/contador total 145. Workflows auditoria apagando.
