@@ -401,3 +401,10 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Endpoint real testado: GET /api/proxy sem URL -> URL necessaria e publica. Esperado, vivo.
 - Anotacao do gate nesta rodada: anotacoes pre-existentes em App.tsx linha 523 sobre `setDeferredPrompt`/`setMostrarInstalar` sem valor no escopo (wrapper instalarApp). Nao e Cannot find name, build verde, mas conferir/corrigir em pedaco proprio sem reverter.
 - Falta: resto App/logo/paginas um pedaco por commit (teddyAcordou, dispararHumor, acordarTeddy, resolverEsperaTeddy, JSX), backend Python endpoint a endpoint com teste funcional mais profundo, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
+
+## Estado real em 02/01/2027 (urgente campo de link + instalarApp)
+
+- Limpeza olharParaInput conferida concluida. Anotacao instalarApp corrigida: estado real e `promptInstalar/setPromptInstalar`; wrapper e motor agora usam deps reais `promptInstalar, setPromptInstalar, dispararHumor`. Commit `7e271ab`, gate tsc sem Cannot find name/module/shorthand e build verdes antes do commit. Endpoint GET /api/remux sem parametros -> ok:false, URLs de video e audio necessarias. Esperado, vivo.
+- URGENTE campo de link nao colava nem digitava no oficial, reproduzido. Causa: `ContextoFala` (tipo) passado como valor shorthand nos wrappers handleUrlChange/handleColar no App, ReferenceError antes do setUrl. Corrigido pra frente sem reverter removendo o fantasma do App, commit `0817dcb`, gate tsc sem Cannot find name/module/shorthand/type-as-value e build verdes antes do commit. Copia Cloudflare testada colando link de verdade: entrou no campo. Oficial ainda no deploy anterior ao registrar; confirmar colar no oficial quando a Vercel liberar o deploy.
+- Gate daqui pra frente inclui tambem shorthand property e only refers to a type, alem de Cannot find name/module.
+- Falta: resto App/logo/paginas um pedaco por commit, backend Python endpoint a endpoint com teste funcional mais profundo, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
