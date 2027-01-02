@@ -54,6 +54,14 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - `site-casa-do-downhub` cabecalho: 1a2b21f falhou ao abrir menu (faltavam imports `Film` e `Music`), revertido em 6894038; refeito conferindo icones em 9b83693 `CabecalhoSite.tsx` e passou no teste real 200% (menu, Audio/Video, historico 32, previa parada play central, carrossel 9, baixar melhoria 720x900 para 900x1124).
 
 
+## Estado real em 02/01/2027 (handleUrsoClick)
+
+- handleUrsoClick movido para src/motores/teddy-urso-fofoqueiro/ursoClick.ts como handleUrsoClickDe(deps) em d8b8159; wrapper no App. Deps reais: dispararHumor, falarContexto, acordarTeddy, teddyRef, balaoFala, tapTimesRef, setHumor, setBalaoFala, speechIdRef. Gate tsc sem Cannot find name/module e build verdes antes do commit. Oficial e copia Cloudflare ok, aviso topo-centro presente.
+- Workflows temporarios apagados (pasta .github/workflows vazia/removida).
+- Endpoint real: GET /api/resolve sem URL respondeu success:false Por favor, insira uma URL valida. Vivo, esperado.
+- Pendente: resto App/logo/paginas (togglePlay, handleVideoTap/handleSeek), backend com midia real, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
+
+
 ## Estado real em 02/01/2027 (salvarNoHistorico)
 
 - Auditoria temp-audit4: App com 1388 linhas.
