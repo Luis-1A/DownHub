@@ -57,6 +57,13 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Pendente dentro da semana: resto do `App.tsx` um pedaco por commit (hero/formulario, lote, resultado/carrossel, logo/paginas), backend Python endpoint a endpoint com teste real, `docs/motores.md` sempre no estado real. Nada fica de fora sem avisar o motivo.
 
 
+## Estado real em 02/01/2027 shim biblioteca e remux
+- Oficial confirmado inicio/fim aviso topo-centro hero formulario ok. Copia Cloudflare ok.
+- FEITO dad9472 app biblioteca direto do motor sem shim: imports src+testes para src/motores/biblioteca-gaveta-sem-fundo/biblioteca, shim src/lib/biblioteca.ts apagado. Gate tsc sem Cannot find name/module, build verde antes do commit. Gemini consultado. Shims mesversario/ursoCerebro/midiaTela/biblioteca removidos.
+- Backend teste real: GET /api/remux no oficial ok:false Metodo nao suportado (esperado GET, vivo).
+- Workflow temp-shim-bib apagado. Pendente ate 08/01/2027 17:44 resto App/logo/paginas um pedaco por commit, docs estado real, backend endpoint a endpoint (stream proximo), AI Studio quando cota liberar.
+
+
 ## Estado real em 02/01/2027 shim midiaTela e proxy
 - Oficial confirmado inicio/fim aviso topo-centro hero formulario ok. Copia Cloudflare ok.
 - FEITO 30424e1 app midiaTela direto do motor sem shim: imports src+testes para src/motores/visual-tapa-na-cara/midiaTela, shim src/lib/midiaTela.ts apagado. Gate tsc sem Cannot find name/module, build verde antes do commit. Gemini consultado.
