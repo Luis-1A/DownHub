@@ -55,6 +55,15 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - `site-casa-do-downhub` historico FEITO edc0211: `HistoricoDrawer.tsx` (icones X, Trash2, Star, Play, Download), passou 200%.
 
 
+## Estado real em 02/01/2027 copiarLinkDireto
+- Oficial confirmado inicio/fim: aviso topo-centro, logo, hero e formulario ok. Copia Cloudflare ok.
+- FEITO 15c3e0e app copiarLinkDireto no motor site: copiarLinkDiretoDe(deps) em src/motores/site-casa-do-downhub/copiarLink.ts, deps incluem bestVideoUrl,bestAudioUrl,setLinkCopiado, wrapper no App. Gate tsc sem Cannot find name/module e build verdes antes do commit. Gemini consultado; AI Studio em cota.
+- Falha corrigida pra frente sem reverter: deps incompletas; gate mostrou bestAudioUrl e setLinkCopiado.
+- Workflows temp-copiar-link, temp-copiar-link2 e temp-clean-copiar apagados.
+- Endpoint teste real 02/01: GET /api/resolve sem URL respondeu success:false Por favor, insira uma URL valida (esperado, vivo).
+- Pendente ate 08/01/2027 17:44: resto App/logo/paginas um pedaco por commit com gate tsc, docs estado real, backend Python endpoint a endpoint, AI Studio quando cota liberar.
+
+
 ## Estado real em 02/01/2027 toggleFullscreen
 - Oficial confirmado inicio/fim: aviso topo-centro, logo, hero e formulario ok. Copia Cloudflare ok.
 - FEITO 0ae7287 app toggleFullscreen no motor visual: toggleFullscreenDe(deps) em playerAcoes.ts, dep real playerContainerRef, wrapper no App. Gate tsc sem Cannot find name/module e build verdes antes do commit. Gemini consultado; AI Studio em cota.
