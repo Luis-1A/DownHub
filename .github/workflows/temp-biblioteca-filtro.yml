@@ -4,31 +4,13 @@ permissions:
   contents: write
 jobs:
   mover:
-    if: contains(github.event.head_commit.message, 'corrigir biblioteca filtro temp')
+    if: contains(github.event.head_commit.message, 'diagnostico tsc temp')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Corrigir wrapper biblioteca
-        run: |
-          python3 - <<'PY'
-          import pathlib
-          p=pathlib.Path('src/App.tsx'); s=p.read_text()
-          velho="filtrarItensBiblioteca(history, buscaBiblioteca, plataformaBiblioteca, dataBiblioteca), [history, buscaBiblioteca, plataformaBiblioteca, dataBiblioteca]"
-          novo="filtrarItensBiblioteca(history, buscaBiblioteca, abaDrawer, favoritos, filtroPlataforma, filtroData), [history, buscaBiblioteca, abaDrawer, favoritos, filtroPlataforma, filtroData]"
-          assert velho in s, 'wrapper velho nao achado'
-          s=s.replace(velho,novo,1)
-          p.write_text(s)
-          print('ok wrapper biblioteca')
-          PY
       - run: npm install --no-audit --no-fund
-      - run: npm run build
-      - name: Commitar correcao
-        run: |
-          git config user.name github-actions
-          git config user.email github-actions@github.com
-          git add src/App.tsx
-          git commit -m "corrigir wrapper biblioteca filtro"
-          git push
+      - name: Tsc diagnostico
+        run: npx tsc --noEmit --skipLibCheck 2>&1 | head -n 80; echo fim-tsc
