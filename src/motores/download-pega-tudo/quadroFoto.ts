@@ -55,3 +55,105 @@ export const baixarVideoFotoPronto = (blob: Blob, ext: string, titulo: string | 
   document.body.appendChild(a); a.click(); a.remove();
   registrarDownloadGlobal();
 };
+
+// Ultimo recurso: canvas + MediaRecorder em tempo real (mesma logica do App, deps explicitas).
+export const construirVideoFotoMediaRecorder = async (deps: { podeMontar: boolean; fotosPublicacao: string[]; duracaoVideoFoto: number; somVideoFoto: string; setConstruindoVideo: (v: boolean) => void; setErroVideoFoto: (v: string | null) => void; setVideoFotoUrl: (v: string | null) => void; setProgressoVideoFoto: (v: number) => void; setVideoFotoExt: (v: 'mp4' | 'webm') => void; dispararHumor: (...args: any[]) => void; baixarVideoFotoProntoLocal: (blob: Blob, ext: string) => void }) => {
+  const { fotosPublicacao, duracaoVideoFoto, somVideoFoto, setConstruindoVideo, setErroVideoFoto, setVideoFotoUrl, setProgressoVideoFoto, setVideoFotoExt, dispararHumor, baixarVideoFotoProntoLocal } = deps;
+  if (!deps.podeMontar) return;
+  setConstruindoVideo(true);
+  setErroVideoFoto(null);
+  setVideoFotoUrl(null);
+  setProgressoVideoFoto(0);
+  dispararHumor('pensando', 'Montando seu vídeo das fotos… 🎬');
+  try {
+    const imgs = await Promise.all(fotosPublicacao.map((src) => new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Não consegui carregar uma foto pra montar o vídeo.'));
+      img.src = src;
+    })));
+    const canvas = document.createElement('canvas');
+    canvas.width = 720;
+    canvas.height = 1280;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Seu navegador não deixou montar o vídeo.');
+    const durSegTotal = Math.min(60, Math.max(1, duracaoVideoFoto));
+    const desenhar = (tempoSeg = 0) => {
+      const { idx, alpha } = quadroSequencia(tempoSeg, durSegTotal, imgs.length);
+      desenharFoto9x16(ctx, imgs[idx], canvas.width, canvas.height);
+      if (alpha > 0 && imgs[idx + 1]) {
+        ctx.globalAlpha = alpha;
+        desenharFoto9x16(ctx, imgs[idx + 1], canvas.width, canvas.height);
+        ctx.globalAlpha = 1;
+      }
+    };
+    desenhar(0);
+
+    const stream = (canvas as any).captureStream(30) as MediaStream;
+    let audioCtx: AudioContext | null = null;
+    let fonteAudio: AudioBufferSourceNode | null = null;
+    if (somVideoFoto) {
+      try {
+        const resp = await fetch(somVideoFoto);
+        if (!resp.ok) throw new Error('audio fetch');
+        const buf = await resp.arrayBuffer();
+        audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+        const audioBuf = await audioCtx.decodeAudioData(buf);
+        const destino = audioCtx.createMediaStreamDestination();
+        const ganho = audioCtx.createGain();
+        fonteAudio = audioCtx.createBufferSource();
+        fonteAudio.buffer = audioBuf;
+        fonteAudio.loop = true; // som curto repete até o tempo escolhido
+        fonteAudio.connect(ganho);
+        ganho.connect(destino);
+        // fade-out de 1s no fim
+        const durSeg = Math.min(60, Math.max(1, duracaoVideoFoto));
+        ganho.gain.setValueAtTime(1, audioCtx.currentTime + Math.max(0, durSeg - 1));
+        ganho.gain.linearRampToValueAtTime(0, audioCtx.currentTime + durSeg);
+        destino.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
+      } catch {
+        audioCtx = null;
+        fonteAudio = null;
+      }
+    }
+
+    const mime = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm']
+      .find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) || '';
+    const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+    const recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 5_000_000 } : undefined);
+    const pedacos: Blob[] = [];
+    recorder.ondataavailable = (e) => { if (e.data.size > 0) pedacos.push(e.data); };
+    const terminado = new Promise<void>((resolve) => { recorder.onstop = () => resolve(); });
+
+    const duracaoMs = Math.min(60, Math.max(1, duracaoVideoFoto)) * 1000;
+    recorder.start(250);
+    fonteAudio?.start();
+    const inicio = performance.now();
+    await new Promise<void>((resolve) => {
+      const tick = () => {
+        const decorrido = performance.now() - inicio;
+        desenhar(decorrido / 1000);
+        setProgressoVideoFoto(Math.min(100, Math.round((decorrido / duracaoMs) * 100)));
+        if (decorrido >= duracaoMs) resolve();
+        else requestAnimationFrame(tick);
+      };
+      tick();
+    });
+    try { fonteAudio?.stop(); } catch {}
+    recorder.stop();
+    await terminado;
+    if (audioCtx) audioCtx.close().catch(() => {});
+
+    const blob = new Blob(pedacos, { type: mime || 'video/webm' });
+    setVideoFotoExt(ext as 'mp4' | 'webm');
+    baixarVideoFotoProntoLocal(blob, ext);
+    setProgressoVideoFoto(100);
+    dispararHumor('festa', somVideoFoto && fonteAudio ? 'Vídeo montado com som! 🎬🎵' : 'Vídeo montado! 🎬', 4000);
+  } catch (err: any) {
+    setErroVideoFoto(err?.message || 'Não consegui montar o vídeo neste navegador.');
+    dispararHumor('triste', 'Ops… não consegui montar o vídeo 😢', 4000);
+  } finally {
+    setConstruindoVideo(false);
+  }
+};

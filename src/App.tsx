@@ -82,7 +82,7 @@ import { InfoMidia } from './motores/visual-tapa-na-cara/InfoMidia';
 import { PreviaMidia } from './motores/visual-tapa-na-cara/PreviaMidia';
 import { BotoesFoto } from './motores/download-pega-tudo/BotoesFoto';
 import { CriarVideoFoto } from './motores/download-pega-tudo/CriarVideoFoto';
-import { quadroSequencia, desenharFoto9x16, tierDoAparelho, estimativaVideoFotoTexto, resolverSomVideoFoto, baixarVideoFotoPronto } from './motores/download-pega-tudo/quadroFoto';
+import { quadroSequencia, desenharFoto9x16, tierDoAparelho, estimativaVideoFotoTexto, resolverSomVideoFoto, baixarVideoFotoPronto, construirVideoFotoMediaRecorder as construirVideoFotoMediaRecorderMotor } from './motores/download-pega-tudo/quadroFoto';
 
 const NOME_URSO = 'Teddy';
 
@@ -1081,106 +1081,7 @@ export function App() {
   // Um clique em "Baixar vídeo da foto" baixa direto ao terminar
   // (a prévia continua na tela pra baixar de novo se quiser).
   const baixarVideoFotoProntoLocal = (blob: Blob, ext: string) => baixarVideoFotoPronto(blob, ext, media?.title, setVideoFotoUrl);
-  const construirVideoFotoMediaRecorder = async () => {
-    if (!media || !fotoAtual || construindoVideo) return;
-    setConstruindoVideo(true);
-    setErroVideoFoto(null);
-    setVideoFotoUrl(null);
-    setProgressoVideoFoto(0);
-    dispararHumor('pensando', 'Montando seu vídeo das fotos… 🎬');
-    try {
-      const imgs = await Promise.all(fotosPublicacao.map((src) => new Promise<HTMLImageElement>((resolve, reject) => {
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.onload = () => resolve(img);
-        img.onerror = () => reject(new Error('Não consegui carregar uma foto pra montar o vídeo.'));
-        img.src = src;
-      })));
-      const canvas = document.createElement('canvas');
-      canvas.width = 720;
-      canvas.height = 1280;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Seu navegador não deixou montar o vídeo.');
-      const durSegTotal = Math.min(60, Math.max(1, duracaoVideoFoto));
-      const desenhar = (tempoSeg = 0) => {
-        const { idx, alpha } = quadroSequencia(tempoSeg, durSegTotal, imgs.length);
-        desenharFoto9x16(ctx, imgs[idx], canvas.width, canvas.height);
-        if (alpha > 0 && imgs[idx + 1]) {
-          ctx.globalAlpha = alpha;
-          desenharFoto9x16(ctx, imgs[idx + 1], canvas.width, canvas.height);
-          ctx.globalAlpha = 1;
-        }
-      };
-      desenhar(0);
-
-      const stream = (canvas as any).captureStream(30) as MediaStream;
-      let audioCtx: AudioContext | null = null;
-      let fonteAudio: AudioBufferSourceNode | null = null;
-      if (somVideoFoto) {
-        try {
-          const resp = await fetch(somVideoFoto);
-          if (!resp.ok) throw new Error('audio fetch');
-          const buf = await resp.arrayBuffer();
-          audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-          const audioBuf = await audioCtx.decodeAudioData(buf);
-          const destino = audioCtx.createMediaStreamDestination();
-          const ganho = audioCtx.createGain();
-          fonteAudio = audioCtx.createBufferSource();
-          fonteAudio.buffer = audioBuf;
-          fonteAudio.loop = true; // som curto repete até o tempo escolhido
-          fonteAudio.connect(ganho);
-          ganho.connect(destino);
-          // fade-out de 1s no fim
-          const durSeg = Math.min(60, Math.max(1, duracaoVideoFoto));
-          ganho.gain.setValueAtTime(1, audioCtx.currentTime + Math.max(0, durSeg - 1));
-          ganho.gain.linearRampToValueAtTime(0, audioCtx.currentTime + durSeg);
-          destino.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
-        } catch {
-          audioCtx = null;
-          fonteAudio = null;
-        }
-      }
-
-      const mime = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm']
-        .find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) || '';
-      const ext = mime.includes('mp4') ? 'mp4' : 'webm';
-      const recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 5_000_000 } : undefined);
-      const pedacos: Blob[] = [];
-      recorder.ondataavailable = (e) => { if (e.data.size > 0) pedacos.push(e.data); };
-      const terminado = new Promise<void>((resolve) => { recorder.onstop = () => resolve(); });
-
-      const duracaoMs = Math.min(60, Math.max(1, duracaoVideoFoto)) * 1000;
-      recorder.start(250);
-      fonteAudio?.start();
-      const inicio = performance.now();
-      await new Promise<void>((resolve) => {
-        const tick = () => {
-          const decorrido = performance.now() - inicio;
-          desenhar(decorrido / 1000);
-          setProgressoVideoFoto(Math.min(100, Math.round((decorrido / duracaoMs) * 100)));
-          if (decorrido >= duracaoMs) resolve();
-          else requestAnimationFrame(tick);
-        };
-        tick();
-      });
-      try { fonteAudio?.stop(); } catch {}
-      recorder.stop();
-      await terminado;
-      if (audioCtx) audioCtx.close().catch(() => {});
-
-      const blob = new Blob(pedacos, { type: mime || 'video/webm' });
-      setVideoFotoExt(ext as 'mp4' | 'webm');
-      baixarVideoFotoProntoLocal(blob, ext);
-      setProgressoVideoFoto(100);
-      dispararHumor('festa', somVideoFoto && fonteAudio ? 'Vídeo montado com som! 🎬🎵' : 'Vídeo montado! 🎬', 4000);
-    } catch (err: any) {
-      setErroVideoFoto(err?.message || 'Não consegui montar o vídeo neste navegador.');
-      dispararHumor('triste', 'Ops… não consegui montar o vídeo 😢', 4000);
-    } finally {
-      setConstruindoVideo(false);
-    }
-  };
-
+  const construirVideoFotoMediaRecorder = () => construirVideoFotoMediaRecorderMotor({ podeMontar: Boolean(media && fotoAtual && !construindoVideo), fotosPublicacao, duracaoVideoFoto, somVideoFoto, setConstruindoVideo, setErroVideoFoto, setVideoFotoUrl, setProgressoVideoFoto, setVideoFotoExt, dispararHumor, baixarVideoFotoProntoLocal });
   // Caminho principal: WebCodecs + Mediabunny (sucessora do mp4-muxer),
   // MP4 H.264+AAC nativo e rápido (não é tempo real). mp4-muxer entra por
   // import dinâmico só no clique (~156 KB), não incha a home. Formato
