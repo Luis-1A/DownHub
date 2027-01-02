@@ -1,3 +1,4 @@
+import { acordarTeddyDe } from './motores/teddy-urso-fofoqueiro/acordarTeddy';
 import { dispararHumorDe } from './motores/teddy-urso-fofoqueiro/dispararHumor';
 import { resolverEsperaTeddyDe } from './motores/teddy-urso-fofoqueiro/resolverEsperaTeddy';
 import { teddyAcordouDe } from './motores/teddy-urso-fofoqueiro/teddyAcordou';
@@ -297,23 +298,7 @@ export function App() {
 
   // Acorda o Teddy uma vez por sessão: lençol sai, ele senta/levanta no
   // mesmo palco e fala a frase da madrugada. Segundo link não repete.
-  const acordarTeddy = useCallback(() => {
-    if (teddyRef.current !== 'dormindo') return false;
-    teddyRef.current = 'acordando';
-    setTeddy('acordando');
-    speechIdRef.current++;
-    setBalaoFala(null);
-    if (!teddyWakeWaitRef.current) {
-      let resolve!: () => void;
-      const promise = new Promise<void>((r) => { resolve = r; });
-      teddyWakeWaitRef.current = { promise, resolve };
-      // Trava de segurança: se a cena não concluir (falha de carga), a
-      // entrega nunca fica presa — libera depois da duração da timeline.
-      setTimeout(resolverEsperaTeddy, 30000);
-    }
-    setTeddyWakeId((id) => id + 1); // dispara a timeline dele (11 etapas)
-    return true;
-  }, [resolverEsperaTeddy]);
+  const acordarTeddy = (...args: any[]) => acordarTeddyDe({ setTeddyWakeId, teddyWakeWaitRef, teddyRef, setBalaoFala, speechIdRef, resolverEsperaTeddy, setTeddy }, ...args);
 
   // Espera o Teddy terminar de acordar (acorda ele se ainda estiver dormindo).
   // Fora da madrugada / já acordado: resolve na hora, sem atrasar a entrega.
