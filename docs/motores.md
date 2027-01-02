@@ -57,6 +57,13 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Pendente dentro da semana: resto do `App.tsx` um pedaco por commit (hero/formulario, lote, resultado/carrossel, logo/paginas), backend Python endpoint a endpoint com teste real, `docs/motores.md` sempre no estado real. Nada fica de fora sem avisar o motivo.
 
 
+## Estado real em 02/01/2027 shim mesversario e resolve
+- Oficial confirmado inicio/fim aviso topo-centro hero formulario ok. Copia Cloudflare ok.
+- FEITO 7957fc2 app mesversario direto do motor sem shim: imports de lib/mesversario apontados para src/motores/teddy-urso-fofoqueiro/mesversario e shim src/lib/mesversario.ts apagado. Gate tsc sem Cannot find name/module, build verde antes do commit. Gemini consultado (grep imports orfaos).
+- Backend teste real: GET /api/resolve sem URL no oficial ok:false Informe a URL do video (esperado, vivo).
+- Workflow temp-shim-mesversario apagado. Proximos shims um por commit: ursoCerebro, midiaTela, biblioteca. Pendente ate 08/01/2027 17:44 resto App/logo/paginas, docs, backend endpoint a endpoint, AI Studio quando cota liberar.
+
+
 ## Estado real em 02/01/2027 teste melhorar-video e contador
 - Oficial confirmado inicio/fim: aviso topo-centro, hero e formulario ok. Copia Cloudflare ok.
 - FEITO 8e0e3ce teste melhorar video import motor: testes/melhorar-video.test.mts import corrigido de ../src/lib/melhorarQualidade.ts para ../src/motores/download-pega-tudo/melhorarQualidade.ts. Gate tsc sem Cannot find name/module (geral), teste real rodado com tsx+ffmpeg no runner (primeira tentativa 7/8 por falta de ffmpeg no runner, corrigido instalando ffmpeg), build verde antes do commit. Gemini consultado.
