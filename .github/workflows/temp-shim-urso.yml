@@ -1,0 +1,49 @@
+name: temp-shim-urso
+on:
+  push:
+    paths: ['.github/workflows/temp-shim-urso.yml']
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Remover shim ursoCerebro
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, re
+          nome='ursoCerebro'
+          shim=Path('src/lib/'+nome+'.ts')
+          alvo=Path('src/motores/teddy-urso-fofoqueiro/'+nome+'.ts')
+          assert shim.exists() and alvo.exists()
+          print(shim.read_text())
+          assert 'motores/teddy-urso-fofoqueiro/'+nome in shim.read_text()
+          for p in Path('src').rglob('*'):
+              if p.suffix in ('.ts','.tsx') and p!=shim:
+                  t=p.read_text()
+                  novo=re.sub(r"(['\"])(?:\.{1,2}/)+lib/"+nome+r"(['\"])", lambda m: m.group(1)+ (lambda r: r if r.startswith('.') else './'+r)(os.path.relpath(alvo.with_suffix(''), p.parent)) + m.group(2), t)
+                  if novo!=t: p.write_text(novo); print('import',p)
+          restantes=[str(p) for p in Path('src').rglob('*') if p.suffix in ('.ts','.tsx') and p!=shim and 'lib/'+nome in p.read_text()]
+          assert not restantes, restantes
+          shim.unlink(); print('ok shim',nome)
+          PY
+      - run: npm install --no-audit --no-fund
+      - name: Gate e build
+        run: |
+          npx tsc --noEmit --skipLibCheck > /tmp/tsc.txt 2>&1 || true
+          cat /tmp/tsc.txt
+          if grep -E "Cannot find name|Cannot find module" /tmp/tsc.txt; then exit 1; fi
+          npm run build
+      - name: Commit
+        run: |
+          git checkout -- package-lock.json 2>/dev/null || rm -f package-lock.json
+          git config user.name "Luis-1A"
+          git config user.email "actions@github.com"
+          git add src
+          git commit -m "app ursoCerebro direto do motor sem shim"
+          git push
