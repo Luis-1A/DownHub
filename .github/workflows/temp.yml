@@ -22,8 +22,8 @@ jobs:
           a=Path('src/App.tsx'); ls=a.read_text().splitlines(keepends=True)
           tag=[i for i,l in enumerate(ls) if '<CriarVideoFoto ' in l]
           itens=[i for i,l in enumerate(ls) if '<ItensCarrossel' in l]
-          assert len(tag)==1 and len(itens)==1 and itens[0]==tag[0]+2, (tag,itens)
-          assert ls[tag[0]+1].strip()=='', repr(ls[tag[0]+1])
+          assert len(tag)==1 and len(itens)==1 and itens[0]==tag[0]+3, (tag,itens)
+          assert ls[tag[0]+1].strip()=='' and ls[tag[0]+2].strip()=='', ls[tag[0]+1:tag[0]+3]
           ls[tag[0]+1:tag[0]+1]=fechos
           a.write_text(''.join(ls)); print('ok',fechos)
           PY
