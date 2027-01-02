@@ -999,7 +999,7 @@ const favoritoDaMidia = (m: ExtractedMedia): HistoryItem => ({
 
   const lerRelatorioHeader = (resp: Response) => lerRelatorioHeaderMotor(resp, modoMelhoria);
 const dispararDownloadBlob = dispararDownloadBlobMotor;
-const melhorarArquivoLocal = melhorarArquivoLocalMotor;
+const melhorarArquivoLocal = (file: File) => melhorarArquivoLocalMotor(file, { melhorando, cancelarMelhoriaRef, setMelhorando, setRelatorioMelhoria, setError, dispararHumor, modoMelhoria });
 const sondarDimensoes = sondarDimensoesMotor;
 const dimensoesOk = dimensoesOkMotor;
 const duracaoOk = duracaoOkMotor;

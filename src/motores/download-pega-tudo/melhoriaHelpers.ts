@@ -57,7 +57,8 @@ export const lerRelatorioHeader = (resp: Response, modoMelhoria: string) => {
   export const duracaoOk = (durSaida: number, durFonte: number) =>
     !durFonte || (durSaida > 0 && isFinite(durSaida)
       && Math.abs(durSaida - durFonte) <= Math.max(1, durFonte * 0.05));
-  export const melhorarArquivoLocal = async (file: File) => {
+  export const melhorarArquivoLocal = async (file: File, deps: any) => {
+const { melhorando, cancelarMelhoriaRef, setMelhorando, setRelatorioMelhoria, setError, dispararHumor, modoMelhoria } = deps;
     if (melhorando) return;
     const controle = new AbortController();
     cancelarMelhoriaRef.current = controle;
@@ -82,7 +83,7 @@ export const lerRelatorioHeader = (resp: Response, modoMelhoria: string) => {
         throw new Error(msg);
       }
       setMelhorando(85);
-      const stats = lerRelatorioHeader(resp);
+      const stats = lerRelatorioHeader(resp, modoMelhoria);
       const blob = await resp.blob();
       if (blob.size < 1024) throw new Error('Vídeo melhorado saiu vazio.');
       const sondaArquivo = await sondarDimensoes(file);
