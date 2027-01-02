@@ -58,6 +58,12 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Regra: um pedaco por commit, conferir icones/identificadores antes, deploy verde e teste real 200% antes do proximo; falhou, reverte so aquele commit e para na ultima versao boa.
 
 
+## Estado real em 02/01/2027 plataforma urso
+- Oficial confirmado no inicio e no fim da rodada: aviso topo-centro, hero e formulario ok. Copia Cloudflare ok.
+- FEITO app plataforma urso motor: plataformaUrso em src/motores/teddy-urso/plataformaUrso.ts (pasta nova; mapa oficial e teddy-urso-fofoqueiro, consolidar depois sem pressa), wrapper no App. Gate tsc sem Cannot find name em App+plataformaUrso passou, build verde. Gemini consultado. Workflow temporario apagado.
+- Pendente: resto App/logo/paginas com gate tsc, backend Python endpoint a endpoint, ate 08/01/2027 17:44.
+
+
 ## Estado real em 02/01/2027 oficial voltou e estimativa foto
 - OFICIAL VOLTOU: https://downhub-five.vercel.app/ testado com aviso topo-centro, hero e formulario (Vercel liberou o deploy do main restaurado). Copia Cloudflare tambem ok.
 - FEITO corrigir estimativa video foto prop: estimativaVideoFoto desestruturada em CriarVideoFoto.tsx e definida/passada pelo App via estimativaVideoFotoTexto(tierDoAparelho(), duracao). Gate tsc sem Cannot find name em App+CriarVideoFoto passou, build verde. Gemini consultado. Workflow temporario apagado.
