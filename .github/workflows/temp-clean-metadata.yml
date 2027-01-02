@@ -1,0 +1,14 @@
+name: temp-clean-metadata
+on: {push: {paths: ['.github/workflows/temp-clean-metadata.yml']}}
+permissions: {contents: write}
+jobs:
+  limpar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git rm -f .github/workflows/temp-video-metadata.yml .github/workflows/temp-video-metadata2.yml .github/workflows/temp-clean-metadata.yml
+          git commit -m 'limpeza workflows temporarios metadata'
+          git push
