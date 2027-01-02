@@ -23,8 +23,8 @@ jobs:
               txt=txt[:txt.rindex('}, [')]+'};'
               assert 'useMemo' not in txt
               return txt
-          video=memo(bloco('const bestVideoUrl','const bestAudioUrl'),'export const calcularBestVideoUrl = (media: any, selectedQuality: any) => {')
-          audio=memo(bloco('const bestAudioUrl','const maxAvailableHeight'),'export const calcularBestAudioUrl = (media: any, selectedVolume: any) => {')
+          video=memo(bloco('const bestVideoUrl','// Estimativa antes'),'export const calcularBestVideoUrl = (media: any, selectedQuality: any) => {')
+          audio=memo(bloco('const bestAudioUrl','// Melhor par'),'export const calcularBestAudioUrl = (media: any, selectedVolume: any) => {')
           imports=[]
           for nome in ['qualidadesSemMarca','urlDownloadPadrao','urlDownloadQualidade','ehPhotoModeTikTok']:
               achou=False
@@ -37,9 +37,10 @@ jobs:
               assert achou, nome
           cab='\n'.join(imports)+"\nimport type { MediaQuality } from './tipos';\n\n"
           pathlib.Path('src/motores/download-pega-tudo/urlsMelhores.ts').write_text(cab+video+'\n\n'+audio+'\n')
-          ini=s.index('const bestVideoUrl'); fim=s.index('const maxAvailableHeight')
-          wrapper="const bestVideoUrl = useMemo(() => calcularBestVideoUrl(media, selectedQuality), [media, selectedQuality, selectedVolume]);\nconst bestAudioUrl = useMemo(() => calcularBestAudioUrl(media, selectedVolume), [media, selectedVolume]);\n"
-          s=s[:ini]+wrapper+s[fim:]
+          ini=s.index('const bestVideoUrl'); fim=s.index('// Estimativa antes')
+          s=s[:ini]+"const bestVideoUrl = useMemo(() => calcularBestVideoUrl(media, selectedQuality), [media, selectedQuality, selectedVolume]);\n"+s[fim:]
+          ini=s.index('const bestAudioUrl'); fim=s.index('// Melhor par')
+          s=s[:ini]+"const bestAudioUrl = useMemo(() => calcularBestAudioUrl(media, selectedVolume), [media, selectedVolume]);\n"+s[fim:]
           ancora="from './motores/download-pega-tudo/melhoriaHelpers';"
           assert ancora in s
           s=s.replace(ancora,ancora+"\nimport { calcularBestVideoUrl, calcularBestAudioUrl } from './motores/download-pega-tudo/urlsMelhores';",1)
