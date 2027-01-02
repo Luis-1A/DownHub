@@ -254,3 +254,13 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - FEITO 8c1ed72 app constantes urso no motor teddy: NOME_URSO e YOUTUBE_AVISO_URSO em src/motores/teddy-urso-fofoqueiro/constantesUrso.ts, import no App. Gate tsc sem Cannot find name/module e build verdes antes do commit. Gemini consultado; AI Studio em cota.
 - Workflows temp-const-urso e temp-audit-app apagados. Endpoint GET /api/contador ok:true total:144.
 - Pendente ate 08/01/2027 17:44: resto App/logo/paginas um pedaco por commit com gate tsc, docs estado real, backend Python endpoint a endpoint teste funcional, AI Studio quando liberar.
+
+
+## Estado real em 02/01/2027 alternarMelhoriaAutomatica
+- Oficial confirmado inicio/fim: aviso topo-centro, logo, hero e formulario ok. Copia Cloudflare ok.
+- Auditoria temp-audit2 lida: App 1438 linhas.
+- FEITO 9f66b2e app alternarMelhoriaAutomatica no motor download: alternarMelhoriaAutomaticaDe(deps) em src/motores/download-pega-tudo/alternarMelhoria.ts, wrapper no App. Gate tsc sem Cannot find name/module e build verdes antes do commit. Gemini consultado; AI Studio em cota.
+- Falhas corrigidas pra frente sem reverter: ancora fim e bloco grande demais; resolvido com proximo const [ e assert tamanho.
+- Workflows temp-audit2, temp-melhoria-auto, temp-melhoria-auto2 e temp-melhoria-auto3 apagados.
+- Endpoint teste real 02/01: GET /api/batch sem urls respondeu success:false Lista de URLs necessaria (esperado, vivo).
+- Pendente ate 08/01/2027 17:44: resto App/logo/paginas um pedaco por commit com gate tsc, docs estado real, backend Python endpoint a endpoint com teste real, AI Studio quando cota liberar.
