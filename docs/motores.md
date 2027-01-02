@@ -480,3 +480,11 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Workflows temporarios apagados (limpeza concluida nas Actions).
 - Endpoint real: GET /api/resolve sem URL -> insira URL valida. Esperado, vivo.
 - Falta: processarLink, JSX/logo/paginas, backend teste funcional mais profundo, AI Studio quando liberar. Prazo 08/01/2027 17:44.
+
+## Estado real em 02/01/2027 (processarLink)
+
+- Oficial no ar colando confirmado; aviso topo-centro, logo, hero e formulario ok.
+- `processarLink` movido do App para `src/motores/download-pega-tudo/processarLink.ts` como `processarLinkDe(deps,...args)` async, wrapper no App, em `978fd0c`. Tentativas v1-v3 falharam no gate (ancora Ref, deps locais fantasmas, deps faltantes/tipos como cast) e foram corrigidas pra frente sem reverter. Gate tsc ampliado e build verdes antes do commit v4.
+- Workflows temporarios apagados (Actions: No workflows found).
+- Endpoint real: GET /api/batch sem links -> lista de URLs necessaria. Esperado, vivo.
+- Falta: JSX/logo/paginas do App, backend teste funcional mais profundo, AI Studio quando liberar. Prazo 08/01/2027 17:44.
