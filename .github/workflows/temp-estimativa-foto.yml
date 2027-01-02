@@ -14,16 +14,19 @@ jobs:
       - name: Corrigir estimativaVideoFoto prop
         run: |
           python3 - <<'PY'
-          import pathlib
+          import pathlib, re
           cf=pathlib.Path('src/motores/download-pega-tudo/CriarVideoFoto.tsx'); s=cf.read_text()
-          assert 'estimativaVideoFoto,' not in s.split('}: any)')[0]
-          s=s.replace('somVideoFoto,','somVideoFoto, estimativaVideoFoto,',1)
-          cf.write_text(s)
+          if 'estimativaVideoFoto,' not in s.split('}: any)')[0]:
+              s=s.replace('setSomVideoFoto,','setSomVideoFoto, estimativaVideoFoto,',1)
+              cf.write_text(s)
           ap=pathlib.Path('src/App.tsx'); a=ap.read_text()
+          if not re.search(r'const estimativaVideoFoto\b',a):
+              assert 'estimativaVideoFotoTexto' in a and 'tierDoAparelho' in a
+              pos=a.index('const bestVideoUrl')
+              a=a[:pos]+'const estimativaVideoFoto = (duracao: number) => estimativaVideoFotoTexto(tierDoAparelho(), duracao);\n'+a[pos:]
           if 'estimativaVideoFoto={estimativaVideoFoto}' not in a:
-              assert '<CriarVideoFoto' in a
               a=a.replace('<CriarVideoFoto','<CriarVideoFoto estimativaVideoFoto={estimativaVideoFoto}',1)
-              ap.write_text(a)
+          ap.write_text(a)
           print('ok estimativa foto')
           PY
       - run: npm install --no-audit --no-fund
