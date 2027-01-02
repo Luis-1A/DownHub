@@ -83,3 +83,5 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 
 - Construir foto pedaco FEITO d506423: `construirVideoFoto(deps)` WebCodecs/Mediabunny em `quadroFoto.ts`, wrapper no App; build verde antes, copia recarregada/conferida, workflow temporario apagado. Gemini na rodada; AI Studio em cota.
 - Endpoint teste real 02/01: `GET /api/stream` sem url respondeu ok:false, error:"Informe a URL." (esperado, vivo). Endpoints contador/resolve/batch/proxy/remux/stream testados.
+
+- Seletor de som FEITO 3e7c27e: `SeletorSomFoto.tsx` no motor download-pega-tudo, JSX movido do App com props; build verde antes, copia recarregada/conferida, workflow temporario apagado. Gemini na rodada; AI Studio em cota.
