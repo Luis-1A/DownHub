@@ -448,3 +448,11 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Limpeza da auditoria commitada, conferir na proxima rodada.
 - Endpoint real testado: GET /api/proxy sem URL -> URL necessaria e publica. Esperado, vivo.
 - Falta: resto App/logo/paginas, backend Python endpoint a endpoint com teste funcional mais profundo, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
+
+## Estado real em 02/01/2027 (aguardarTeddyAcordar)
+
+- Oficial no ar colando/digitar confirmado; copia Cloudflare ok. Aviso amarelo/laranja topo-centro, logo, hero e formulario ok.
+- `aguardarTeddyAcordar` movido do App para `src/motores/teddy-urso-fofoqueiro/aguardarTeddyAcordar.ts` como `aguardarTeddyAcordarDe(deps,...args)`, wrapper no App, em `30402e3`. Gate tsc ampliado sem Cannot find name/module/shorthand/type-as-value e build verdes antes do commit.
+- Workflows temporarios apagados em `b5a0345`.
+- Endpoint real testado: GET /api/remux sem parametros -> URLs de video/audio necessarias. Esperado, vivo.
+- Falta: resto App/logo/paginas um pedaco por commit (proximos candidatos: favoritoDaMidia, processarLote, processarLink, detectarBarras, JSX), backend Python endpoint a endpoint com teste funcional mais profundo, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
