@@ -408,3 +408,11 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - URGENTE campo de link nao colava nem digitava no oficial, reproduzido. Causa: `ContextoFala` (tipo) passado como valor shorthand nos wrappers handleUrlChange/handleColar no App, ReferenceError antes do setUrl. Corrigido pra frente sem reverter removendo o fantasma do App, commit `0817dcb`, gate tsc sem Cannot find name/module/shorthand/type-as-value e build verdes antes do commit. Copia Cloudflare testada colando link de verdade: entrou no campo. Oficial ainda no deploy anterior ao registrar; confirmar colar no oficial quando a Vercel liberar o deploy.
 - Gate daqui pra frente inclui tambem shorthand property e only refers to a type, alem de Cannot find name/module.
 - Falta: resto App/logo/paginas um pedaco por commit, backend Python endpoint a endpoint com teste funcional mais profundo, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
+
+## Estado real em 02/01/2027 (teddyAcordou)
+
+- Colar link retestado: copia Cloudflare colando ok; oficial ainda servindo deploy anterior a correcao `0817dcb` ao registrar, confirmar colar/digitar no oficial quando a Vercel publicar.
+- `teddyAcordou` movido do App para `src/motores/teddy-urso-fofoqueiro/teddyAcordou.ts` como `teddyAcordouDe(deps, ...args)`, deps reais incluindo `resolverEsperaTeddy` e `setTeddy`, wrapper mantendo nome no App. Commit `25ef7c3`. Gate tsc ampliado sem Cannot find name/module/shorthand/type-as-value e build verdes antes do commit do pedaco. Duas tentativas falharam na extracao do bloco useCallback/setTimeout; corrigido pra frente sem reverter.
+- Oficial e copia no ar: aviso amarelo/laranja topo-centro, logo, hero e formulario. Limpeza dos workflows temporarios commitada, conferir na proxima rodada.
+- Endpoint real testado: GET /api/stream sem fonte -> Fonte nao suportada. Esperado, vivo.
+- Falta: confirmar colar no oficial pos-deploy, resto App/logo/paginas um pedaco por commit (dispararHumor, acordarTeddy, resolverEsperaTeddy, JSX), backend Python endpoint a endpoint com teste funcional mais profundo, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
