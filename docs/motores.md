@@ -456,3 +456,11 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Workflows temporarios apagados em `b5a0345`.
 - Endpoint real testado: GET /api/remux sem parametros -> URLs de video/audio necessarias. Esperado, vivo.
 - Falta: resto App/logo/paginas um pedaco por commit (proximos candidatos: favoritoDaMidia, processarLote, processarLink, detectarBarras, JSX), backend Python endpoint a endpoint com teste funcional mais profundo, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
+
+## Estado real em 02/01/2027 (favoritoDaMidia)
+
+- Oficial no ar colando/digitar confirmado; copia Cloudflare ok. Aviso topo-centro, logo, hero e formulario ok.
+- `favoritoDaMidia` movido do App para `src/motores/biblioteca-gaveta-sem-fundo/favoritos.ts` como `favoritoDaMidiaDe(deps,m)`, deps formato/urlDownloadPadrao, wrapper no App, em `e28f869`. Gate tsc ampliado e build verdes antes do commit.
+- Workflows temporarios apagados (limpeza concluida nas Actions; pasta pode mostrar cache).
+- Endpoint real: GET /api/stream sem fonte -> Fonte nao suportada. Esperado, vivo.
+- Falta: processarLote, processarLink, detectarBarras, JSX/logo/paginas, backend Python teste funcional, AI Studio quando liberar. Prazo 08/01/2027 17:44.
