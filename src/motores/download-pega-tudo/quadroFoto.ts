@@ -19,3 +19,20 @@ export const desenharFoto9x16 = (ctx: CanvasRenderingContext2D, img: any, largur
   const escalaFoto = Math.min(largura / iw, altura / ih);
   ctx.drawImage(img, (largura - iw * escalaFoto) / 2, (altura - ih * escalaFoto) / 2, iw * escalaFoto, ih * escalaFoto);
 };
+
+// Tier do aparelho e estimativa de tempo do video da foto (puros, sem estado).
+export const tierDoAparelho = () => {
+  const nav = typeof navigator !== 'undefined' ? navigator as any : {};
+  const mem = Number(nav.deviceMemory || 0);
+  const nucleos = Number(nav.hardwareConcurrency || 0);
+  const temWebCodecs = typeof window !== 'undefined' && Boolean((window as any).VideoEncoder);
+  if (!temWebCodecs || (mem && mem <= 2) || (nucleos && nucleos <= 4)) return 'fraco' as const;
+  if ((mem && mem <= 4) || (nucleos && nucleos <= 6)) return 'medio' as const;
+  return 'forte' as const;
+};
+export const estimativaVideoFotoTexto = (tierAparelho: 'fraco' | 'medio' | 'forte', duracaoVideoFoto: number) => {
+  const dur = Math.max(1, Math.min(60, duracaoVideoFoto));
+  if (tierAparelho === 'fraco' && !(window as any).VideoEncoder) return `monta no aparelho em tempo real (~${dur}s)`;
+  const fator = tierAparelho === 'fraco' ? 0.8 : tierAparelho === 'medio' ? 0.45 : 0.25;
+  return `monta no aparelho • leva ~${Math.max(2, Math.round(dur * fator))}s`;
+};

@@ -82,7 +82,7 @@ import { InfoMidia } from './motores/visual-tapa-na-cara/InfoMidia';
 import { PreviaMidia } from './motores/visual-tapa-na-cara/PreviaMidia';
 import { BotoesFoto } from './motores/download-pega-tudo/BotoesFoto';
 import { CriarVideoFoto } from './motores/download-pega-tudo/CriarVideoFoto';
-import { quadroSequencia, desenharFoto9x16 } from './motores/download-pega-tudo/quadroFoto';
+import { quadroSequencia, desenharFoto9x16, tierDoAparelho, estimativaVideoFotoTexto } from './motores/download-pega-tudo/quadroFoto';
 
 const NOME_URSO = 'Teddy';
 
@@ -1080,22 +1080,8 @@ export function App() {
   // Sistema pra todos: tier pelo aparelho (memoria/nucleos/WebCodecs),
   // nao por um modelo especifico. Fraco monta menor e com menos fps;
   // sem WebCodecs/AAC cai pro MediaRecorder; foto sempre baixavel.
-  const tierAparelho = (() => {
-    const nav = typeof navigator !== 'undefined' ? navigator as any : {};
-    const mem = Number(nav.deviceMemory || 0);
-    const nucleos = Number(nav.hardwareConcurrency || 0);
-    const temWebCodecs = typeof window !== 'undefined' && Boolean((window as any).VideoEncoder);
-    if (!temWebCodecs || (mem && mem <= 2) || (nucleos && nucleos <= 4)) return 'fraco' as const;
-    if ((mem && mem <= 4) || (nucleos && nucleos <= 6)) return 'medio' as const;
-    return 'forte' as const;
-  })();
-  const estimativaVideoFoto = (() => {
-    const dur = Math.max(1, Math.min(60, duracaoVideoFoto));
-    if (tierAparelho === 'fraco' && !(window as any).VideoEncoder) return `monta no aparelho em tempo real (~${dur}s)`;
-    const fator = tierAparelho === 'fraco' ? 0.8 : tierAparelho === 'medio' ? 0.45 : 0.25;
-    return `monta no aparelho • leva ~${Math.max(2, Math.round(dur * fator))}s`;
-  })();
-
+  const tierAparelho = tierDoAparelho();
+  const estimativaVideoFoto = estimativaVideoFotoTexto(tierAparelho, duracaoVideoFoto);
   // Último recurso: canvas + MediaRecorder em tempo real (Safari é
   // inconsistente e pode sair WebM). Caminho principal é WebCodecs abaixo.
   // Um clique em "Baixar vídeo da foto" baixa direto ao terminar
