@@ -495,7 +495,7 @@ export function App() {
   // Só link e metadados — o arquivo nunca é guardado de novo.
   const salvarNoHistorico =  (item: any) => salvarNoHistoricoDe({setHistory, salvarRegistro, setErroBiblioteca, history, mesclarHistorico, dispararHumor}, item);
 
-  const limparHistoricoTotal = () => limparHistoricoTotalDe({setHistory,setFavoritos,limparBiblioteca,dispararHumor,falarContexto,salvarMemoriaUrso,lerMemoriaUrso,setErroBiblioteca,ContextoFala});
+  const limparHistoricoTotal = () => limparHistoricoTotalDe({setHistory,setFavoritos,limparBiblioteca,dispararHumor,falarContexto,salvarMemoriaUrso,lerMemoriaUrso,setErroBiblioteca});
   const removerDoHistorico = (item: any) => removerDoHistoricoDe({setHistory, setFavoritos, removerRegistro, setErroBiblioteca}, item);
 
   // Detect network label for badge
@@ -1159,8 +1159,8 @@ const playerStyle = useMemo(() => playerStyleDe(aspectRatio, recorteConteudo), [
 const ehFavorito = (url: string) => ehFavoritoDe(favoritos, url);
 const alternarFavorito = (item: HistoryItem) => alternarFavoritoDe({ ehFavorito, setFavoritos, setHistory, salvarRegistro, setErroBiblioteca, salvarMemoriaUrso, registrarFavorito, lerMemoriaUrso, falarContexto, dispararHumor }, item);
 const ratioConteudo = calcularRatioConteudo(aspectRatio, recorteConteudo);
-const handleColar = () => handleColarDe({ setUrl, olharParaInput, dispararHumor, setError, acordarTeddy, setCopied, isYouTubeUrl, setMostrarAvisoYouTube, YOUTUBE_AVISO_URSO, detectarRede, falarContexto, plataformaUrso, ContextoFala });
-const handleUrlChange = (val: any) => handleUrlChangeDe({ setUrl, setError, olharParaInput, teddyRef, dispararHumor, acordarTeddy, isYouTubeUrl, setMostrarAvisoYouTube, YOUTUBE_AVISO_URSO, detectarRede, falarContexto, plataformaUrso, ContextoFala }, val);
+const handleColar = () => handleColarDe({ setUrl, olharParaInput, dispararHumor, setError, acordarTeddy, setCopied, isYouTubeUrl, setMostrarAvisoYouTube, YOUTUBE_AVISO_URSO, detectarRede, falarContexto, plataformaUrso });
+const handleUrlChange = (val: any) => handleUrlChangeDe({ setUrl, setError, olharParaInput, teddyRef, dispararHumor, acordarTeddy, isYouTubeUrl, setMostrarAvisoYouTube, YOUTUBE_AVISO_URSO, detectarRede, falarContexto, plataformaUrso }, val);
 const handleFormatoChange = (novoFormato: any) => handleFormatoChangeDe({ setFormato, dispararHumor }, novoFormato);
 const alternarTema = () => alternarTemaDe({ tema, setTema, dispararHumor });
 return (
