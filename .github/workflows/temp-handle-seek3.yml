@@ -1,0 +1,41 @@
+name: temp-handle-seek3
+on: {push: {paths: ['.github/workflows/temp-handle-seek3.yml']}}
+permissions: {contents: write}
+jobs:
+  mover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 20}
+      - name: Mover handleSeek
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('src/App.tsx'); s=p.read_text()
+          i=s.index('const handleSeek')
+          j=s.index('\n  };', i)+len('\n  };')
+          bloco=s[i:j]; print(bloco); assert 'handleVideoTap' not in bloco
+          corpo=bloco[bloco.index('=> {')+4:bloco.rindex('};')]
+          alvo=Path('src/motores/visual-tapa-na-cara/playerAcoes.ts')
+          alvo.write_text(alvo.read_text()+'export const handleSeekDe = (deps: any, e: any) => { const {videoRef, setCurrentTime} = deps;'+corpo+'};\n')
+          s=s[:i]+'const handleSeek = (e: any) => handleSeekDe({videoRef, setCurrentTime}, e);'+s[j:]
+          s2=re.sub(r'togglePlayDe\s*}', 'togglePlayDe, handleSeekDe }', s, count=1); assert s2!=s
+          p.write_text(s2)
+          PY
+      - run: npm install --no-audit --no-fund
+      - name: Gate tsc
+        run: |
+          npx tsc --noEmit --skipLibCheck > /tmp/tsc.txt 2>&1 || true
+          grep -E 'Cannot find (name|module)' /tmp/tsc.txt || echo GATE_OK
+          ! grep -E 'Cannot find (name|module)' /tmp/tsc.txt
+      - run: npm run build
+      - name: Commit pedaco
+        run: |
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git checkout -- package-lock.json 2>/dev/null || rm -f package-lock.json
+          git add src/App.tsx src/motores/visual-tapa-na-cara/playerAcoes.ts
+          git commit -m 'app handleSeek no motor visual'
+          git push
