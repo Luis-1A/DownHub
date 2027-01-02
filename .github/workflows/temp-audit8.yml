@@ -1,0 +1,14 @@
+name: temp-audit8
+on: push
+jobs:
+ a:
+  runs-on: ubuntu-latest
+  steps:
+   - uses: actions/checkout@v4
+   - run: |
+      python3 - <<'PY'
+      L=open('src/App.tsx').read().splitlines()
+      print('LINES',len(L))
+      for i,l in enumerate(L):
+       if i+1>=540: print(i+1,l[:180])
+      PY
