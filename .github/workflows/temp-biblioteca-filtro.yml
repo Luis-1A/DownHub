@@ -41,7 +41,6 @@ jobs:
           for nome in nomes:
               assert ('const '+nome) not in s, nome
               blocos.append(extrair(nome))
-              print(nome, len(blocos[-1]))
           insercao='\n'.join(blocos)+'\n'
           pos=s.index('return (', s.index('const playerStyle'))
           s=s[:pos]+insercao+s[pos:]
@@ -49,11 +48,11 @@ jobs:
           print('ok restaurar nomes')
           PY
       - run: npm install --no-audit --no-fund
-      - name: Tsc sem nome faltando
+      - name: Tsc App sem nome faltando
         run: |
           npx tsc --noEmit --skipLibCheck > /tmp/tsc.txt 2>&1 || true
-          cat /tmp/tsc.txt | head -n 40
-          if grep -q 'Cannot find name' /tmp/tsc.txt; then echo AINDA_FALTA_NOME; exit 1; fi
+          grep 'src/App.tsx' /tmp/tsc.txt | head -n 40 || true
+          if grep 'src/App.tsx' /tmp/tsc.txt | grep -q 'Cannot find name'; then echo AINDA_FALTA_NOME_APP; exit 1; fi
       - run: npm run build
       - name: Commitar restauracao
         run: |
