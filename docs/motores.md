@@ -58,6 +58,12 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Regra: um pedaco por commit, conferir icones/identificadores antes, deploy verde e teste real 200% antes do proximo; falhou, reverte so aquele commit e para na ultima versao boa.
 
 
+## Estado real em 02/01/2027 deps melhoria e oficial
+- Oficial conferido primeiro: ainda em branco, preso na versao quebrada 1e3e09a porque a Vercel esta em rate limit (checks 1/2 nos commits da restauracao 39759c1 em diante, Cloudflare sucesso). Quando liberar, o deploy pega o main atual ja restaurado; confirmar oficial como primeira acao.
+- FEITO corrigir deps melhorar arquivo local: melhorarArquivoLocal(file, deps) em melhoriaHelpers.ts, wrapper no App passando melhorando/cancelarMelhoriaRef/setters/dispararHumor/modoMelhoria. Gate tsc sem Cannot find name em App+melhoriaHelpers passou, build verde, copia Cloudflare testada com aviso topo-centro/hero/formulario. Gemini consultado. Workflow temporario apagado.
+- Pendente: estimativaVideoFoto em CriarVideoFoto (tsc), resto App/logo/paginas com gate tsc, backend Python endpoint a endpoint, ate 08/01/2027 17:44.
+
+
 ## Estado real em 02/01/2027 biblioteca filtro e restauracao
 - FEITO 6afca2b app biblioteca filtro motor: plataformasDaBiblioteca e filtrarItensBiblioteca em motores/site-casa-do-downhub/bibliotecaFiltro.ts. Correcoes pra frente sem reverter: 8d25c3b assinatura, 1e3e09a wrapper, 7bd5c5c restaurar nomes removidos app (ehFavorito, alternarFavorito, ratioConteudo, handleColar, handleUrlChange, handleFormatoChange, alternarTema) que tinham sumido em pedaco anterior e deixavam tela branca. Copia Cloudflare testada e voltou com aviso topo-centro/hero/formulario. Oficial aguardando deploy da restauracao na Vercel no momento deste registro; confirmar. Licao: build Vite nao pega nome indefinido, rodar tsc Cannot find name no App a cada pedaco. Pendente resto App/logo/paginas, backend Python endpoint a endpoint, ate 08/01/2027 17:44.
 
