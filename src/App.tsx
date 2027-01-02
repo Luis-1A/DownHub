@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, lazy } from 'react';
+import { limparHistoricoTotalDe } from './motores/biblioteca-gaveta-sem-fundo/historicoAcoes';
 import {
   Download,
   Play,
@@ -544,16 +545,7 @@ export function App() {
     });
   };
 
-  const limparHistoricoTotal = () => {
-    if (!window.confirm('Apagar todos os registros do histórico e dos favoritos deste aparelho?')) return;
-    setHistory([]);
-    setFavoritos([]);
-    limparBiblioteca().catch(() => {
-      setErroBiblioteca('Não consegui limpar a biblioteca neste navegador.');
-    });
-    dispararHumor('feliz', 'Histórico limpo!', 2500);
-  };
-
+  const limparHistoricoTotal = () => limparHistoricoTotalDe({setHistory,setFavoritos,limparBiblioteca,dispararHumor,falarContexto,salvarMemoriaUrso,lerMemoriaUrso,setErroBiblioteca,ContextoFala});
   const removerDoHistorico = (item: HistoryItem) => {
     setHistory((prev) => prev.filter((h) => h.id !== item.id));
     setFavoritos((prev) => prev.filter((f) => f.id !== item.id));
