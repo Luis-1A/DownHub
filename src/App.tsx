@@ -96,6 +96,7 @@ import { alternarTemaDe } from './motores/site-casa-do-downhub/tema';
 import { handleFormatoChangeDe } from './motores/site-casa-do-downhub/formato';
 import { handleUrlChangeDe } from './motores/site-casa-do-downhub/urlChange';
 import { handleColarDe } from './motores/site-casa-do-downhub/colar';
+import { alternarMelhoriaAutomaticaDe } from './motores/download-pega-tudo/alternarMelhoria';
 
 export function App() {
   const [url, setUrl] = useState('');
@@ -165,13 +166,7 @@ export function App() {
       return true;
     }
   });
-  const alternarMelhoriaAutomatica = () => {
-    setMelhoriaAutomatica((v) => {
-      const novo = !v;
-      try { localStorage.setItem('downhub:melhoria-automatica', novo ? '1' : '0'); } catch {}
-      return novo;
-    });
-  };
+  const alternarMelhoriaAutomatica = () => alternarMelhoriaAutomaticaDe({ melhoriaAutomatica, setMelhoriaAutomatica, dispararHumor });
   const [relatorioMelhoria, setRelatorioMelhoria] = useState<{
     motor: 'servidor' | 'navegador';
     modo: string;
