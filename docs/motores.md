@@ -440,3 +440,11 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Limpeza dos workflows temporarios commitada, conferir na proxima rodada.
 - Endpoint real testado: GET /api/batch sem links -> success:false, Lista de URLs necessaria. Esperado, vivo.
 - Falta: resto App/logo/paginas um pedaco por commit (JSX/hero/formulario/lote/resultado/carrossel/logo/paginas; nova auditoria do App), backend Python endpoint a endpoint com teste funcional mais profundo, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
+
+## Estado real em 02/01/2027 (auditoria App)
+
+- Oficial no ar colando/digitar confirmado; copia Cloudflare ok. Aviso amarelo/laranja topo-centro, logo, hero e formulario ok.
+- Auditoria temp-audit6 lida antes de apagar: App com 1241 linhas. Candidatos proximos: `aguardarTeddyAcordar` (linhas 305-310), `favoritoDaMidia` (460-472), `processarLote` (479-523), `processarLink` (524-658), `detectarBarras` (664-725), JSX/hero/formulario/lote/resultado/carrossel/logo/paginas a partir de ~800. Escolher menor seguro um por commit, gate tsc ampliado + build antes do commit do pedaco.
+- Limpeza da auditoria commitada, conferir na proxima rodada.
+- Endpoint real testado: GET /api/proxy sem URL -> URL necessaria e publica. Esperado, vivo.
+- Falta: resto App/logo/paginas, backend Python endpoint a endpoint com teste funcional mais profundo, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
