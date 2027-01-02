@@ -515,3 +515,6 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 
 ## Auditoria JSX 02/01/2027
 - App.tsx 707 linhas. JSX 580-707 majoritariamente componentes ja nos motores: Cabecalho, Hero, FormularioLink, Lote, Resultado, Rodape, DrawerHistorico, PaginaAtual, ModoAssistir, aviso YouTube. Inline restante menor: bloco musica da foto 629-663 e CriarVideoFoto/SeletorSomFoto 664-679. Proximo candidato seguro: extrair MusicaFoto inline para componente motor download com props. Oficial colando ok, endpoint Python /api/contador total 145. Workflows auditoria apagando.
+
+## MusicaFoto 02/01/2027
+- Commit 82e4a4b: bloco inline musica da publicacao extraido para src/motores/download-pega-tudo/MusicaFoto.tsx, deps musicaPublicacao/media/Music/Download/dispararHumor/mostrarAvisoMusicaFoto. Gate tsc ampliado sem Cannot find name/module/shorthand/type-as-value e build verdes antes commit. Tentativas v1 ancora && errada e v2 import nao inserido corrigidas pra frente sem reverter. Oficial colando ok, workflows temporarios apagados, endpoint /api/resolve vivo erro esperado sem URL.
