@@ -1,3 +1,4 @@
+import { olharParaDe } from './motores/teddy-urso-fofoqueiro/olharPara';
 import { falarContextoDe } from './motores/teddy-urso-fofoqueiro/falarContexto';
 import { handleUrsoClickDe } from './motores/teddy-urso-fofoqueiro/ursoClick';
 import React, { useState, useEffect, useRef, useMemo, useCallback, lazy } from 'react';
@@ -405,19 +406,7 @@ export function App() {
   }, []);
 
   // Pupil tracking logic: follow pointer or look at specific target
-  const olharPara = useCallback((x: number, y: number) => {
-    const pupilas = document.querySelectorAll<HTMLElement>('.pupila');
-    pupilas.forEach((p) => {
-      const parent = p.parentElement;
-      if (!parent) return;
-      const rect = parent.getBoundingClientRect();
-      const dx = x - (rect.left + rect.width / 2);
-      const dy = y - (rect.top + rect.height / 2);
-      const dist = Math.hypot(dx, dy) || 1;
-      const maxMove = Math.min(7, dist / 12);
-      p.style.transform = `translate(${(dx / dist) * maxMove}px, ${(dy / dist) * maxMove}px)`;
-    });
-  }, []);
+  const olharPara = (x: any, y: any) => olharParaDe({teddyRef}, x, y);
 
   const olharParaInput = useCallback(() => {
     if (inputRef.current) {
