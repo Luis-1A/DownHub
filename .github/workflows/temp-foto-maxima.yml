@@ -20,21 +20,21 @@ jobs:
           app_p = pathlib.Path('src/App.tsx')
           app = app_p.read_text()
           ini = app.index('  const baixarFotoMaxima = async () => {')
-          fim = app.index('  // Best video & audio download targets')
+          fim = app.index('  const bestAudioUrl =')
           bloco = app[ini:fim]
           assert 'melhorarFotoMaxima' in bloco
           linhas = [l[2:] if l.startswith('  ') else l for l in bloco.rstrip().split('\n')]
           corpo = '\n'.join(linhas)
-          deps = "export const baixarFotoMaxima = async (deps: { pode: boolean; fotoAtual: string | null; titulo: string | undefined; setFotoMaximaPct: (v: number | null) => void; cancelarFotoRef: { current: boolean }; dispararHumor: (...args: any[]) => void }) => {\n  const { fotoAtual, setFotoMaximaPct, cancelarFotoRef, dispararHumor } = deps;"
+          deps = "export const baixarFotoMaxima = async (deps: { pode: boolean; fotoAtual: string; titulo: string | undefined; setFotoMaximaPct: (v: number) => void; cancelarFotoRef: { current: AbortController | null }; dispararHumor: (...args: any[]) => void }) => {\n  const { fotoAtual, setFotoMaximaPct, cancelarFotoRef, dispararHumor } = deps;"
           corpo = corpo.replace('const baixarFotoMaxima = async () => {', deps, 1)
-          corpo = corpo.replace('if (!fotoAtual || fotoMaximaPct !== null) return;', 'if (!deps.pode || !fotoAtual) return;', 1)
-          corpo = corpo.replace("(media?.title || 'foto')", "(deps.titulo || 'foto')", 1)
+          corpo = corpo.replace('if (!media || !fotoAtual || fotoMaximaPct !== null) return;', 'if (!deps.pode) return;', 1)
+          corpo = corpo.replace("(media.title || 'foto')", "(deps.titulo || 'foto')", 1)
           corpo = corpo.replace("import('./motores/download-pega-tudo/melhorarFotoMaxima')", "import('./melhorarFotoMaxima')", 1)
           destino = pathlib.Path('src/motores/download-pega-tudo/quadroFoto.ts')
           atual = destino.read_text()
           assert 'baixarFotoMaxima' not in atual
           destino.write_text(atual.rstrip() + '\n\n// Foto em qualidade maxima (mesma logica do App, deps explicitas).\n' + corpo + '\n')
-          chamada = '  const baixarFotoMaxima = () => baixarFotoMaximaMotor({ pode: fotoMaximaPct === null, fotoAtual, titulo: media?.title, setFotoMaximaPct, cancelarFotoRef, dispararHumor });\n'
+          chamada = '  const baixarFotoMaxima = () => baixarFotoMaximaMotor({ pode: Boolean(media && fotoAtual && fotoMaximaPct === null), fotoAtual: fotoAtual || '', titulo: media?.title, setFotoMaximaPct, cancelarFotoRef, dispararHumor });\n'
           novo = app[:ini] + chamada + app[fim:]
           ancora = 'construirVideoFoto as construirVideoFotoMotor }'
           assert novo.count(ancora) == 1
