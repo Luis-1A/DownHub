@@ -89,3 +89,7 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 
 ## Estado real em 02/01/2027 foto maxima
 - baixarFotoMaxima FEITO no motor download-pega-tudo/quadroFoto.ts com wrapper no App; build verde antes do commit, copia Cloudflare testada com aviso topo-centro, hero e formulario. Workflow temporario apagado. Sem reverter: duas falhas de script corrigidas na mesma rodada. Oficial intacto, Vercel em rate limit, confirmar deploy quando liberar. Pendente: resto App/logo/paginas, backend Python endpoint a endpoint, ate 08/01/2027 17:44.
+
+
+## Estado real em 02/01/2027 helpers melhoria
+- FEITO em 3d32c4d app helpers melhoria motor: lerRelatorioHeader, dispararDownloadBlob, melhorarArquivoLocal, sondarDimensoes, dimensoesOk, duracaoOk em motores/download-pega-tudo/melhoriaHelpers.ts, wrappers no App. Gemini consultado. Build verde antes do commit, copia Cloudflare testada aviso topo-centro/hero/formulario, workflow temporario apagado. Oficial intacto, Vercel rate limit. Pendente resto App/logo/paginas, backend Python endpoint a endpoint, ate 08/01/2027 17:44.
