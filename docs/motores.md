@@ -58,6 +58,12 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Regra: um pedaco por commit, conferir icones/identificadores antes, deploy verde e teste real 200% antes do proximo; falhou, reverte so aquele commit e para na ultima versao boa.
 
 
+## Estado real em 02/01/2027 oficial voltou e estimativa foto
+- OFICIAL VOLTOU: https://downhub-five.vercel.app/ testado com aviso topo-centro, hero e formulario (Vercel liberou o deploy do main restaurado). Copia Cloudflare tambem ok.
+- FEITO corrigir estimativa video foto prop: estimativaVideoFoto desestruturada em CriarVideoFoto.tsx e definida/passada pelo App via estimativaVideoFotoTexto(tierDoAparelho(), duracao). Gate tsc sem Cannot find name em App+CriarVideoFoto passou, build verde. Gemini consultado. Workflow temporario apagado.
+- Pendente: resto App/logo/paginas com gate tsc, backend Python endpoint a endpoint, ate 08/01/2027 17:44.
+
+
 ## Estado real em 02/01/2027 deps melhoria e oficial
 - Oficial conferido primeiro: ainda em branco, preso na versao quebrada 1e3e09a porque a Vercel esta em rate limit (checks 1/2 nos commits da restauracao 39759c1 em diante, Cloudflare sucesso). Quando liberar, o deploy pega o main atual ja restaurado; confirmar oficial como primeira acao.
 - FEITO corrigir deps melhorar arquivo local: melhorarArquivoLocal(file, deps) em melhoriaHelpers.ts, wrapper no App passando melhorando/cancelarMelhoriaRef/setters/dispararHumor/modoMelhoria. Gate tsc sem Cannot find name em App+melhoriaHelpers passou, build verde, copia Cloudflare testada com aviso topo-centro/hero/formulario. Gemini consultado. Workflow temporario apagado.
