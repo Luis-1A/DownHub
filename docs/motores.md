@@ -57,6 +57,13 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Pendente dentro da semana: resto do `App.tsx` um pedaco por commit (hero/formulario, lote, resultado/carrossel, logo/paginas), backend Python endpoint a endpoint com teste real, `docs/motores.md` sempre no estado real. Nada fica de fora sem avisar o motivo.
 
 
+## Estado real em 02/01/2027 shim PlayerFotos e contador
+- Oficial confirmado inicio/fim aviso topo-centro hero formulario ok. Copia Cloudflare ok.
+- FEITO 5d32b17 app PlayerFotos direto do motor sem shim: imports src+testes para src/motores/visual-tapa-na-cara/PlayerFotos, shim src/components/PlayerFotos.tsx apagado. Gate tsc sem Cannot find name/module, build verde antes do commit. Gemini consultado.
+- Backend Python teste real: GET /api/contador no oficial ok:true total:144 periodo:144 ciclo:0 inicio 2026-12-28 fim 2027-01-12.
+- Workflow temp-shim-fotos apagado. Proximo shim: MesversarioFesta. Pendente ate 08/01/2027 17:44 resto App/logo/paginas, docs, backend Python, AI Studio quando cota liberar.
+
+
 ## Estado real em 02/01/2027 shim ModoAssistir e stream
 - Oficial confirmado inicio/fim aviso topo-centro hero formulario ok. Copia Cloudflare ok.
 - FEITO 0a79bfc app ModoAssistir direto do motor sem shim: imports src+testes para src/motores/visual-tapa-na-cara/ModoAssistir, shim src/components/ModoAssistir.tsx apagado. Gate tsc sem Cannot find name/module, build verde antes do commit. Gemini consultado.
