@@ -1,3 +1,4 @@
+import { AssistirArea } from './motores/visual-tapa-na-cara/AssistirArea';
 import { MusicaFoto } from './motores/download-pega-tudo/MusicaFoto';
 import { baixarMelhoradoDe } from './motores/download-pega-tudo/baixarMelhorado';
 import { baixarVideoDe } from './motores/download-pega-tudo/baixarVideo';
@@ -670,15 +671,7 @@ return (
          ============================================================ */}
 
       <HistoricoDrawer historyOpen={historyOpen} abaDrawer={abaDrawer} favoritos={favoritos} history={history} setHistoryOpen={setHistoryOpen} dispararHumor={dispararHumor} setAbaDrawer={setAbaDrawer} limparHistoricoTotal={limparHistoricoTotal} erroBiblioteca={erroBiblioteca} buscaBiblioteca={buscaBiblioteca} setBuscaBiblioteca={setBuscaBiblioteca} setLimiteLista={setLimiteLista} filtroPlataforma={filtroPlataforma} setFiltroPlataforma={setFiltroPlataforma} plataformasBiblioteca={plataformasBiblioteca} filtroData={filtroData} setFiltroData={setFiltroData} itensBiblioteca={itensBiblioteca} setAssistindo={setAssistindo} alternarFavorito={alternarFavorito} ehFavorito={ehFavorito} setUrl={setUrl} handleUrlChange={handleUrlChange} processarLink={processarLink} removerDoHistorico={removerDoHistorico} limiteLista={limiteLista} />
-      {assistindo && assistindo.itens.length > 0 && (
-        <ModoAssistir
-          itens={assistindo.itens}
-          indiceInicial={assistindo.indice}
-          ehFavorito={ehFavorito}
-          alternarFavorito={alternarFavorito}
-          fechar={() => setAssistindo(null)} remover={(item) => removerDoHistorico(item as HistoryItem)}
-        />
-      )}
+      <AssistirArea deps={{assistindo,ModoAssistir,ehFavorito,alternarFavorito,setAssistindo,removerDoHistorico}} />
     </div>
   );
 }
