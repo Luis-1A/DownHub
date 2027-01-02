@@ -1,0 +1,42 @@
+name: temp estimativa foto
+on: push
+permissions:
+  contents: write
+jobs:
+  mover:
+    if: contains(github.event.head_commit.message, 'workflow estimativa foto temp') || contains(github.event.head_commit.message, 'corrigir estimativa foto temp')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Corrigir estimativaVideoFoto prop
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          cf=pathlib.Path('src/motores/download-pega-tudo/CriarVideoFoto.tsx'); s=cf.read_text()
+          assert 'estimativaVideoFoto,' not in s.split('}: any)')[0]
+          s=s.replace('somVideoFoto,','somVideoFoto, estimativaVideoFoto,',1)
+          cf.write_text(s)
+          ap=pathlib.Path('src/App.tsx'); a=ap.read_text()
+          if 'estimativaVideoFoto={estimativaVideoFoto}' not in a:
+              assert '<CriarVideoFoto' in a
+              a=a.replace('<CriarVideoFoto','<CriarVideoFoto estimativaVideoFoto={estimativaVideoFoto}',1)
+              ap.write_text(a)
+          print('ok estimativa foto')
+          PY
+      - run: npm install --no-audit --no-fund
+      - name: Gate tsc nomes
+        run: |
+          npx tsc --noEmit --skipLibCheck > /tmp/tsc.txt 2>&1 || true
+          grep -E 'src/App.tsx|CriarVideoFoto' /tmp/tsc.txt | head -n 40 || true
+          if grep -E 'src/App.tsx|CriarVideoFoto' /tmp/tsc.txt | grep -q 'Cannot find name'; then echo FALTA_NOME; exit 1; fi
+      - run: npm run build
+      - name: Commitar pedaco
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add src/App.tsx src/motores/download-pega-tudo/CriarVideoFoto.tsx
+          git commit -m "corrigir estimativa video foto prop"
+          git push
