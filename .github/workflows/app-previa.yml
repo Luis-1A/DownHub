@@ -32,7 +32,7 @@ jobs:
           alvo = "import { InfoMidia } from './motores/visual-tapa-na-cara/InfoMidia';\n"
           assert alvo in saida
           saida = saida.replace(alvo, alvo + "import { PreviaMidia } from './motores/visual-tapa-na-cara/PreviaMidia';\n", 1)
-          assert saida.count('PreviaMidia') == 2
+          assert saida.count('PreviaMidia') == 3
           p.write_text(saida)
           print('ok', len(linhas), '->', len(saida.splitlines()))
           PY
