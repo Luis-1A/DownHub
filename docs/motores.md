@@ -424,3 +424,11 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Limpeza dos workflows temporarios commitada, conferir na proxima rodada.
 - Endpoint real testado: GET /api/contador -> ok:true, total:144, periodo:144, ciclo:0, inicio 2026-12-28, fim 2027-01-12. Vivo.
 - Falta: resto App/logo/paginas um pedaco por commit (dispararHumor, acordarTeddy, JSX), backend Python endpoint a endpoint com teste funcional mais profundo, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
+
+## Estado real em 02/01/2027 (dispararHumor)
+
+- Oficial no ar colando/digitar confirmado; copia Cloudflare ok. Aviso amarelo/laranja topo-centro, logo, hero e formulario ok.
+- `dispararHumor` movido do App para `src/motores/teddy-urso-fofoqueiro/dispararHumor.ts` como `dispararHumorDe(deps, ...args)`, params reais `novoHumor, fala, duracaoMs`, dep real incluindo `humorBaseRef`, wrapper mantendo nome no App. Commit `db89232`. Gate tsc ampliado sem Cannot find name/module/shorthand/type-as-value e build verdes antes do commit do pedaco. Tentativas anteriores falharam no gate por params/deps incompletos; corrigido pra frente sem reverter.
+- Limpeza dos workflows temporarios commitada, conferir na proxima rodada.
+- Endpoint real testado: GET /api/resolve sem URL -> success:false, Por favor, insira uma URL valida. Esperado, vivo.
+- Falta: resto App/logo/paginas um pedaco por commit (acordarTeddy, JSX), backend Python endpoint a endpoint com teste funcional mais profundo, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
