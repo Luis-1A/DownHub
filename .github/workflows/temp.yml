@@ -1,0 +1,30 @@
+name: temp
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/temp.yml']
+permissions:
+  contents: write
+jobs:
+  centro:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/motores/site-casa-do-downhub/AvisoAtualizacao.tsx'); s=p.read_text()
+          old="bottom: 'max(16px, env(safe-area-inset-bottom))', transform: 'translateX(-50%)'"
+          assert s.count(old)==1, s.count(old)
+          assert "pointerEvents: 'none'" in s and "pointerEvents: 'auto'" in s and 'localStorage' not in s
+          s=s.replace(old,"top: '50%', transform: 'translate(-50%, -50%)'")
+          assert 'bottom:' not in s
+          p.write_text(s); print('ok')
+          PY
+          git config user.name actions-user
+          git config user.email actions@github.com
+          git add src/motores/site-casa-do-downhub/AvisoAtualizacao.tsx
+          git commit -m 'aviso atualizacao centro tela'
+          git push
