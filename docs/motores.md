@@ -52,6 +52,14 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 ## Estado real em 01/01/2027 (main apos a41461f)
 - Prazo do Luis: 1 semana, ate 08/01/2027 17:44 America/Sao_Paulo, com calma e sem falhas.
 - `site-casa-do-downhub` cabecalho: 1a2b21f falhou ao abrir menu (faltavam imports `Film` e `Music`), revertido em 6894038; refeito conferindo icones em 9b83693 `CabecalhoSite.tsx` e passou no teste real 200% (menu, Audio/Video, historico 32, previa parada play central, carrossel 9, baixar melhoria 720x900 para 900x1124).
+
+
+## Estado real em 02/01/2027 instalarApp
+- Oficial confirmado inicio/fim: aviso topo-centro, logo, hero e formulario ok. Copia Cloudflare ok.
+- FEITO ef3d636 app instalarApp no motor site: instalarAppDe(deps) em src/motores/site-casa-do-downhub/instalarApp.ts, wrapper no App. Gate tsc sem Cannot find name/module e build verdes antes do commit, primeira tentativa. Gemini consultado; AI Studio em cota.
+- Workflows temp-instalar-app e temp-clean-instalar apagados.
+- Endpoint teste real 02/01: GET /api/batch sem urls respondeu success:false Lista de URLs necessaria (esperado, vivo).
+- Pendente ate 08/01/2027 17:44: nova auditoria resto App/logo/paginas um pedaco por commit com gate tsc, docs estado real, backend Python endpoint a endpoint, AI Studio quando cota liberar.
 - `site-casa-do-downhub` historico FEITO edc0211: `HistoricoDrawer.tsx` (icones X, Trash2, Star, Play, Download), passou 200%.
 
 
