@@ -95,6 +95,7 @@ import { calcularRatioConteudo } from './motores/visual-tapa-na-cara/especificac
 import { alternarTemaDe } from './motores/site-casa-do-downhub/tema';
 import { handleFormatoChangeDe } from './motores/site-casa-do-downhub/formato';
 import { handleUrlChangeDe } from './motores/site-casa-do-downhub/urlChange';
+import { handleColarDe } from './motores/site-casa-do-downhub/colar';
 
 export function App() {
   const [url, setUrl] = useState('');
@@ -1308,34 +1309,7 @@ const playerStyle = useMemo(() => playerStyleDe(aspectRatio, recorteConteudo), [
 const ehFavorito = (url: string) => ehFavoritoDe(favoritos, url);
 const alternarFavorito = (item: HistoryItem) => alternarFavoritoDe({ ehFavorito, setFavoritos, setHistory, salvarRegistro, setErroBiblioteca, salvarMemoriaUrso, registrarFavorito, lerMemoriaUrso, falarContexto, dispararHumor }, item);
 const ratioConteudo = calcularRatioConteudo(aspectRatio, recorteConteudo);
-const handleColar = async () => {
-    try {
-      const text = await navigator.clipboard.readText();
-      if (text && text.trim()) {
-        const clean = text.trim();
-        setUrl(clean);
-        setError(null);
-        olharParaInput();
-        if (/^https?:\/\//i.test(clean)) acordarTeddy();
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-
-        if (isYouTubeUrl(clean)) {
-          setMostrarAvisoYouTube(true);
-          dispararHumor('triste', YOUTUBE_AVISO_URSO, 12000);
-        } else setMostrarAvisoYouTube(false);
-        const rede = detectarRede(clean);
-        if (rede) {
-          falarContexto(`plataformaDetectada:${plataformaUrso(rede)}` as ContextoFala, 8000);
-        } else {
-          falarContexto('colouLink', 8000);
-        }
-      }
-    } catch {
-      setError('Não foi possível acessar a área de transferência. Cole o link manualmente no campo.');
-      dispararHumor('confuso', 'Toque no campo e cole o link', 6000);
-    }
-  };
+const handleColar = () => handleColarDe({ setUrl, olharParaInput, dispararHumor, setError, acordarTeddy, setCopied, isYouTubeUrl, setMostrarAvisoYouTube, YOUTUBE_AVISO_URSO, detectarRede, falarContexto, plataformaUrso, ContextoFala });
 const handleUrlChange = (val: any) => handleUrlChangeDe({ setUrl, setError, olharParaInput, teddyRef, dispararHumor, acordarTeddy, isYouTubeUrl, setMostrarAvisoYouTube, YOUTUBE_AVISO_URSO, detectarRede, falarContexto, plataformaUrso, ContextoFala }, val);
 const handleFormatoChange = (novoFormato: any) => handleFormatoChangeDe({ setFormato, dispararHumor }, novoFormato);
 const alternarTema = () => alternarTemaDe({ tema, setTema, dispararHumor });
