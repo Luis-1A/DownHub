@@ -57,6 +57,13 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Pendente dentro da semana: resto do `App.tsx` um pedaco por commit (hero/formulario, lote, resultado/carrossel, logo/paginas), backend Python endpoint a endpoint com teste real, `docs/motores.md` sempre no estado real. Nada fica de fora sem avisar o motivo.
 
 
+## Estado real em 02/01/2027 alternarFavorito
+- Oficial inicio/fim ok aviso topo-centro logo hero formulario. Copia Cloudflare ok.
+- FEITO e2e6099 app alternarFavorito no motor biblioteca: alternarFavoritoDe(deps,item) em favoritos.ts, deps reais ehFavorito/setFavoritos/setHistory/salvarRegistro/setErroBiblioteca/salvarMemoriaUrso/registrarFavorito/lerMemoriaUrso/falarContexto/dispararHumor, wrapper no App. Primeira tentativa falhou assert removerRegistro inexistente, corrigido pra frente sem reverter lendo log. Gate tsc sem Cannot find name/module e build verdes antes commit. Gemini consultado; AI Studio em cota.
+- Workflows temp-altfav/temp-altfav2 apagados. Endpoint GET /api/batch success:false Lista de URLs necessaria (vivo esperado).
+- Pendente ate 08/01/2027 17:44 resto App/logo/paginas, docs, backend Python funcional, AI Studio liberar.
+
+
 ## Estado real em 02/01/2027 ehFavorito
 - Oficial confirmado inicio/fim aviso topo-centro logo hero formulario ok. Copia Cloudflare ok.
 - FEITO 9cb3fdb app ehFavorito no motor biblioteca: ehFavoritoDe em src/motores/biblioteca-gaveta-sem-fundo/favoritos.ts, wrapper ehFavorito no App. Primeira tentativa temp-fav falhou assert de indentacao (0), corrigido pra frente sem reverter com temp-fav2 por linha. Gate tsc sem Cannot find name/module e build verdes antes commit. Gemini consultado; AI Studio em cota.
