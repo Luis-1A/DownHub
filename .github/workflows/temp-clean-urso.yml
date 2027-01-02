@@ -1,0 +1,14 @@
+name: temp-clean-urso
+on: {push: {paths: ['.github/workflows/temp-clean-urso.yml']}}
+permissions: {contents: write}
+jobs:
+  limpar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git rm -f .github/workflows/temp-urso-click.yml .github/workflows/temp-urso-click2.yml .github/workflows/temp-clean-urso.yml
+          git commit -m 'limpeza workflows temporarios urso'
+          git push
