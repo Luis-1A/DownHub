@@ -82,7 +82,7 @@ import { InfoMidia } from './motores/visual-tapa-na-cara/InfoMidia';
 import { PreviaMidia } from './motores/visual-tapa-na-cara/PreviaMidia';
 import { BotoesFoto } from './motores/download-pega-tudo/BotoesFoto';
 import { CriarVideoFoto } from './motores/download-pega-tudo/CriarVideoFoto';
-import { quadroSequencia, desenharFoto9x16, tierDoAparelho, estimativaVideoFotoTexto, resolverSomVideoFoto, baixarVideoFotoPronto, construirVideoFotoMediaRecorder as construirVideoFotoMediaRecorderMotor } from './motores/download-pega-tudo/quadroFoto';
+import { quadroSequencia, desenharFoto9x16, tierDoAparelho, estimativaVideoFotoTexto, resolverSomVideoFoto, baixarVideoFotoPronto, construirVideoFotoMediaRecorder as construirVideoFotoMediaRecorderMotor, construirVideoFotoFfmpeg as construirVideoFotoFfmpegMotor } from './motores/download-pega-tudo/quadroFoto';
 
 const NOME_URSO = 'Teddy';
 
@@ -1091,50 +1091,7 @@ export function App() {
   // Camada 2: ffmpeg.wasm single-thread, motor so baixa neste clique
   // (depois fica em cache). MP4 H.264+AAC garantido pra aparelho sem
   // WebCodecs/AAC. Retorna false se falhar, pra cair no MediaRecorder.
-  const construirVideoFotoFfmpeg = async (): Promise<boolean> => {
-    if (!media || !fotoAtual) return false;
-    setConstruindoVideo(true);
-    setErroVideoFoto(null);
-    setVideoFotoUrl(null);
-    setProgressoVideoFoto(0);
-    dispararHumor('pensando', 'Montando seu vídeo das fotos… 🎬');
-    try {
-      const fotos = await Promise.all(fotosPublicacao.map(async (src) => {
-        const r = await fetch(src);
-        if (!r.ok) throw new Error('foto');
-        return r.blob();
-      }));
-      let audio: Blob | null = null;
-      if (somVideoFoto) {
-        const r = await fetch(somVideoFoto);
-        if (!r.ok) throw new Error('audio'); // nunca mudo fingindo musica
-        audio = await r.blob();
-      }
-      const { montarFotoFfmpeg } = await import('./motores/download-pega-tudo/montarFotoFfmpeg');
-      const blob = await montarFotoFfmpeg({
-        fotos,
-        audio,
-        duracaoSeg: Math.max(1, Math.min(60, duracaoVideoFoto)),
-        largura: tierAparelho === 'fraco' ? 540 : 720,
-        altura: tierAparelho === 'fraco' ? 960 : 1280,
-        fps: tierAparelho === 'fraco' ? 15 : tierAparelho === 'medio' ? 24 : 30,
-        aoProgresso: (pct, etapa) => {
-          if (etapa === 'baixando-motor') dispararHumor('pensando', 'Baixando o motor de montagem (só na primeira vez)… 🎬');
-          else setProgressoVideoFoto(pct);
-        },
-      });
-      setVideoFotoExt('mp4');
-      baixarVideoFotoProntoLocal(blob, 'mp4');
-      setProgressoVideoFoto(100);
-      dispararHumor('festa', audio ? 'Vídeo montado com som! 🎬🎵' : 'Vídeo montado! 🎬', 4000);
-      return true;
-    } catch {
-      return false;
-    } finally {
-      setConstruindoVideo(false);
-    }
-  };
-
+  const construirVideoFotoFfmpeg = () => construirVideoFotoFfmpegMotor({ podeMontar: Boolean(media && fotoAtual), fotosPublicacao, duracaoVideoFoto, somVideoFoto, tierAparelho, setConstruindoVideo, setErroVideoFoto, setVideoFotoUrl, setProgressoVideoFoto, setVideoFotoExt, dispararHumor, baixarVideoFotoProntoLocal });
   const construirVideoFoto = async () => {
     if (!media || !fotoAtual || construindoVideo) return;
     const W = window as any;

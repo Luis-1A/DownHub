@@ -157,3 +157,49 @@ export const construirVideoFotoMediaRecorder = async (deps: { podeMontar: boolea
     setConstruindoVideo(false);
   }
 };
+
+// Camada 2: ffmpeg.wasm (mesma logica do App, deps explicitas).
+export const construirVideoFotoFfmpeg = async (deps: { podeMontar: boolean; fotosPublicacao: string[]; duracaoVideoFoto: number; somVideoFoto: string; tierAparelho: 'fraco' | 'medio' | 'forte'; setConstruindoVideo: (v: boolean) => void; setErroVideoFoto: (v: string | null) => void; setVideoFotoUrl: (v: string | null) => void; setProgressoVideoFoto: (v: number) => void; setVideoFotoExt: (v: 'mp4' | 'webm') => void; dispararHumor: (...args: any[]) => void; baixarVideoFotoProntoLocal: (blob: Blob, ext: string) => void }): Promise<boolean> => {
+  const { fotosPublicacao, duracaoVideoFoto, somVideoFoto, tierAparelho, setConstruindoVideo, setErroVideoFoto, setVideoFotoUrl, setProgressoVideoFoto, setVideoFotoExt, dispararHumor, baixarVideoFotoProntoLocal } = deps;
+  if (!deps.podeMontar) return false;
+  setConstruindoVideo(true);
+  setErroVideoFoto(null);
+  setVideoFotoUrl(null);
+  setProgressoVideoFoto(0);
+  dispararHumor('pensando', 'Montando seu vídeo das fotos… 🎬');
+  try {
+    const fotos = await Promise.all(fotosPublicacao.map(async (src) => {
+      const r = await fetch(src);
+      if (!r.ok) throw new Error('foto');
+      return r.blob();
+    }));
+    let audio: Blob | null = null;
+    if (somVideoFoto) {
+      const r = await fetch(somVideoFoto);
+      if (!r.ok) throw new Error('audio'); // nunca mudo fingindo musica
+      audio = await r.blob();
+    }
+    const { montarFotoFfmpeg } = await import('./montarFotoFfmpeg');
+    const blob = await montarFotoFfmpeg({
+      fotos,
+      audio,
+      duracaoSeg: Math.max(1, Math.min(60, duracaoVideoFoto)),
+      largura: tierAparelho === 'fraco' ? 540 : 720,
+      altura: tierAparelho === 'fraco' ? 960 : 1280,
+      fps: tierAparelho === 'fraco' ? 15 : tierAparelho === 'medio' ? 24 : 30,
+      aoProgresso: (pct, etapa) => {
+        if (etapa === 'baixando-motor') dispararHumor('pensando', 'Baixando o motor de montagem (só na primeira vez)… 🎬');
+        else setProgressoVideoFoto(pct);
+      },
+    });
+    setVideoFotoExt('mp4');
+    baixarVideoFotoProntoLocal(blob, 'mp4');
+    setProgressoVideoFoto(100);
+    dispararHumor('festa', audio ? 'Vídeo montado com som! 🎬🎵' : 'Vídeo montado! 🎬', 4000);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    setConstruindoVideo(false);
+  }
+};
