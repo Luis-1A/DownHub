@@ -51,6 +51,15 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 
 ## Estado real em 01/01/2027 (main apos a41461f)
 - Prazo do Luis: 1 semana, ate 08/01/2027 17:44 America/Sao_Paulo, com calma e sem falhas.
+
+
+## Estado real em 02/01/2027 (auditoria lida, falarContexto)
+
+- Auditoria temp-audit5 LIDA: App com 1319 linhas. Candidatos seguintes: teddyAcordou, olharPara, handleVideoMetadata, dispararHumor, acordarTeddy.
+- falarContexto movido para src/motores/teddy-urso-fofoqueiro/falarContexto.ts como falarContextoDe(deps, contexto, duracaoMs) em abdaae9; wrapper useCallback no App. Deps reais: dispararHumor, salvarMemoriaUrso, lerMemoriaUrso, proximaFala, humor, humorDoContexto. Gate tsc sem Cannot find name/module e build verdes antes do commit. Oficial e copia Cloudflare ok, aviso topo-centro presente.
+- Limpeza temp-audit5/temp-falar-contexto/temp-falar-contexto2 commitada, na fila do Actions; conferir na proxima rodada.
+- Endpoint real: GET /api/contador ok:true total:144.
+- Pendente resto App/logo/paginas, backend com midia real, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
 - `site-casa-do-downhub` cabecalho: 1a2b21f falhou ao abrir menu (faltavam imports `Film` e `Music`), revertido em 6894038; refeito conferindo icones em 9b83693 `CabecalhoSite.tsx` e passou no teste real 200% (menu, Audio/Video, historico 32, previa parada play central, carrossel 9, baixar melhoria 720x900 para 900x1124).
 
 
