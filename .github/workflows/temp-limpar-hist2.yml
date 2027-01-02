@@ -1,0 +1,42 @@
+name: temp-limpar-hist2
+on: {push: {paths: ['.github/workflows/temp-limpar-hist2.yml']}}
+permissions: {contents: write}
+jobs:
+  mover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 20}
+      - name: Mover limpar historico
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/App.tsx'); ls=p.read_text().splitlines(True)
+          i=next(n for n,l in enumerate(ls) if 'const limparHistoricoTotal' in l)
+          j=next(n for n in range(i+1,len(ls)) if 'const removerDoHistorico' in ls[n])
+          bloco=[l for l in ls[i:j] if l.strip()]; assert len(bloco)<20, bloco
+          corpo=bloco[1:-1] if bloco[-1].strip() in ('};','}') else bloco[1:]
+          deps='setHistory,setFavoritos,limparBiblioteca,dispararHumor,falarContexto,salvarMemoriaUrso,lerMemoriaUrso,setErroBiblioteca,ContextoFala'
+          alvo=Path('src/motores/biblioteca-gaveta-sem-fundo/historicoAcoes.ts')
+          alvo.write_text('export const limparHistoricoTotalDe = (deps: any) => { const {'+deps+'} = deps;\n'+''.join(corpo)+'};\n')
+          ls[i:j]=['  const limparHistoricoTotal = () => limparHistoricoTotalDe({'+deps+'});\n']
+          k=next(n for n,l in enumerate(ls) if l.startswith('import'))
+          ls.insert(k+1,"import { limparHistoricoTotalDe } from './motores/biblioteca-gaveta-sem-fundo/historicoAcoes';\n")
+          p.write_text(''.join(ls))
+          PY
+      - run: npm install --no-audit --no-fund
+      - name: Gate tsc
+        run: |
+          npx tsc --noEmit --skipLibCheck > /tmp/tsc.txt 2>&1 || true
+          cat /tmp/tsc.txt
+          ! grep -E 'Cannot find (name|module)' /tmp/tsc.txt
+      - run: npm run build
+      - name: Commit pedaco
+        run: |
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git checkout -- package-lock.json 2>/dev/null || rm -f package-lock.json
+          git add src/App.tsx src/motores/biblioteca-gaveta-sem-fundo/historicoAcoes.ts
+          git commit -m 'app limparHistoricoTotal no motor biblioteca'
+          git push
