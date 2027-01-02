@@ -56,6 +56,16 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - `site-casa-do-downhub` fundo FEITO a41461f: `FundoCenario.tsx` (aurora, floresta, vagalumes, sem props), passou 200%.
 
 
+## Estado real em 02/01/2027 limparHistoricoTotal
+- Oficial confirmado inicio/fim: aviso topo-centro, logo, hero e formulario ok. Copia Cloudflare ok.
+- Auditoria temp-audit3 lida: App 1433 linhas; candidatos pequenos mapeados (removerDoHistorico, copiarLinkDireto, instalarApp, toggleMute, toggleFullscreen).
+- FEITO 6fdfe6b app limparHistoricoTotal no motor biblioteca: limparHistoricoTotalDe(deps) em src/motores/biblioteca-gaveta-sem-fundo/historicoAcoes.ts, wrapper no App. Gate tsc sem Cannot find name/module e build verdes antes do commit. Gemini consultado; AI Studio em cota.
+- Falha corrigida pra frente sem reverter: fecho duplicado por linha em branco no bloco; resolvido filtrando linhas vazias.
+- Workflows temp-audit3, temp-limpar-hist e temp-limpar-hist2 apagados.
+- Endpoint teste real 02/01: GET /api/proxy sem URL respondeu URL necessaria e publica (esperado, vivo).
+- Pendente ate 08/01/2027 17:44: resto App/logo/paginas um pedaco por commit com gate tsc, docs estado real, backend Python endpoint a endpoint com teste real, AI Studio quando cota liberar.
+
+
 ## Estado real em 02/01/2027 handleColar
 - Oficial inicio/fim ok aviso topo-centro logo hero formulario. Copia Cloudflare ok.
 - FEITO 7443f65 app handleColar no motor site: handleColarDe(deps) async em site-casa-do-downhub/colar.ts, deps reais setUrl/olharParaInput/dispararHumor/setError/acordarTeddy/setCopied/isYouTubeUrl/setMostrarAvisoYouTube/YOUTUBE_AVISO_URSO/detectarRede/falarContexto/plataformaUrso/ContextoFala, wrapper no App. Tentativa falhou deps, corrigido pra frente sem reverter. Gate tsc sem Cannot find name/module e build verdes antes commit. Gemini consultado; AI Studio em cota.
