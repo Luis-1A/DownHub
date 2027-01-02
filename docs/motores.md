@@ -416,3 +416,11 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Oficial e copia no ar: aviso amarelo/laranja topo-centro, logo, hero e formulario. Limpeza dos workflows temporarios commitada, conferir na proxima rodada.
 - Endpoint real testado: GET /api/stream sem fonte -> Fonte nao suportada. Esperado, vivo.
 - Falta: confirmar colar no oficial pos-deploy, resto App/logo/paginas um pedaco por commit (dispararHumor, acordarTeddy, resolverEsperaTeddy, JSX), backend Python endpoint a endpoint com teste funcional mais profundo, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
+
+## Estado real em 02/01/2027 (resolverEsperaTeddy + colar oficial ok)
+
+- Colar e digitar CONFIRMADOS no oficial apos deploy da correcao `0817dcb`: link colado entrou no campo, Teddy farejou TikTok, digitar tambem entrou. Copia Cloudflare tambem ok. Aviso amarelo/laranja topo-centro, logo, hero e formulario ok nos dois.
+- `resolverEsperaTeddy` movido do App para `src/motores/teddy-urso-fofoqueiro/resolverEsperaTeddy.ts` como `resolverEsperaTeddyDe(deps, ...args)`, dep real `teddyWakeWaitRef`, wrapper mantendo nome no App. Commit `e643af9`. Gate tsc ampliado sem Cannot find name/module/shorthand/type-as-value e build verdes antes do commit do pedaco. Primeira tentativa falhou no gate por dep incompleta; corrigido pra frente sem reverter.
+- Limpeza dos workflows temporarios commitada, conferir na proxima rodada.
+- Endpoint real testado: GET /api/contador -> ok:true, total:144, periodo:144, ciclo:0, inicio 2026-12-28, fim 2027-01-12. Vivo.
+- Falta: resto App/logo/paginas um pedaco por commit (dispararHumor, acordarTeddy, JSX), backend Python endpoint a endpoint com teste funcional mais profundo, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
