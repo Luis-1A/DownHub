@@ -488,3 +488,11 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Workflows temporarios apagados (Actions: No workflows found).
 - Endpoint real: GET /api/batch sem links -> lista de URLs necessaria. Esperado, vivo.
 - Falta: JSX/logo/paginas do App, backend teste funcional mais profundo, AI Studio quando liberar. Prazo 08/01/2027 17:44.
+
+## Estado real em 02/01/2027 (auditoria resto App)
+
+- Oficial no ar colando confirmado; aviso topo-centro, logo, hero e formulario ok.
+- Auditoria somente leitura lida: App com 1000 linhas. Resto principal: `baixarMelhorado` (559-802), `baixarVideo` (809-866), JSX (878-1000) com Cabecalho, hero, formulario, lote, resultado, Rodape, DrawerHistorico, PaginaAtual, ModoAssistir e aviso YouTube.
+- Proximo menor pedaco seguro sugerido: `baixarVideo` (809-866) antes do JSX, um commit, gate tsc ampliado + build.
+- Workflows temporarios apagados. Endpoint real: GET /api/proxy sem URL -> URL necessaria e publica. Esperado, vivo.
+- Falta: baixarVideo, baixarMelhorado, JSX/logo/paginas, backend teste funcional mais profundo, AI Studio quando liberar. Prazo 08/01/2027 17:44.
