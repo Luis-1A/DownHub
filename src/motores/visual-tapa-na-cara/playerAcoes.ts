@@ -12,3 +12,37 @@ export const toggleFullscreenDe = (deps: any) => { const {playerContainerRef} = 
       document.exitFullscreen().catch(() => {});
     }
 };
+export const togglePlayDe =  (deps: any) => { const {videoRef, isPlaying, setIsPlaying, dispararHumor, playPromiseRef} = deps;
+    const video = videoRef.current;
+    if (!video) return;
+
+    if (video.paused) {
+      const promise = video.play();
+      if (promise !== undefined) {
+        playPromiseRef.current = promise;
+        promise
+          .then(() => {
+            playPromiseRef.current = null;
+          })
+          .catch((err: any) => {
+            playPromiseRef.current = null;
+            // Catch AbortError when play was cleanly interrupted by pause
+            if (err?.name !== 'AbortError') {
+              console.warn('Playback notice:', err?.message || err);
+            }
+          });
+      }
+    } else {
+      if (playPromiseRef.current) {
+        playPromiseRef.current
+          .then(() => {
+            if (videoRef.current && !videoRef.current.paused) {
+              videoRef.current.pause();
+            }
+          })
+          .catch(() => {});
+      } else {
+        video.pause();
+      }
+    }
+};

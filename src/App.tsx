@@ -2,7 +2,7 @@ import { handleUrsoClickDe } from './motores/teddy-urso-fofoqueiro/ursoClick';
 import React, { useState, useEffect, useRef, useMemo, useCallback, lazy } from 'react';
 import { instalarAppDe } from './motores/site-casa-do-downhub/instalarApp';
 import { copiarLinkDiretoDe } from './motores/site-casa-do-downhub/copiarLink';
-import { toggleMuteDe, toggleFullscreenDe } from './motores/visual-tapa-na-cara/playerAcoes';
+import { toggleMuteDe, toggleFullscreenDe, togglePlayDe } from './motores/visual-tapa-na-cara/playerAcoes';
 import { limparHistoricoTotalDe, removerDoHistoricoDe, salvarNoHistoricoDe } from './motores/biblioteca-gaveta-sem-fundo/historicoAcoes';
 import {
   Download,
@@ -801,40 +801,7 @@ const favoritoDaMidia = (m: ExtractedMedia): HistoryItem => ({
   };
 
   // Video playback controls with interruption-safe promise handling
-  const togglePlay = () => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    if (video.paused) {
-      const promise = video.play();
-      if (promise !== undefined) {
-        playPromiseRef.current = promise;
-        promise
-          .then(() => {
-            playPromiseRef.current = null;
-          })
-          .catch((err: any) => {
-            playPromiseRef.current = null;
-            // Catch AbortError when play was cleanly interrupted by pause
-            if (err?.name !== 'AbortError') {
-              console.warn('Playback notice:', err?.message || err);
-            }
-          });
-      }
-    } else {
-      if (playPromiseRef.current) {
-        playPromiseRef.current
-          .then(() => {
-            if (videoRef.current && !videoRef.current.paused) {
-              videoRef.current.pause();
-            }
-          })
-          .catch(() => {});
-      } else {
-        video.pause();
-      }
-    }
-  };
+  const togglePlay =  () => togglePlayDe({videoRef, isPlaying, setIsPlaying, dispararHumor, playPromiseRef});
 
   const toggleMute = () => toggleMuteDe({videoRef, isMuted, setIsMuted});
 
