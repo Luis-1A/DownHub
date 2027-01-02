@@ -87,6 +87,7 @@ import { SeletorSomFoto } from './motores/download-pega-tudo/SeletorSomFoto';
 import { quadroSequencia, desenharFoto9x16, tierDoAparelho, estimativaVideoFotoTexto, resolverSomVideoFoto, baixarVideoFotoPronto, construirVideoFotoMediaRecorder as construirVideoFotoMediaRecorderMotor, construirVideoFotoFfmpeg as construirVideoFotoFfmpegMotor, construirVideoFoto as construirVideoFotoMotor, baixarFotoMaxima as baixarFotoMaximaMotor } from './motores/download-pega-tudo/quadroFoto';
 import { lerRelatorioHeader as lerRelatorioHeaderMotor, dispararDownloadBlob as dispararDownloadBlobMotor, melhorarArquivoLocal as melhorarArquivoLocalMotor, sondarDimensoes as sondarDimensoesMotor, dimensoesOk as dimensoesOkMotor, duracaoOk as duracaoOkMotor } from './motores/download-pega-tudo/melhoriaHelpers';
 import { calcularBestVideoUrl, calcularBestAudioUrl } from './motores/download-pega-tudo/urlsMelhores';
+import { plataformasDaBiblioteca, filtrarItensBiblioteca } from './motores/site-casa-do-downhub/bibliotecaFiltro';
 
 const NOME_URSO = 'Teddy';
 
@@ -579,128 +580,9 @@ export function App() {
   const redeDetectada = useMemo(() => detectarRede(url.trim()), [url]);
 
   // Biblioteca: lista da aba atual com busca/filtros, do mais novo pro antigo.
-  const plataformasBiblioteca = useMemo(
-    () => [...new Set(history.map((h) => h.platformLabel).filter(Boolean))].sort(),
-    [history]
-  );
-  const itensBiblioteca = useMemo(() => {
-    const base = abaDrawer === 'favoritos' ? favoritos : history;
-    const busca = buscaBiblioteca.trim().toLowerCase();
-    return base.filter((item) => {
-      if (busca && !`${item.title} ${item.platformLabel} ${item.url}`.toLowerCase().includes(busca)) return false;
-      if (filtroPlataforma && item.platformLabel !== filtroPlataforma) return false;
-      if (filtroData) {
-        const dia = new Date(item.timestamp);
-        const iso = `${dia.getFullYear()}-${String(dia.getMonth() + 1).padStart(2, '0')}-${String(dia.getDate()).padStart(2, '0')}`;
-        if (iso !== filtroData) return false;
-      }
-      return true;
-    });
-  }, [abaDrawer, favoritos, history, buscaBiblioteca, filtroPlataforma, filtroData]);
-
-  // Handle URL change - gives clear friendly guidance with generous time
-  const handleUrlChange = (val: string) => {
-    setUrl(val);
-    setError(null);
-    olharParaInput();
-
-    const clean = val.trim();
-    if (!clean) {
-      if (teddyRef.current === 'acordado') dispararHumor('feliz', 'Oi! Cole um link aqui 👇', 10000);
-      return;
-    }
-    if (/^https?:\/\//i.test(clean)) acordarTeddy(); // acorda e baixa junto, sem travar
-    // O urso avisa na hora: YouTube fora do ar, sem nem tentar baixar.
-    if (isYouTubeUrl(clean)) {
-      setMostrarAvisoYouTube(true);
-      dispararHumor('triste', YOUTUBE_AVISO_URSO, 12000);
-    } else setMostrarAvisoYouTube(false);
-    const rede = detectarRede(clean);
-    if (rede) {
-      falarContexto(`plataformaDetectada:${plataformaUrso(rede)}` as ContextoFala, 8000);
-    } else if (/^https?:\/\/[^\s/]+\.[^\s/]+\/\S+/.test(clean)) {
-      // Só com link completo (com caminho): durante a digitação a URL
-      // parcial não faz o urso falar genérico antes da plataforma casar.
-      dispararHumor('atento', 'Esse site eu posso tentar!', 8000);
-    }
-  };
-
-  // Clipboard Paste handler
-  const handleColar = async () => {
-    try {
-      const text = await navigator.clipboard.readText();
-      if (text && text.trim()) {
-        const clean = text.trim();
-        setUrl(clean);
-        setError(null);
-        olharParaInput();
-        if (/^https?:\/\//i.test(clean)) acordarTeddy();
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-
-        if (isYouTubeUrl(clean)) {
-          setMostrarAvisoYouTube(true);
-          dispararHumor('triste', YOUTUBE_AVISO_URSO, 12000);
-        } else setMostrarAvisoYouTube(false);
-        const rede = detectarRede(clean);
-        if (rede) {
-          falarContexto(`plataformaDetectada:${plataformaUrso(rede)}` as ContextoFala, 8000);
-        } else {
-          falarContexto('colouLink', 8000);
-        }
-      }
-    } catch {
-      setError('Não foi possível acessar a área de transferência. Cole o link manualmente no campo.');
-      dispararHumor('confuso', 'Toque no campo e cole o link', 6000);
-    }
-  };
-
-  // Format Switcher handler
-  const handleFormatoChange = (novoFormato: 'mp4' | 'mp3') => {
-    setFormato(novoFormato);
-    if (novoFormato === 'mp3') {
-      dispararHumor('feliz', 'Só o som! 🎧', 6000);
-    } else {
-      dispararHumor('feliz', 'Vídeo, bora! 🎬', 6000);
-    }
-  };
-
-  // Alternar tema claro/escuro
-  const alternarTema = () => {
-    setTema((t) => (t === 'escuro' ? 'claro' : 'escuro'));
-    dispararHumor('feliz', tema === 'escuro' ? 'Modo claro! ☀️' : 'Modo escuro de volta! 🌙', 2500);
-  };
-
-  // Favoritos são um estado do registro na biblioteca: tirar dos
-  // favoritos nunca apaga o registro do histórico.
-  const ehFavorito = (u: string) => favoritos.some((f) => f.url === u);
-  const alternarFavorito = (item: HistoryItem) => {
-    const vaiFavoritar = !ehFavorito(item.url);
-    const atualizado = { ...item, favorito: vaiFavoritar };
-    setFavoritos((prev) =>
-      vaiFavoritar
-        ? [atualizado, ...prev.filter((f) => f.url !== item.url)]
-        : prev.filter((f) => f.url !== item.url)
-    );
-    setHistory((prev) => {
-      const existe = prev.some((h) => h.url === item.url);
-      const lista = existe
-        ? prev.map((h) => (h.url === item.url ? { ...h, favorito: vaiFavoritar } : h))
-        : [atualizado, ...prev];
-      const gravado = lista.find((h) => h.url === item.url) || atualizado;
-      salvarRegistro(gravado).catch(() => {
-        setErroBiblioteca('Não consegui salvar o favorito (armazenamento cheio ou indisponível).');
-      });
-      return lista;
-    });
-    if (vaiFavoritar) {
-      try { salvarMemoriaUrso(registrarFavorito(lerMemoriaUrso())); } catch {}
-      falarContexto('favorito', 3500);
-    } else {
-      dispararHumor('normal', 'Tirei dos favoritos!', 2000);
-    }
-  };
-  const favoritoDaMidia = (m: ExtractedMedia): HistoryItem => ({
+  const plataformasBiblioteca = useMemo(() => plataformasDaBiblioteca(history), [history]);
+const itensBiblioteca = useMemo(() => filtrarItensBiblioteca(history, buscaBiblioteca, plataformaBiblioteca, dataBiblioteca), [history, buscaBiblioteca, plataformaBiblioteca, dataBiblioteca]);
+const favoritoDaMidia = (m: ExtractedMedia): HistoryItem => ({
     id: m.id || Date.now().toString(),
     title: m.title,
     platform: m.platform,
