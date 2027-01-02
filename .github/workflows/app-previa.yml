@@ -18,7 +18,7 @@ jobs:
           from pathlib import Path
           p = Path('src/App.tsx')
           linhas = p.read_text().splitlines(keepends=True)
-          inicio = next(i for i, l in enumerate(linhas) if 'ADAPTIVE' in l)
+          inicio = next(i for i, l in enumerate(linhas) if i > 2046 and 'ADAPTIVE' in l)
           fim = next(i for i, l in enumerate(linhas) if i > inicio and '<InfoMidia' in l)
           print('inicio', inicio + 1, linhas[inicio])
           print('fim InfoMidia', fim + 1, linhas[fim][:80])
