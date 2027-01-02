@@ -53,3 +53,4 @@ export const handleSeekDe = (deps: any, e: any) => { const {videoRef, setCurrent
       setCurrentTime(time);
     }
   };
+export const handleVideoTapDe = (deps: any, e: any) => { const {togglePlay, toggleMute, isMuted} = deps; if (isMuted) { toggleMute(); } else { togglePlay(); } };

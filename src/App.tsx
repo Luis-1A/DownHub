@@ -2,7 +2,7 @@ import { handleUrsoClickDe } from './motores/teddy-urso-fofoqueiro/ursoClick';
 import React, { useState, useEffect, useRef, useMemo, useCallback, lazy } from 'react';
 import { instalarAppDe } from './motores/site-casa-do-downhub/instalarApp';
 import { copiarLinkDiretoDe } from './motores/site-casa-do-downhub/copiarLink';
-import { toggleMuteDe, toggleFullscreenDe, togglePlayDe, handleSeekDe } from './motores/visual-tapa-na-cara/playerAcoes';
+import { toggleMuteDe, toggleFullscreenDe, togglePlayDe, handleSeekDe, handleVideoTapDe } from './motores/visual-tapa-na-cara/playerAcoes';
 import { limparHistoricoTotalDe, removerDoHistoricoDe, salvarNoHistoricoDe } from './motores/biblioteca-gaveta-sem-fundo/historicoAcoes';
 import {
   Download,
@@ -805,7 +805,7 @@ const favoritoDaMidia = (m: ExtractedMedia): HistoryItem => ({
 
   const toggleMute = () => toggleMuteDe({videoRef, isMuted, setIsMuted});
 
-  const handleVideoTap = () => { if (isMuted) { toggleMute(); } else { togglePlay(); } }; const handleSeek = (e: any) => handleSeekDe({videoRef, setCurrentTime}, e);
+  const handleVideoTap = (e: any) => handleVideoTapDe({togglePlay, toggleMute, isMuted}, e); const handleSeek = (e: any) => handleSeekDe({videoRef, setCurrentTime}, e);
 
   const toggleFullscreen = () => toggleFullscreenDe({playerContainerRef});
 
