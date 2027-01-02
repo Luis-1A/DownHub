@@ -1,0 +1,50 @@
+name: temp-ratio
+on:
+  push:
+    paths: ['.github/workflows/temp-ratio.yml']
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Mover ratio
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          app=Path('src/App.tsx'); linhas=app.read_text().splitlines()
+          hits=[i for i,l in enumerate(linhas) if 'const ratioConteudo' in l]
+          assert len(hits)==1, hits
+          i=hits[0]; print(linhas[i])
+          assert 'aspectRatio' in linhas[i] and linhas[i].rstrip().endswith(';')
+          expr=linhas[i].split('=',1)[1].strip().rstrip(';')
+          alvo=Path('src/motores/visual-tapa-na-cara/especificacoesMidia.ts')
+          atual=alvo.read_text(); assert 'calcularRatioConteudo' not in atual
+          alvo.write_text(atual.rstrip()+'\nexport const calcularRatioConteudo = (aspectRatio: any, recorteConteudo: any) => ('+expr+');\n')
+          ind=linhas[i][:len(linhas[i])-len(linhas[i].lstrip())]
+          linhas[i]=ind+'const ratioConteudo = calcularRatioConteudo(aspectRatio, recorteConteudo);'
+          s='\n'.join(linhas)+'\n'
+          if 'calcularRatioConteudo' not in s.split('const ratioConteudo')[0]:
+              imp="import { calcularRatioConteudo } from './motores/visual-tapa-na-cara/especificacoesMidia';"
+              ls=s.splitlines(); pos=max(j for j,l in enumerate(ls) if l.startswith('import ')); ls.insert(pos+1,imp); s='\n'.join(ls)+'\n'
+          app.write_text(s); print('ok ratio')
+          PY
+      - run: npm install --no-audit --no-fund
+      - name: Gate e build
+        run: |
+          npx tsc --noEmit --skipLibCheck > /tmp/tsc.txt 2>&1 || true
+          cat /tmp/tsc.txt
+          if grep -E "Cannot find name|Cannot find module" /tmp/tsc.txt; then exit 1; fi
+          npm run build
+      - name: Commit
+        run: |
+          git checkout -- package-lock.json 2>/dev/null || rm -f package-lock.json
+          git config user.name "Luis-1A"
+          git config user.email "actions@github.com"
+          git add src
+          git commit -m "app ratioConteudo no motor visual"
+          git push
