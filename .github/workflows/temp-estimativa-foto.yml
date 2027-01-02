@@ -16,8 +16,9 @@ jobs:
           python3 - <<'PY'
           import pathlib, re
           cf=pathlib.Path('src/motores/download-pega-tudo/CriarVideoFoto.tsx'); s=cf.read_text()
-          if 'estimativaVideoFoto,' not in s.split('}: any)')[0]:
-              s=s.replace('setSomVideoFoto,','setSomVideoFoto, estimativaVideoFoto,',1)
+          if 'estimativaVideoFoto }' not in s:
+              assert 'dispararHumor } =' in s
+              s=s.replace('dispararHumor } =','dispararHumor, estimativaVideoFoto } =',1)
               cf.write_text(s)
           ap=pathlib.Path('src/App.tsx'); a=ap.read_text()
           if not re.search(r'const estimativaVideoFoto\b',a):
