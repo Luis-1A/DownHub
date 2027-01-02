@@ -56,6 +56,13 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - `site-casa-do-downhub` fundo FEITO a41461f: `FundoCenario.tsx` (aurora, floresta, vagalumes, sem props), passou 200%.
 
 
+## Estado real em 02/01/2027 handleColar
+- Oficial inicio/fim ok aviso topo-centro logo hero formulario. Copia Cloudflare ok.
+- FEITO 7443f65 app handleColar no motor site: handleColarDe(deps) async em site-casa-do-downhub/colar.ts, deps reais setUrl/olharParaInput/dispararHumor/setError/acordarTeddy/setCopied/isYouTubeUrl/setMostrarAvisoYouTube/YOUTUBE_AVISO_URSO/detectarRede/falarContexto/plataformaUrso/ContextoFala, wrapper no App. Tentativa falhou deps, corrigido pra frente sem reverter. Gate tsc sem Cannot find name/module e build verdes antes commit. Gemini consultado; AI Studio em cota.
+- Workflows temp-colar/temp-colar2 apagados. Endpoint GET /api/resolve success:false Por favor insira uma URL valida (vivo esperado).
+- Pendente ate 08/01/2027 17:44 resto App/logo/paginas, docs, backend Python funcional, AI Studio liberar.
+
+
 ## Estado real em 02/01/2027 handleUrlChange
 - Oficial inicio/fim ok aviso topo-centro logo hero formulario. Copia Cloudflare ok.
 - FEITO 7f4e664 app handleUrlChange no motor site: handleUrlChangeDe(deps,valor) em site-casa-do-downhub/urlChange.ts, deps reais setUrl/setError/olharParaInput/teddyRef/dispararHumor/acordarTeddy/isYouTubeUrl/setMostrarAvisoYouTube/YOUTUBE_AVISO_URSO/detectarRede/falarContexto/plataformaUrso/ContextoFala, wrapper no App. Tentativas falharam corte de bloco/deps, corrigido pra frente sem reverter. Gate tsc sem Cannot find name/module e build verdes antes commit. Gemini consultado; AI Studio em cota.
