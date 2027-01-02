@@ -1,0 +1,13 @@
+name: temp-clean-musica
+on: push
+permissions:
+ contents: write
+jobs:
+ a:
+  runs-on: ubuntu-latest
+  steps:
+   - uses: actions/checkout@v4
+   - run: |
+      git config user.name bot; git config user.email bot@bot
+      rm -f .github/workflows/temp-musicafoto.yml .github/workflows/temp-musicafoto2.yml .github/workflows/temp-musicafoto3.yml .github/workflows/temp-clean-musica.yml
+      git add -A; git commit -m clean-musica; git push
