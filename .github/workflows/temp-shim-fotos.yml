@@ -1,0 +1,58 @@
+name: temp-shim-fotos
+on:
+  push:
+    paths: ['.github/workflows/temp-shim-fotos.yml']
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Remover shim PlayerFotos
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, re
+          nome='PlayerFotos'
+          pasta='visual-tapa-na-cara'
+          shim=Path('src/components/'+nome+'.tsx')
+          alvo=Path('src/motores/'+pasta+'/'+nome+'.tsx')
+          assert shim.exists() and alvo.exists(), (shim,alvo)
+          assert 'motores/'+pasta+'/'+nome in shim.read_text(), shim.read_text()
+          arquivos=[]
+          for raiz in ('src','testes'):
+              arquivos += list(Path(raiz).rglob('*'))
+          padrao=r"(['\"])(?:\.{1,2}/)+(?:src/)?components/"+nome+r"(\.tsx)?(['\"])"
+          for p in arquivos:
+              if p.suffix in ('.ts','.tsx','.mts') and p!=shim:
+                  t=p.read_text()
+                  def troca(m,p=p):
+                      rel=os.path.relpath(alvo.with_suffix(''), p.parent)
+                      if not rel.startswith('.'): rel='./'+rel
+                      return m.group(1)+rel+(m.group(2) or '')+m.group(3)
+                  novo=re.sub(padrao, troca, t)
+                  novo=novo.replace('src/components/'+nome+'.tsx','src/motores/'+pasta+'/'+nome+'.tsx')
+                  if novo!=t: p.write_text(novo); print('import',p)
+          restantes=[str(p) for p in arquivos if p.suffix in ('.ts','.tsx','.mts') and p!=shim and re.search(padrao, p.read_text())]
+          assert not restantes, restantes
+          shim.unlink(); print('ok shim',nome)
+          PY
+      - run: npm install --no-audit --no-fund
+      - name: Gate e build
+        run: |
+          npx tsc --noEmit --skipLibCheck > /tmp/tsc.txt 2>&1 || true
+          cat /tmp/tsc.txt
+          if grep -E "Cannot find name|Cannot find module" /tmp/tsc.txt; then exit 1; fi
+          npm run build
+      - name: Commit
+        run: |
+          git checkout -- package-lock.json 2>/dev/null || rm -f package-lock.json
+          git config user.name "Luis-1A"
+          git config user.email "actions@github.com"
+          git add src testes
+          git commit -m "app PlayerFotos direto do motor sem shim"
+          git push
