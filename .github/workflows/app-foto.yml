@@ -19,21 +19,21 @@ jobs:
           p = Path('src/App.tsx')
           linhas = p.read_text().splitlines(keepends=True)
           print('2178', linhas[2177])
-          print('2211', linhas[2210])
+          print('2210', linhas[2209])
           print('2212', linhas[2211])
           assert '<a' in linhas[2177], linhas[2177]
-          assert '</button>)}' in linhas[2210], linhas[2210]
+          assert '</button>)}' in linhas[2209], linhas[2209]
           assert 'MOSTRAR_CRIAR_VIDEO' in linhas[2211], linhas[2211]
           texto = ''.join(linhas)
           assert 'BotoesFoto' not in texto
-          bloco = ''.join(linhas[2177:2211])
+          bloco = ''.join(linhas[2177:2210])
           assert 'Baixar foto' in bloco and 'baixarFotoMaxima' in bloco
           comp = Path('src/motores/download-pega-tudo/BotoesFoto.tsx')
           assert not comp.exists()
           cab = "import { Download } from 'lucide-react';\n\nexport function BotoesFoto(props: any) {\n  const { media, fotoAtual, dispararHumor, fotoMaximaPct, cancelarFotoRef, baixarFotoMaxima } = props;\n  return (\n    <>\n"
           comp.write_text(cab + bloco + "    </>\n  );\n}\n")
           tag = "            <BotoesFoto media={media} fotoAtual={fotoAtual} dispararHumor={dispararHumor} fotoMaximaPct={fotoMaximaPct} cancelarFotoRef={cancelarFotoRef} baixarFotoMaxima={baixarFotoMaxima} />\n"
-          saida = ''.join(linhas[:2177] + [tag] + linhas[2211:])
+          saida = ''.join(linhas[:2177] + [tag] + linhas[2210:])
           alvo = "import { PreviaMidia } from './motores/visual-tapa-na-cara/PreviaMidia';\n"
           assert alvo in saida
           saida = saida.replace(alvo, alvo + "import { BotoesFoto } from './motores/download-pega-tudo/BotoesFoto';\n", 1)
