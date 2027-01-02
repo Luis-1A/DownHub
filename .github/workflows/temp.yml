@@ -1,0 +1,54 @@
+name: temp
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/temp.yml']
+permissions:
+  contents: write
+jobs:
+  criar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          props=['MOSTRAR_CRIAR_VIDEO','media','duracaoVideoFoto','setDuracaoVideoFoto','construirVideoFoto','construindoVideo','progressoVideoFoto','rotuloVideoFoto','fotosPublicacao','musicaPublicacao','erroVideoFoto','videoFotoUrl','videoFotoExt','dispararHumor']
+          a=Path('src/App.tsx'); ls=a.read_text().splitlines(keepends=True)
+          ini=[i for i,l in enumerate(ls) if '{MOSTRAR_CRIAR_VIDEO && !media.somenteCapa && (' in l]
+          itens=[i for i,l in enumerate(ls) if '<ItensCarrossel' in l]
+          assert len(ini)==1 and len(itens)==1, (ini,itens)
+          i=ini[0]; j=itens[0]-1
+          while ls[j].strip()=='': j-=1
+          assert '<BotoesFoto' in ls[i-2] or '<BotoesFoto' in ls[i-1], (ls[i-2],ls[i-1])
+          assert ls[j].strip()==')}', ls[j]
+          bloco=''.join(ls[i:j+1])
+          for p in props: assert re.search(r'\b'+p+r'\b',bloco), p
+          tags=set(re.findall(r'<([A-Z][A-Za-z0-9]*)',bloco))
+          assert tags <= {'Film','Download'}, tags
+          comp=Path('src/motores/download-pega-tudo/CriarVideoFoto.tsx')
+          assert not comp.exists()
+          cab="import { Download, Film } from 'lucide-react';\n\nexport function CriarVideoFoto(props: any) {\n  const { "+', '.join(props)+" } = props;\n  return (\n    <>\n"
+          comp.write_text(cab+bloco+'    </>\n  );\n}\n')
+          imp=[k for k,l in enumerate(ls) if 'import' in l and 'BotoesFoto' in l]
+          assert len(imp)==1, imp
+          ls.insert(imp[0]+1,"import { CriarVideoFoto } from './motores/download-pega-tudo/CriarVideoFoto';\n")
+          ini=[k for k,l in enumerate(ls) if '{MOSTRAR_CRIAR_VIDEO && !media.somenteCapa && (' in l][0]
+          itens=[k for k,l in enumerate(ls) if '<ItensCarrossel' in l][0]
+          j=itens-1
+          while ls[j].strip()=='': j-=1
+          indent=ls[ini][:len(ls[ini])-len(ls[ini].lstrip())]
+          tag=indent+'<CriarVideoFoto '+' '.join(p+'={'+p+'}' for p in props)+' />\n'
+          ls[ini:j+1]=[tag]
+          a.write_text(''.join(ls)); print('ok',i,j,tags)
+          PY
+          npm ci --ignore-scripts
+          npx tsc --noEmit
+          git config user.name actions-user
+          git config user.email actions@github.com
+          git add src/App.tsx src/motores/download-pega-tudo/CriarVideoFoto.tsx
+          git commit -m 'app criar video foto'
+          git push
