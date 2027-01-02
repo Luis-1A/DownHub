@@ -71,3 +71,6 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 
 - Foto/slideshow pedaco FEITO 485b71a: `resolverSomVideoFoto(fonteSom, audioEnviado, musicaPublicacao)` em `quadroFoto.ts`; build verde antes, copia recarregada/conferida, workflow temporario apagado. Gemini e AI Studio na rodada.
 - Endpoint teste real 02/01: `GET /api/resolve` sem url respondeu ok:false, error:"Informe a URL do video." (erro esperado, endpoint vivo). Faltam batch/proxy/remux/stream com teste real.
+
+- Foto/slideshow pedaco FEITO 4cfc9e6: `baixarVideoFotoPronto(blob, ext, titulo, aoPronto)` em `quadroFoto.ts`; build verde antes, copia recarregada/conferida, workflow temporario apagado. Gemini e AI Studio na rodada.
+- Endpoint teste real 02/01: `GET /api/batch` sem urls respondeu ok:false, error:"Informe de 1 a 20 links." (esperado, vivo). Faltam proxy/remux/stream.
