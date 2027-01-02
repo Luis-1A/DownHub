@@ -1,3 +1,4 @@
+import { aguardarTeddyAcordarDe } from './motores/teddy-urso-fofoqueiro/aguardarTeddyAcordar';
 import { acordarTeddyDe } from './motores/teddy-urso-fofoqueiro/acordarTeddy';
 import { dispararHumorDe } from './motores/teddy-urso-fofoqueiro/dispararHumor';
 import { resolverEsperaTeddyDe } from './motores/teddy-urso-fofoqueiro/resolverEsperaTeddy';
@@ -302,11 +303,7 @@ export function App() {
 
   // Espera o Teddy terminar de acordar (acorda ele se ainda estiver dormindo).
   // Fora da madrugada / já acordado: resolve na hora, sem atrasar a entrega.
-  const aguardarTeddyAcordar = useCallback((): Promise<void> => {
-    if (teddyRef.current === 'acordado') return Promise.resolve();
-    acordarTeddy();
-    return teddyWakeWaitRef.current?.promise ?? Promise.resolve();
-  }, [acordarTeddy]);
+  const aguardarTeddyAcordar = (...args: any[]) => aguardarTeddyAcordarDe({ teddyWakeWaitRef, teddyRef, acordarTeddy }, ...args);
 
   const teddyAcordou = (...args: any[]) => teddyAcordouDe({ teddyRef, setHumor, setBalaoFala, speechIdRef, resolverEsperaTeddy, setTeddy }, ...args);
 
