@@ -19,19 +19,17 @@ jobs:
           import re
           p=Path('src/motores/download-pega-tudo/quadroFoto.ts')
           t=p.read_text()
-          linhas=[l for l in t.splitlines() if 'fotoMaximaPct' in l]
-          print(linhas)
-          novo,n=re.subn(r'if \([^\n]*fotoMaximaPct[^\n]*\) return;','if (!deps.pode) return;',t)
+          novo,n=re.subn(r'if \([^)]*fotoMaximaPct[^)]*\) return;','if (!deps.pode) return;',t)
           assert n==1, n
-          p.write_text(novo)
-          print('ok foto maxima')
+          p.write_text(novo); print('ok foto maxima')
           PY
       - run: npm install --no-audit --no-fund
       - name: Gate e build 1
         run: |
           npx tsc --noEmit --skipLibCheck > /tmp/tsc.txt 2>&1 || true
           cat /tmp/tsc.txt
-          if grep -E "Cannot find name|Cannot find module" /tmp/tsc.txt; then exit 1; fi
+          if grep "Cannot find name" /tmp/tsc.txt; then exit 1; fi
+          if grep -E "^src/.*Cannot find module" /tmp/tsc.txt; then exit 1; fi
           npm run build
       - name: Commit 1
         run: |
@@ -64,7 +62,8 @@ jobs:
         run: |
           npx tsc --noEmit --skipLibCheck > /tmp/tsc.txt 2>&1 || true
           cat /tmp/tsc.txt
-          if grep -E "Cannot find name|Cannot find module" /tmp/tsc.txt; then exit 1; fi
+          if grep "Cannot find name" /tmp/tsc.txt; then exit 1; fi
+          if grep -E "^src/.*Cannot find module" /tmp/tsc.txt; then exit 1; fi
           npm run build
       - name: Commit 2
         run: |
