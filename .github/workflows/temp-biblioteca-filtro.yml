@@ -1,0 +1,45 @@
+name: temp biblioteca filtro
+on: push
+permissions:
+  contents: write
+jobs:
+  mover:
+    if: contains(github.event.head_commit.message, 'workflow biblioteca filtro temp') || contains(github.event.head_commit.message, 'corrigir biblioteca filtro temp')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Mover biblioteca filtro
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          p=pathlib.Path('src/App.tsx'); s=p.read_text()
+          ini=s.index('const plataformasBiblioteca'); fim=s.index('const favoritoDaMidia')
+          bloco=s[ini:fim]
+          assert 'itensBiblioteca' in bloco and 'buscaBiblioteca' in bloco
+          itens_ini=bloco.index('const itensBiblioteca')
+          itens=bloco[itens_ini:].strip()
+          itens=re.sub(r'const \w+ = useMemo\(\(\) => \{','export const filtrarItensBiblioteca = (history: any, buscaBiblioteca: any, plataformaBiblioteca: any, dataBiblioteca: any) => {',itens,count=1)
+          itens=itens[:itens.rindex('}, [')]+'};'
+          assert 'useMemo' not in itens
+          plat="export const plataformasDaBiblioteca = (history: any) => [...new Set(history.map((item: any) => item.platform).filter(Boolean))].sort();"
+          pathlib.Path('src/motores/site-casa-do-downhub/bibliotecaFiltro.ts').write_text(plat+'\n\n'+itens+'\n')
+          wrapper="const plataformasBiblioteca = useMemo(() => plataformasDaBiblioteca(history), [history]);\nconst itensBiblioteca = useMemo(() => filtrarItensBiblioteca(history, buscaBiblioteca, plataformaBiblioteca, dataBiblioteca), [history, buscaBiblioteca, plataformaBiblioteca, dataBiblioteca]);\n"
+          s=s[:ini]+wrapper+s[fim:]
+          ancora="from './motores/site-casa-do-downhub/Biblioteca';"
+          assert ancora in s, 'ancora biblioteca'
+          s=s.replace(ancora,ancora+"\nimport { plataformasDaBiblioteca, filtrarItensBiblioteca } from './motores/site-casa-do-downhub/bibliotecaFiltro';",1)
+          p.write_text(s)
+          print('ok biblioteca filtro')
+          PY
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - name: Commitar pedaco
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add src/App.tsx src/motores/site-casa-do-downhub/bibliotecaFiltro.ts
+          git commit -m "app biblioteca filtro motor"
+          git push
