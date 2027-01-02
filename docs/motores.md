@@ -58,6 +58,10 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Regra: um pedaco por commit, conferir icones/identificadores antes, deploy verde e teste real 200% antes do proximo; falhou, reverte so aquele commit e para na ultima versao boa.
 
 
+## Estado real em 02/01/2027 biblioteca filtro e restauracao
+- FEITO 6afca2b app biblioteca filtro motor: plataformasDaBiblioteca e filtrarItensBiblioteca em motores/site-casa-do-downhub/bibliotecaFiltro.ts. Correcoes pra frente sem reverter: 8d25c3b assinatura, 1e3e09a wrapper, 7bd5c5c restaurar nomes removidos app (ehFavorito, alternarFavorito, ratioConteudo, handleColar, handleUrlChange, handleFormatoChange, alternarTema) que tinham sumido em pedaco anterior e deixavam tela branca. Copia Cloudflare testada e voltou com aviso topo-centro/hero/formulario. Oficial aguardando deploy da restauracao na Vercel no momento deste registro; confirmar. Licao: build Vite nao pega nome indefinido, rodar tsc Cannot find name no App a cada pedaco. Pendente resto App/logo/paginas, backend Python endpoint a endpoint, ate 08/01/2027 17:44.
+
+
 ## Estado real em 02/01/2027 urls melhores
 - FEITO em a5d6a58 app urls melhores motor: calcularBestVideoUrl e calcularBestAudioUrl em motores/download-pega-tudo/urlsMelhores.ts, wrappers useMemo no App. Gemini consultado. Build verde antes do commit, copia Cloudflare testada aviso topo-centro/hero/formulario, workflow temporario apagado. Oficial intacto, Vercel rate limit. Pendente resto App/logo/paginas, backend Python endpoint a endpoint, ate 08/01/2027 17:44.
 
