@@ -54,6 +54,14 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - `site-casa-do-downhub` cabecalho: 1a2b21f falhou ao abrir menu (faltavam imports `Film` e `Music`), revertido em 6894038; refeito conferindo icones em 9b83693 `CabecalhoSite.tsx` e passou no teste real 200% (menu, Audio/Video, historico 32, previa parada play central, carrossel 9, baixar melhoria 720x900 para 900x1124).
 
 
+## Estado real em 02/01/2027 (limpeza conferida, auditoria na fila)
+
+- Limpeza dos workflows temporarios tap CONFIRMADA: pasta .github/workflows removida.
+- Auditoria temp-audit5 do resto do App commitada e na fila do Actions por mais de 10 minutos; ler log e apagar temp na proxima rodada, nao apagar sem ler.
+- Endpoint real: GET /api/stream sem fonte respondeu Fonte nao suportada. Vivo, esperado.
+- Oficial ok, aviso topo-centro presente. Pendente resto App/logo/paginas, backend com midia real, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
+
+
 ## Estado real em 02/01/2027 (handleVideoTap)
 
 - handleVideoTap movido para src/motores/visual-tapa-na-cara/playerAcoes.ts como handleVideoTapDe(deps, e) em 84d86c9; wrapper no App. Deps reais: togglePlay, toggleMute, isMuted. Gate tsc sem Cannot find name/module e build verdes antes do commit. Oficial e copia Cloudflare ok, aviso topo-centro presente.
