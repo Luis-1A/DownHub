@@ -347,3 +347,34 @@ export const construirVideoFoto = async (deps: { podeMontar: boolean; fotosPubli
     setConstruindoVideo(false);
   }
 };
+
+// Foto em qualidade maxima (mesma logica do App, deps explicitas).
+export const baixarFotoMaxima = async (deps: { pode: boolean; fotoAtual: string; titulo: string | undefined; setFotoMaximaPct: (v: number) => void; cancelarFotoRef: { current: AbortController | null }; dispararHumor: (...args: any[]) => void }) => {
+  const { fotoAtual, setFotoMaximaPct, cancelarFotoRef, dispararHumor } = deps;
+  if (!media || !fotoAtual || fotoMaximaPct) return;
+  const controle = new AbortController();
+  cancelarFotoRef.current = controle;
+  setFotoMaximaPct(1);
+  dispararHumor('pensando', 'Melhorando a foto em qualidade máxima… ✨');
+  try {
+    const resp = await fetch(fotoAtual, { signal: controle.signal });
+    if (!resp.ok) throw new Error('foto não baixou');
+    const original = await resp.blob();
+    const { melhorarFotoMaxima } = await import('./melhorarFotoMaxima');
+    const r = await melhorarFotoMaxima(original, {
+      signal: controle.signal,
+      onProgress: (pct) => setFotoMaximaPct(Math.min(99, Math.max(1, pct))),
+    });
+    const url = URL.createObjectURL(r.blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(deps.titulo || 'foto').replace(/["\r\n/\\]/g, '_')}-qualidade-maxima.jpg`;
+    document.body.appendChild(a); a.click(); a.remove();
+    registrarDownloadGlobal();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    dispararHumor('festa', r.modo === 'maxima' ? 'Foto em qualidade máxima baixando! ✨' : 'Foto melhorada baixando! ✨', 4000);
+  } catch {
+    if (!controle.signal.aborted) { registrarDownloadGlobal(); window.location.href = fotoAtual; } // nunca impedir de baixar
+    else dispararHumor('triste', 'Cancelado — a foto original continua aí 😢', 4000);
+  } finally { setFotoMaximaPct(0); cancelarFotoRef.current = null; }
+};

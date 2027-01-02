@@ -83,7 +83,7 @@ import { PreviaMidia } from './motores/visual-tapa-na-cara/PreviaMidia';
 import { BotoesFoto } from './motores/download-pega-tudo/BotoesFoto';
 import { CriarVideoFoto } from './motores/download-pega-tudo/CriarVideoFoto';
 import { SeletorSomFoto } from './motores/download-pega-tudo/SeletorSomFoto';
-import { quadroSequencia, desenharFoto9x16, tierDoAparelho, estimativaVideoFotoTexto, resolverSomVideoFoto, baixarVideoFotoPronto, construirVideoFotoMediaRecorder as construirVideoFotoMediaRecorderMotor, construirVideoFotoFfmpeg as construirVideoFotoFfmpegMotor, construirVideoFoto as construirVideoFotoMotor } from './motores/download-pega-tudo/quadroFoto';
+import { quadroSequencia, desenharFoto9x16, tierDoAparelho, estimativaVideoFotoTexto, resolverSomVideoFoto, baixarVideoFotoPronto, construirVideoFotoMediaRecorder as construirVideoFotoMediaRecorderMotor, construirVideoFotoFfmpeg as construirVideoFotoFfmpegMotor, construirVideoFoto as construirVideoFotoMotor, baixarFotoMaxima as baixarFotoMaximaMotor } from './motores/download-pega-tudo/quadroFoto';
 
 const NOME_URSO = 'Teddy';
 
@@ -1502,35 +1502,7 @@ export function App() {
 
   // Foto/capa em qualidade máxima: roda no aparelho, sob demanda,
   // com progresso e cancelamento. Falhou = filtro forte, sempre baixa.
-  const baixarFotoMaxima = async () => {
-    if (!media || !fotoAtual || fotoMaximaPct) return;
-    const controle = new AbortController();
-    cancelarFotoRef.current = controle;
-    setFotoMaximaPct(1);
-    dispararHumor('pensando', 'Melhorando a foto em qualidade máxima… ✨');
-    try {
-      const resp = await fetch(fotoAtual, { signal: controle.signal });
-      if (!resp.ok) throw new Error('foto não baixou');
-      const original = await resp.blob();
-      const { melhorarFotoMaxima } = await import('./motores/download-pega-tudo/melhorarFotoMaxima');
-      const r = await melhorarFotoMaxima(original, {
-        signal: controle.signal,
-        onProgress: (pct) => setFotoMaximaPct(Math.min(99, Math.max(1, pct))),
-      });
-      const url = URL.createObjectURL(r.blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${(media.title || 'foto').replace(/["\r\n/\\]/g, '_')}-qualidade-maxima.jpg`;
-      document.body.appendChild(a); a.click(); a.remove();
-      registrarDownloadGlobal();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      dispararHumor('festa', r.modo === 'maxima' ? 'Foto em qualidade máxima baixando! ✨' : 'Foto melhorada baixando! ✨', 4000);
-    } catch {
-      if (!controle.signal.aborted) { registrarDownloadGlobal(); window.location.href = fotoAtual; } // nunca impedir de baixar
-      else dispararHumor('triste', 'Cancelado — a foto original continua aí 😢', 4000);
-    } finally { setFotoMaximaPct(0); cancelarFotoRef.current = null; }
-  };
-
+  const baixarFotoMaxima = () => baixarFotoMaximaMotor({ pode: Boolean(media && fotoAtual && fotoMaximaPct === null), fotoAtual: fotoAtual as string, titulo: media?.title, setFotoMaximaPct, cancelarFotoRef, dispararHumor });
   const bestAudioUrl = useMemo(() => {
     if (!media) return '';
     const base = media.downloadAudioUrl || media.proxyAudioUrl || media.audioUrl || '';
