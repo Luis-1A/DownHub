@@ -521,3 +521,6 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 
 ## AssistirArea 02/01/2027
 - Commit 773f88f: wrapper inline ModoAssistir extraido para src/motores/visual-tapa-na-cara/AssistirArea.tsx, deps assistindo/ModoAssistir/ehFavorito/alternarFavorito/setAssistindo/removerDoHistorico. Gate tsc ampliado e build verdes antes commit. Oficial colando ok, workflows temporarios apagados, endpoint /api/batch vivo erro esperado sem links.
+
+## MaisOpcoesFoto 02/01/2027
+- Commit d2a1515: details Mais opcoes inline extraido para src/motores/download-pega-tudo/MaisOpcoesFoto.tsx com MusicaFoto/SeletorSomFoto e deps filtradas incluindo somVideoFoto/setVideoFotoUrl. Gate tsc ampliado e build verdes antes commit; v1 faltou deps, corrigido pra frente. Oficial colando ok, workflows temporarios apagados, endpoint /api/proxy vivo erro esperado sem URL.
