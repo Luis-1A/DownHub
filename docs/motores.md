@@ -393,3 +393,11 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 - Oficial e copia Cloudflare testados ok: aviso amarelo/laranja topo-centro, logo, hero e formulario. Workflows temporarios apagados (pasta .github/workflows removida).
 - Endpoint real testado: GET /api/batch sem links -> success:false, Lista de URLs necessaria. Esperado, vivo.
 - Falta: resto App/logo/paginas um pedaco por commit (teddyAcordou, olharParaInput, dispararHumor, acordarTeddy, resolverEsperaTeddy, JSX), backend Python endpoint a endpoint com teste funcional mais profundo, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
+
+## Estado real em 02/01/2027 (olharParaInput)
+
+- `olharParaInput` movido do App para `src/motores/teddy-urso-fofoqueiro/olharPara.ts` como `olharParaInputDe(deps, ...args)`, wrapper mantendo nome no App. Commit `1b10e26`. Gate tsc sem Cannot find name/module e build verdes antes do commit do pedaco.
+- Oficial e copia Cloudflare testados ok: aviso amarelo/laranja topo-centro, logo, hero e formulario. Limpeza dos workflows temporarios na fila ao registrar; conferir na proxima rodada.
+- Endpoint real testado: GET /api/proxy sem URL -> URL necessaria e publica. Esperado, vivo.
+- Anotacao do gate nesta rodada: anotacoes pre-existentes em App.tsx linha 523 sobre `setDeferredPrompt`/`setMostrarInstalar` sem valor no escopo (wrapper instalarApp). Nao e Cannot find name, build verde, mas conferir/corrigir em pedaco proprio sem reverter.
+- Falta: resto App/logo/paginas um pedaco por commit (teddyAcordou, dispararHumor, acordarTeddy, resolverEsperaTeddy, JSX), backend Python endpoint a endpoint com teste funcional mais profundo, AI Studio quando cota liberar. Prazo 08/01/2027 17:44.
