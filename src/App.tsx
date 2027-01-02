@@ -102,7 +102,7 @@ import { calcularBestVideoUrl, calcularBestAudioUrl } from './motores/download-p
 import { plataformaUrso as plataformaUrsoMotor } from './motores/teddy-urso-fofoqueiro/plataformaUrso';
 import { plataformasDaBiblioteca, filtrarItensBiblioteca } from './motores/site-casa-do-downhub/bibliotecaFiltro';
 import { NOME_URSO, YOUTUBE_AVISO_URSO } from './motores/teddy-urso-fofoqueiro/constantesUrso';
-import { ehFavoritoDe, alternarFavoritoDe } from './motores/biblioteca-gaveta-sem-fundo/favoritos';
+import { ehFavoritoDe, alternarFavoritoDe, favoritoDaMidiaDe } from './motores/biblioteca-gaveta-sem-fundo/favoritos';
 import { calcularRatioConteudo } from './motores/visual-tapa-na-cara/especificacoesMidia';
 import { alternarTemaDe } from './motores/site-casa-do-downhub/tema';
 import { handleFormatoChangeDe } from './motores/site-casa-do-downhub/formato';
@@ -454,17 +454,7 @@ export function App() {
   // Biblioteca: lista da aba atual com busca/filtros, do mais novo pro antigo.
   const plataformasBiblioteca = useMemo(() => plataformasDaBiblioteca(history), [history]);
 const itensBiblioteca = useMemo(() => filtrarItensBiblioteca(history, buscaBiblioteca, abaDrawer, favoritos, filtroPlataforma, filtroData), [history, buscaBiblioteca, abaDrawer, favoritos, filtroPlataforma, filtroData]);
-const favoritoDaMidia = (m: ExtractedMedia): HistoryItem => ({
-    id: m.id || Date.now().toString(),
-    title: m.title,
-    platform: m.platform,
-    platformLabel: m.platformLabel,
-    thumbnail: m.thumbnail,
-    url: m.sourceUrl,
-    downloadUrl: urlDownloadPadrao(m),
-    timestamp: Date.now(),
-    format: m.isPhotoMode ? 'album' : formato === 'mp3' ? 'audio' : 'video', fotos: m.isPhotoMode ? (m.proxyImages?.length ? m.proxyImages : m.images) : undefined, musicaUrl: m.isPhotoMode ? (m.audioUrl || undefined) : undefined
-  });
+  const favoritoDaMidia = (m: any) => favoritoDaMidiaDe({ formato, urlDownloadPadrao }, m);
 
   // Copiar link direto do download (URL absoluta, pronta para colar)
   const copiarLinkDireto = async () => copiarLinkDiretoDe({media, setCopied, bestVideoUrl, bestAudioUrl, url, dispararHumor, setError, copied, setLinkCopiado});
