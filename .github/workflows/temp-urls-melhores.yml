@@ -24,7 +24,7 @@ jobs:
               assert 'useMemo' not in txt
               return txt
           video=memo(bloco('const bestVideoUrl','const bestAudioUrl'),'export const calcularBestVideoUrl = (media: any, selectedQuality: any) => {')
-          audio=memo(bloco('const bestAudioUrl','// Altura maxima'),'export const calcularBestAudioUrl = (media: any, selectedVolume: any) => {')
+          audio=memo(bloco('const bestAudioUrl','const maxAvailableHeight'),'export const calcularBestAudioUrl = (media: any, selectedVolume: any) => {')
           imports=[]
           for nome in ['qualidadesSemMarca','urlDownloadPadrao','urlDownloadQualidade','ehPhotoModeTikTok']:
               achou=False
@@ -37,7 +37,7 @@ jobs:
               assert achou, nome
           cab='\n'.join(imports)+"\nimport type { MediaQuality } from './tipos';\n\n"
           pathlib.Path('src/motores/download-pega-tudo/urlsMelhores.ts').write_text(cab+video+'\n\n'+audio+'\n')
-          ini=s.index('const bestVideoUrl'); fim=s.index('// Altura maxima')
+          ini=s.index('const bestVideoUrl'); fim=s.index('const maxAvailableHeight')
           wrapper="const bestVideoUrl = useMemo(() => calcularBestVideoUrl(media, selectedQuality), [media, selectedQuality, selectedVolume]);\nconst bestAudioUrl = useMemo(() => calcularBestAudioUrl(media, selectedVolume), [media, selectedVolume]);\n"
           s=s[:ini]+wrapper+s[fim:]
           ancora="from './motores/download-pega-tudo/melhoriaHelpers';"
