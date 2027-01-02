@@ -1,0 +1,14 @@
+name: temp-clean-remover
+on: {push: {paths: ['.github/workflows/temp-clean-remover.yml']}}
+permissions: {contents: write}
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git rm -f .github/workflows/temp-remover-hist.yml .github/workflows/temp-remover-hist2.yml .github/workflows/temp-remover-hist3.yml .github/workflows/temp-remover-hist4.yml .github/workflows/temp-remover-hist5.yml .github/workflows/temp-clean-remover.yml
+          git commit -m 'limpar workflows temp remover'
+          git push
