@@ -1,0 +1,14 @@
+name: temp clean disparar
+on: {push: {branches: [main], paths: ['.github/workflows/temp-clean-disparar.yml']}}
+permissions: {contents: write}
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          rm -f .github/workflows/temp-disparar-humor.yml .github/workflows/temp-disparar-humor2.yml .github/workflows/temp-disparar-humor3.yml .github/workflows/temp-clean-disparar.yml
+          git add -A
+          git commit -m 'chore: apaga workflows temporarios dispararHumor' && git push
