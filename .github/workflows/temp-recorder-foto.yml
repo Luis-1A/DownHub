@@ -1,0 +1,53 @@
+name: temp recorder foto
+on:
+  push:
+    paths: ['.github/workflows/temp-recorder-foto.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  mover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Mover MediaRecorder para quadroFoto
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          app_p = pathlib.Path('src/App.tsx')
+          app = app_p.read_text()
+          ini = app.index('  const construirVideoFotoMediaRecorder = async () => {')
+          fim = app.index('  // Caminho principal')
+          bloco = app[ini:fim]
+          assert 'baixarVideoFotoProntoLocal(blob, ext);' in bloco
+          linhas = [l[2:] if l.startswith('  ') else l for l in bloco.rstrip().split('\n')]
+          corpo = '\n'.join(linhas)
+          deps = "export const construirVideoFotoMediaRecorder = async (deps: { podeMontar: boolean; fotosPublicacao: string[]; duracaoVideoFoto: number; somVideoFoto: string; setConstruindoVideo: (v: boolean) => void; setErroVideoFoto: (v: string | null) => void; setVideoFotoUrl: (v: string | null) => void; setProgressoVideoFoto: (v: number) => void; setVideoFotoExt: (v: 'mp4' | 'webm') => void; dispararHumor: (...args: any[]) => void; baixarVideoFotoProntoLocal: (blob: Blob, ext: string) => void }) => {\n  const { fotosPublicacao, duracaoVideoFoto, somVideoFoto, setConstruindoVideo, setErroVideoFoto, setVideoFotoUrl, setProgressoVideoFoto, setVideoFotoExt, dispararHumor, baixarVideoFotoProntoLocal } = deps;"
+          corpo = corpo.replace('const construirVideoFotoMediaRecorder = async () => {', deps, 1)
+          corpo = corpo.replace('if (!media || !fotoAtual || construindoVideo) return;', 'if (!deps.podeMontar) return;', 1)
+          assert 'media' not in corpo.split('podeMontar')[1].split('setConstruindoVideo(true)')[0]
+          destino = pathlib.Path('src/motores/download-pega-tudo/quadroFoto.ts')
+          atual = destino.read_text()
+          assert 'construirVideoFotoMediaRecorder' not in atual
+          destino.write_text(atual.rstrip() + '\n\n// Ultimo recurso: canvas + MediaRecorder em tempo real (mesma logica do App, deps explicitas).\n' + corpo + '\n')
+          chamada = '  const construirVideoFotoMediaRecorder = () => construirVideoFotoMediaRecorderMotor({ podeMontar: Boolean(media && fotoAtual && !construindoVideo), fotosPublicacao, duracaoVideoFoto, somVideoFoto, setConstruindoVideo, setErroVideoFoto, setVideoFotoUrl, setProgressoVideoFoto, setVideoFotoExt, dispararHumor, baixarVideoFotoProntoLocal });\n'
+          novo = app[:ini] + chamada + app[fim:]
+          ancora = 'baixarVideoFotoPronto }'
+          assert novo.count(ancora) == 1
+          novo = novo.replace(ancora, 'baixarVideoFotoPronto, construirVideoFotoMediaRecorder as construirVideoFotoMediaRecorderMotor }', 1)
+          app_p.write_text(novo)
+          print('movido ok')
+          PY
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - name: Commitar so se o build passou
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add src/App.tsx src/motores/download-pega-tudo/quadroFoto.ts
+          git diff --cached --stat
+          git commit -m 'app recorder foto motor'
+          git push
