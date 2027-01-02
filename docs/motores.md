@@ -123,3 +123,12 @@ Organização por motores: cada motor tem função clara + apelido divertido, pa
 
 ## Estado real em 02/01/2027 helpers melhoria
 - FEITO em 3d32c4d app helpers melhoria motor: lerRelatorioHeader, dispararDownloadBlob, melhorarArquivoLocal, sondarDimensoes, dimensoesOk, duracaoOk em motores/download-pega-tudo/melhoriaHelpers.ts, wrappers no App. Gemini consultado. Build verde antes do commit, copia Cloudflare testada aviso topo-centro/hero/formulario, workflow temporario apagado. Oficial intacto, Vercel rate limit. Pendente resto App/logo/paginas, backend Python endpoint a endpoint, ate 08/01/2027 17:44.
+
+
+## Estado real em 02/01/2027 consolidar teddy e foto maxima
+- Oficial confirmado no inicio e fim da rodada: aviso topo-centro, hero e formulario ok.
+- FEITO 68a0cc2 foto maxima usar pode das deps: gate tsc geral achou media/fotoMaximaPct indefinidos em quadroFoto.ts; corrigido pra frente usando deps.pode (wrapper ja codifica media/fotoAtual/fotoMaximaPct). Gate sem Cannot find name e sem Cannot find module em src/, build verde antes do commit.
+- FEITO 8aec9aa app consolidar pasta teddy plataforma urso: plataformaUrso.ts movido de src/motores/teddy-urso/ para src/motores/teddy-urso-fofoqueiro/, import do App ajustado, gate e build verdes antes do commit. Gemini consultado (risco import orfao).
+- Copia Cloudflare e oficial testados ok depois. Workflow temp-consolidar-teddy apagado em f48a558.
+- Nota gate: Cannot find module pre-existente fora de src/ em testes/melhorar-video.test.mts (../src/lib/melhorarQualidade) nao bloqueia src; corrigir esse teste numa rodada propria.
+- Pendente ate 08/01/2027 17:44: resto App/logo/paginas um pedaco por commit com gate tsc, docs estado real, backend Python endpoint a endpoint com teste real, AI Studio quando cota liberar.
