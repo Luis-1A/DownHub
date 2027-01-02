@@ -1,0 +1,18 @@
+name: temp audit6
+on: {push: {branches: [main], paths: ['.github/workflows/temp-audit6.yml']}}
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: auditar App
+        run: |
+          python3 - <<'PY'
+          import re, pathlib
+          linhas=pathlib.Path('src/App.tsx').read_text().splitlines()
+          print('LINHAS',len(linhas))
+          for n,l in enumerate(linhas,1):
+              s=l.strip()
+              if re.match(r'(export )?(const|function) [A-Za-z_$]',s) or s.startswith('useEffect') or s.startswith('return ('):
+                  print(n,s[:180])
+          PY
